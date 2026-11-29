@@ -278,6 +278,7 @@ fun MainScreen(onOpenChatGPT: (String?, Uri?) -> Unit) {
                     )
                 }
                 3 -> FormsScreen(
+                    onOpenChatGPT = { prompt, imageUri -> onOpenChatGPT(prompt, imageUri) },
                     onNavigateHome = {
                         selectedItem = 0
                         tabResetSignal++

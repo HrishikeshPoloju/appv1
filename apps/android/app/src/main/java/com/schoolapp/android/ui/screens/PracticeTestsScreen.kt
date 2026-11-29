@@ -1,0 +1,1858 @@
+package com.schoolapp.android.ui.screens
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.launch
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.schoolapp.android.data.AppRole
+import com.schoolapp.android.data.DiscussionRepository
+import com.schoolapp.android.ui.theme.GenesisColors
+import com.schoolapp.android.ui.theme.LocalSchoolBrand
+
+// ============================================================================
+// PRACTICE TESTS — STUDENT-USABLE, ZERO-BACKEND CHATGPT PRACTICE STUDIO
+// ============================================================================
+
+private enum class PracticeFormatMode(
+    val title: String,
+    val badge: String,
+    val description: String,
+    val shortLabel: String,
+    val bgColor: Color,
+    val borderColor: Color,
+    val accentColor: Color,
+    val badgeBg: Color
+) {
+    QUESTIONS_ONLY(
+        title = "Questions Only",
+        badge = "Strictly No Answers",
+        description = "Pure self-test! Only questions — zero answers or hints.",
+        shortLabel = "No Answers",
+        bgColor = Color(0xFFFEF3C7),
+        borderColor = Color(0xFFD97706),
+        accentColor = Color(0xFF92400E),
+        badgeBg = Color(0xFFFDE68A)
+    ),
+    QUESTIONS_WITH_ANSWERS(
+        title = "Questions + Answers",
+        badge = "Answer Key at End",
+        description = "All questions first, followed by a short, clean Answer Key.",
+        shortLabel = "With Answers",
+        bgColor = Color(0xFFD1FAE5),
+        borderColor = Color(0xFF059669),
+        accentColor = Color(0xFF065F46),
+        badgeBg = Color(0xFFA7F3D0)
+    ),
+    EXAMPLES_BEFORE_QUESTIONS(
+        title = "Examples First + Questions",
+        badge = "Learn & Practise",
+        description = "Simple concept & 1–2 easy examples first, then practice questions.",
+        shortLabel = "Examples + Qs",
+        bgColor = Color(0xFFDBEAFE),
+        borderColor = Color(0xFF2563EB),
+        accentColor = Color(0xFF1E40AF),
+        badgeBg = Color(0xFFBFDBFE)
+    )
+}
+
+private data class DifficultyOption(
+    val label: String,
+    val detail: String,
+    val dotColor: Color
+)
+
+private data class QuestionTypeOption(
+    val label: String,
+    val detail: String,
+    val promptRule: String
+)
+
+private val PracticeDifficultyOptions = listOf(
+    DifficultyOption("Easy", "Basics & warm-up", Color(0xFF16A34A)),
+    DifficultyOption("Medium", "Standard school exam level", Color(0xFFD97706)),
+    DifficultyOption("Hard", "Challenging & HOTS questions", Color(0xFFDC2626)),
+    DifficultyOption("Mixed (Easy to Hard)", "Starts easy and steps up", Color(0xFF7C3AED))
+)
+
+private val PracticeQuestionTypeOptions = listOf(
+    QuestionTypeOption(
+        label = "MCQs (4 Options A–D)",
+        detail = "Choose the right option from A, B, C, D",
+        promptRule = "Every question MUST be a multiple-choice question with exactly 4 options labeled A), B), C), D)."
+    ),
+    QuestionTypeOption(
+        label = "Short Answer (No Options)",
+        detail = "Direct questions without options (2–3 lines)",
+        promptRule = "Every question MUST be a direct short-answer question with NO multiple-choice options."
+    ),
+    QuestionTypeOption(
+        label = "Fill in the Blanks",
+        detail = "Complete the missing word or number",
+        promptRule = "Every question MUST be a Fill-in-the-Blank sentence using '_____' for the missing word or value (NO MCQ options)."
+    ),
+    QuestionTypeOption(
+        label = "True or False",
+        detail = "Decide whether each statement is True or False",
+        promptRule = "Every question MUST be a clear True or False statement ending with '[True / False]'."
+    ),
+    QuestionTypeOption(
+        label = "Very Short / One-Word",
+        detail = "1-word, 1-number, or 1-line answers (No options)",
+        promptRule = "Every question MUST be a very short question needing only a 1-word, 1-number, or 1-line answer (NO MCQ options)."
+    ),
+    QuestionTypeOption(
+        label = "Match the Following",
+        detail = "Neat Column A & shuffled Column B table",
+        promptRule = "Present a clean two-column Match the Following table: Column A numbered 1..N and shuffled Column B labeled a, b, c... with NO extra MCQ options."
+    ),
+    QuestionTypeOption(
+        label = "Word Problems / Numericals",
+        detail = "Real-life math & science problems (No options)",
+        promptRule = "Every question MUST be a simple, practical word problem or numerical suitable for the student's class (NO MCQ options)."
+    ),
+    QuestionTypeOption(
+        label = "Long Answer (3–5 Marks)",
+        detail = "Structured school exam questions (No options)",
+        promptRule = "Every question MUST be a clear 3-to-5 mark school exam question with NO multiple-choice options."
+    ),
+    QuestionTypeOption(
+        label = "Case-Based / Passage",
+        detail = "Short 3-line story/passage + questions",
+        promptRule = "Start with one short, easy 3-line real-life passage, then ask the requested number of simple questions based on it."
+    ),
+    QuestionTypeOption(
+        label = "Mixed Exam Pattern",
+        detail = "MCQs + Fill in the Blanks + Short Answers",
+        promptRule = "Include a balanced mix of MCQs (with A–D options), Fill in the Blanks, and Short Answer questions (without options), with each type clearly labeled."
+    )
+)
+
+internal val DefaultPracticeSubjects = listOf(
+    "Mathematics" to "📐",
+    "Science" to "🔬",
+    "Physics" to "⚡",
+    "Chemistry" to "🧪",
+    "Biology" to "🌱",
+    "English" to "📖",
+    "Social Studies" to "🌍",
+    "Hindi" to "📝",
+    "Telugu" to "✍️",
+    "Computer Science" to "💻",
+    "EVS / GK" to "🌟"
+)
+
+internal val PopularStateBoards = listOf(
+    "General State Board",
+    "Telangana",
+    "Andhra Pradesh",
+    "Maharashtra",
+    "Tamil Nadu",
+    "Karnataka",
+    "Kerala",
+    "Uttar Pradesh",
+    "Gujarat"
+)
+
+internal val DefaultClassChoices = (1..10).map { "Class $it" }.reversed()
+
+internal fun clearTransientChatGptShareFiles(context: Context) {
+    runCatching {
+        java.io.File(context.cacheDir, "chatgpt_transient_share.jpg").delete()
+    }
+}
+
+internal fun createTransientShareUri(context: Context, bitmap: Bitmap): Uri? {
+    return try {
+        val file = java.io.File(context.cacheDir, "chatgpt_transient_share.jpg")
+        java.io.FileOutputStream(file).use { stream ->
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 90, stream)
+        }
+        file.deleteOnExit()
+        androidx.core.content.FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            file
+        )
+    } catch (_: Exception) {
+        null
+    }
+}
+
+internal fun subjectEmoji(subject: String): String {
+    return when {
+        subject.contains("Math", ignoreCase = true) -> "📐"
+        subject.contains("Phys", ignoreCase = true) -> "⚡"
+        subject.contains("Chem", ignoreCase = true) -> "🧪"
+        subject.contains("Bio", ignoreCase = true) -> "🌱"
+        subject.contains("Sci", ignoreCase = true) -> "🔬"
+        subject.contains("Eng", ignoreCase = true) -> "📖"
+        subject.contains("Social", ignoreCase = true) || subject.contains("Hist", ignoreCase = true) -> "🌍"
+        subject.contains("Comp", ignoreCase = true) -> "💻"
+        subject.contains("Hindi", ignoreCase = true) -> "📝"
+        subject.contains("Telugu", ignoreCase = true) -> "✍️"
+        else -> "📚"
+    }
+}
+
+private fun quickChaptersForSubject(subject: String): List<String> {
+    return when {
+        subject.contains("Math", ignoreCase = true) -> listOf(
+            "Fractions & Decimals",
+            "Linear Equations",
+            "Quadratic Equations",
+            "Triangles & Angles",
+            "Percentages & Ratio"
+        )
+        subject.contains("Phys", ignoreCase = true) -> listOf(
+            "Laws of Motion",
+            "Light & Reflection",
+            "Electricity & Ohm's Law",
+            "Force & Pressure",
+            "Sound Waves"
+        )
+        subject.contains("Chem", ignoreCase = true) -> listOf(
+            "Acids, Bases & Salts",
+            "Chemical Reactions",
+            "Metals & Non-Metals",
+            "Atoms & Molecules",
+            "Carbon Compounds"
+        )
+        subject.contains("Bio", ignoreCase = true) -> listOf(
+            "Photosynthesis",
+            "Cell Structure",
+            "Human Digestive System",
+            "Life Processes",
+            "Heredity & Genetics"
+        )
+        subject.contains("Sci", ignoreCase = true) -> listOf(
+            "Photosynthesis",
+            "Force & Motion",
+            "Acids & Bases",
+            "Light & Shadows",
+            "Water Cycle"
+        )
+        subject.contains("Eng", ignoreCase = true) -> listOf(
+            "Tenses & Verbs",
+            "Active & Passive Voice",
+            "Direct & Indirect Speech",
+            "Parts of Speech",
+            "Reading Comprehension"
+        )
+        subject.contains("Social", ignoreCase = true) -> listOf(
+            "Indian Constitution",
+            "Freedom Struggle",
+            "Weather & Climate",
+            "Resources & Agriculture",
+            "Democracy & Rights"
+        )
+        subject.contains("Comp", ignoreCase = true) -> listOf(
+            "Basics of Computers",
+            "Internet & Cyber Safety",
+            "HTML Basics",
+            "Python Fundamentals",
+            "Flowcharts & Logic"
+        )
+        else -> listOf(
+            "Chapter 1 Revision",
+            "Important Definitions",
+            "Grammar & Basics",
+            "Key Concepts Quiz"
+        )
+    }
+}
+
+private fun buildPracticeTestPrompt(
+    studentClass: String,
+    boardLabel: String,
+    subject: String,
+    chapterOrConcept: String,
+    questionCount: Int,
+    difficulty: DifficultyOption,
+    questionType: QuestionTypeOption,
+    formatMode: PracticeFormatMode,
+    hasPhoto: Boolean
+): String {
+    val cleanClass = studentClass.trim().ifBlank { "Class 10" }
+    val cleanBoard = boardLabel.trim().ifBlank { "CBSE" }
+    val cleanSubject = subject.trim().ifBlank { "Mathematics" }
+    val cleanTopic = chapterOrConcept.trim().ifBlank {
+        if (hasPhoto) "the attached textbook page / question sheet"
+        else "$cleanSubject key concepts"
+    }
+
+    val formatRuleBlock = when (formatMode) {
+        PracticeFormatMode.QUESTIONS_ONLY -> """
+            - Print ONLY the $questionCount numbered questions (Q1 to Q$questionCount).
+            - STRICTLY DO NOT include answers, answer keys, solutions, hints, or explanations anywhere in your reply.
+            - End with 1 short line only: "Reply with your answers (e.g., Q1: ..., Q2: ...) and I will check them!"
+        """.trimIndent()
+
+        PracticeFormatMode.QUESTIONS_WITH_ANSWERS -> """
+            - First, list all $questionCount numbered questions cleanly (Q1 to Q$questionCount).
+            - After a divider line (---), add a neat "✅ Answer Key" section with short, easy 1–2 line answers for every question.
+        """.trimIndent()
+
+        PracticeFormatMode.EXAMPLES_BEFORE_QUESTIONS -> """
+            - Section 1 ("💡 Simple Concept & Examples"): Explain the concept in 2–3 very easy lines, then show 1–2 short, super-easy worked examples with simple steps.
+            - Section 2 ("📝 Practice Questions"): List exactly $questionCount numbered practice questions (Q1 to Q$questionCount) matching the Question Type Rule.
+            - Section 3 ("✅ Quick Answer Key"): After a divider line (---), provide a compact, short Answer Key at the bottom.
+        """.trimIndent()
+    }
+
+    val photoLine = if (hasPhoto) "\n(Use the attached photo of the textbook page / questions as the reference.)" else ""
+
+    return buildString {
+        append("Act as a friendly $cleanBoard school teacher for $cleanClass ($cleanSubject).")
+        append("\nCreate a practice test on: \"$cleanTopic\".$photoLine")
+        append("\n\nTest Settings:")
+        append("\n- Class: $cleanClass | Board: $cleanBoard | Subject: $cleanSubject")
+        append("\n- Number of Questions: Exactly $questionCount")
+        append("\n- Question Type: ${questionType.label}")
+        append("\n- Difficulty: ${difficulty.label} (${difficulty.detail})")
+        append("\n- Practice Format: ${formatMode.title} (${formatMode.badge})")
+        append("\n\nQuestion Type Rule (FOLLOW STRICTLY):")
+        append("\n- ${questionType.promptRule}")
+        append("\n\nFormat Rule (FOLLOW STRICTLY):")
+        append("\n$formatRuleBlock")
+        append("\n\nStyle & Readability Rules:")
+        append("\n- Use very simple, easy-to-understand English suited for a $cleanClass child.")
+        append("\n- Return ONLY what was requested — no long intro, no extra commentary, no unnecessary fluff.")
+        append("\n- Keep each example, question, and answer short and only the required length.")
+        append("\n- Format cleanly with bold question numbers (Q1., Q2.), neat spacing between questions, and clear headings so a child can read it easily on mobile.")
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PracticeTestsScreen(
+    onBack: () -> Unit,
+    onOpenChatGPT: (String?, Uri?) -> Unit = { _, _ -> }
+) {
+    BackHandler { onBack() }
+
+    val context = LocalContext.current
+    val brand = LocalSchoolBrand.current
+
+    // Read only local in-memory state (zero backend API calls)
+    val activeStudent by DiscussionRepository.activeStudent.collectAsState()
+    val selectedClass by DiscussionRepository.selectedClass.collectAsState()
+    val currentRole by DiscussionRepository.currentRole.collectAsState()
+    val classSubjectsMap by DiscussionRepository.classSubjectsMap.collectAsState()
+
+    val initialClassName = remember(activeStudent, selectedClass, currentRole) {
+        if (currentRole == AppRole.STUDENT) {
+            activeStudent.className.ifBlank {
+                activeStudent.classTitle.substringBefore("–").substringBefore("-").trim()
+            }.ifBlank {
+                selectedClass.className.ifBlank { selectedClass.name.substringBefore("–").trim() }
+            }.ifBlank { "Class 10" }
+        } else {
+            selectedClass.className.ifBlank { selectedClass.name.substringBefore("–").trim() }
+                .ifBlank { "Class 10" }
+        }
+    }
+
+    var targetClassName by remember(initialClassName) { mutableStateOf(initialClassName) }
+    var classDropdownExpanded by remember { mutableStateOf(false) }
+
+    // Board: CBSE or State Board (+ optional specific state selector)
+    var selectedBoard by remember { mutableStateOf("CBSE") }
+    var selectedStateName by remember { mutableStateOf("General State Board") }
+    var stateDropdownExpanded by remember { mutableStateOf(false) }
+
+    val effectiveBoardLabel = remember(selectedBoard, selectedStateName) {
+        if (selectedBoard == "CBSE") {
+            "CBSE"
+        } else {
+            if (selectedStateName == "General State Board") "State Board"
+            else "$selectedStateName State Board"
+        }
+    }
+
+    // Subject inventory: merge in-memory class subjects with full Class 1-10 subjects (no API call)
+    val subjectList = remember(classSubjectsMap, activeStudent.classId, selectedClass.id) {
+        val targetId = if (currentRole == AppRole.STUDENT) activeStudent.classId else selectedClass.id
+        val inMemory = classSubjectsMap[targetId].orEmpty()
+        val merged = linkedSetOf<String>()
+        inMemory.forEach { merged.add(it) }
+        DefaultPracticeSubjects.forEach { merged.add(it.first) }
+        merged.toList()
+    }
+
+    var selectedSubject by remember { mutableStateOf(subjectList.firstOrNull() ?: "Mathematics") }
+    var chapterInput by remember { mutableStateOf("") }
+
+    // Practice Format: Questions Only | Questions + Answers | Examples First + Questions
+    var selectedFormat by remember { mutableStateOf(PracticeFormatMode.QUESTIONS_WITH_ANSWERS) }
+
+    // Number of questions input (blank -> default 5)
+    var questionCountInput by remember { mutableStateOf("") }
+    val effectiveQuestionCount = remember(questionCountInput) {
+        val parsed = questionCountInput.trim().toIntOrNull()
+        when {
+            parsed == null || parsed <= 0 -> 5
+            parsed > 30 -> 30
+            else -> parsed
+        }
+    }
+
+    // Difficulty Dropdown
+    var selectedDifficulty by remember { mutableStateOf(PracticeDifficultyOptions[1]) } // Medium default
+    var difficultyExpanded by remember { mutableStateOf(false) }
+
+    // Question Type Dropdown
+    var selectedQuestionType by remember { mutableStateOf(PracticeQuestionTypeOptions[0]) } // MCQs default
+    var questionTypeExpanded by remember { mutableStateOf(false) }
+
+    // Optional Photo Attachment
+    var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
+    var capturedBitmap by remember { mutableStateOf<Bitmap?>(null) }
+
+    // Prompt preview toggle
+    var showPromptPreview by remember { mutableStateOf(false) }
+
+    DisposableEffect(Unit) {
+        onDispose { clearTransientChatGptShareFiles(context) }
+    }
+
+    val galleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            // Pass system content URI directly — do not store any copy on disk
+            selectedImageUri = uri
+            capturedBitmap = null
+            Toast.makeText(context, "Textbook/question photo selected", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicturePreview()
+    ) { bitmap: Bitmap? ->
+        if (bitmap != null) {
+            // Keep only in memory until ChatGPT redirect — never persist to disk
+            capturedBitmap = bitmap
+            selectedImageUri = null
+            Toast.makeText(context, "Photo captured!", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val hasPhoto = selectedImageUri != null || capturedBitmap != null
+
+    val currentPrompt = remember(
+        targetClassName,
+        effectiveBoardLabel,
+        selectedSubject,
+        chapterInput,
+        effectiveQuestionCount,
+        selectedDifficulty,
+        selectedQuestionType,
+        selectedFormat,
+        hasPhoto
+    ) {
+        buildPracticeTestPrompt(
+            studentClass = targetClassName,
+            boardLabel = effectiveBoardLabel,
+            subject = selectedSubject,
+            chapterOrConcept = chapterInput,
+            questionCount = effectiveQuestionCount,
+            difficulty = selectedDifficulty,
+            questionType = selectedQuestionType,
+            formatMode = selectedFormat,
+            hasPhoto = hasPhoto
+        )
+    }
+
+    fun launchPracticeOnChatGPT(
+        overrideSubject: String? = null,
+        overrideTopic: String? = null
+    ) {
+        val finalSubject = overrideSubject ?: selectedSubject
+        val finalTopic = (overrideTopic ?: chapterInput).trim()
+        val effectiveUri = selectedImageUri ?: capturedBitmap?.let { createTransientShareUri(context, it) }
+
+        if (finalTopic.isBlank() && effectiveUri == null) {
+            Toast.makeText(
+                context,
+                "Please enter a chapter/concept, pick a quick topic, or attach a photo",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+
+        val prompt = buildPracticeTestPrompt(
+            studentClass = targetClassName,
+            boardLabel = effectiveBoardLabel,
+            subject = finalSubject,
+            chapterOrConcept = finalTopic,
+            questionCount = effectiveQuestionCount,
+            difficulty = selectedDifficulty,
+            questionType = selectedQuestionType,
+            formatMode = selectedFormat,
+            hasPhoto = effectiveUri != null
+        )
+
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("ChatGPT Practice Test Prompt", prompt))
+
+        val toastMsg = if (effectiveUri != null) {
+            "Opening ChatGPT with photo (prompt copied — paste if needed)"
+        } else {
+            "Opening ChatGPT ($effectiveQuestionCount Qs • ${selectedFormat.shortLabel})..."
+        }
+        Toast.makeText(context, toastMsg, Toast.LENGTH_SHORT).show()
+        onOpenChatGPT(prompt, effectiveUri)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(GenesisColors.Background)
+    ) {
+        SubScreenTopBar(title = "Practice Tests & Quizzes", onBack = onBack)
+
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // 1. SUNNY YELLOW COLOURFUL HERO CARD (Live Test Summary + Class Selector)
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFFFEF08A)),
+                    shape = RoundedCornerShape(22.dp),
+                    border = BorderStroke(1.5.dp, Color(0xFFFDE047)),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                // Class selector badge right on the hero card
+                                Box {
+                                    Surface(
+                                        color = Color(0xFF0F172A),
+                                        shape = RoundedCornerShape(999.dp),
+                                        modifier = Modifier.clickable { classDropdownExpanded = true }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.School,
+                                                contentDescription = null,
+                                                tint = Color(0xFFFACC15),
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(5.dp))
+                                            Text(
+                                                text = targetClassName,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White
+                                            )
+                                            Icon(
+                                                imageVector = Icons.Rounded.ArrowDropDown,
+                                                contentDescription = "Change class",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+                                    DropdownMenu(
+                                        expanded = classDropdownExpanded,
+                                        onDismissRequest = { classDropdownExpanded = false }
+                                    ) {
+                                        DefaultClassChoices.forEach { cls ->
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        text = cls,
+                                                        fontWeight = if (cls == targetClassName) FontWeight.Bold else FontWeight.Normal,
+                                                        color = if (cls == targetClassName) brand.primary else GenesisColors.TextPrimary
+                                                    )
+                                                },
+                                                onClick = {
+                                                    targetClassName = cls
+                                                    classDropdownExpanded = false
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(8.dp))
+
+                                Text(
+                                    text = "Build Your Practice Test",
+                                    fontSize = 19.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color(0xFF0F172A)
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "Pick your board, chapter, question style & open straight in ChatGPT!",
+                                    fontSize = 12.sp,
+                                    color = Color(0xFF334155),
+                                    lineHeight = 16.sp
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            ScientistDiscoveryIllustration(modifier = Modifier.size(86.dp, 72.dp))
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        // Live Configuration Pills Row
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            HeroSummaryChip(text = "🏛️ $effectiveBoardLabel")
+                            HeroSummaryChip(text = "${subjectEmoji(selectedSubject)} $selectedSubject")
+                            HeroSummaryChip(text = "🔢 $effectiveQuestionCount Qs")
+                            HeroSummaryChip(text = "⚡ ${selectedDifficulty.label}")
+                            HeroSummaryChip(text = "📋 ${selectedFormat.shortLabel}")
+                        }
+                    }
+                }
+            }
+
+            // 2. BOARD (CBSE / STATE) & SUBJECT SELECTOR
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    shape = RoundedCornerShape(20.dp),
+                    border = BorderStroke(1.dp, GenesisColors.Border),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        // Step 1A: Board Selection (CBSE vs State)
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "1. Choose Syllabus Board",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = GenesisColors.TextPrimary
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                val isCbse = selectedBoard == "CBSE"
+                                Surface(
+                                    color = if (isCbse) Color(0xFFDBEAFE) else Color(0xFFF8FAFC),
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(
+                                        width = if (isCbse) 2.dp else 1.dp,
+                                        color = if (isCbse) Color(0xFF2563EB) else GenesisColors.Border
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable { selectedBoard = "CBSE" }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isCbse) Icons.Rounded.CheckCircle else Icons.AutoMirrored.Rounded.MenuBook,
+                                            contentDescription = null,
+                                            tint = if (isCbse) Color(0xFF1D4ED8) else GenesisColors.TextSecondary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Column {
+                                            Text(
+                                                text = "CBSE",
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = if (isCbse) Color(0xFF1E3A8A) else GenesisColors.TextPrimary
+                                            )
+                                            Text(
+                                                text = "NCERT Pattern",
+                                                fontSize = 10.sp,
+                                                color = if (isCbse) Color(0xFF1D4ED8) else GenesisColors.TextSecondary
+                                            )
+                                        }
+                                    }
+                                }
+
+                                val isState = selectedBoard == "State"
+                                Surface(
+                                    color = if (isState) Color(0xFFD1FAE5) else Color(0xFFF8FAFC),
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(
+                                        width = if (isState) 2.dp else 1.dp,
+                                        color = if (isState) Color(0xFF059669) else GenesisColors.Border
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable { selectedBoard = "State" }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isState) Icons.Rounded.CheckCircle else Icons.Rounded.AccountBalance,
+                                            contentDescription = null,
+                                            tint = if (isState) Color(0xFF047857) else GenesisColors.TextSecondary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Column {
+                                            Text(
+                                                text = "State Board",
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = if (isState) Color(0xFF065F46) else GenesisColors.TextPrimary
+                                            )
+                                            Text(
+                                                text = "SCERT / State",
+                                                fontSize = 10.sp,
+                                                color = if (isState) Color(0xFF047857) else GenesisColors.TextSecondary
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Optional State selector when State Board is chosen
+                            AnimatedVisibility(visible = selectedBoard == "State") {
+                                Box(modifier = Modifier.padding(top = 4.dp)) {
+                                    Surface(
+                                        color = Color(0xFFF0FDF4),
+                                        shape = RoundedCornerShape(12.dp),
+                                        border = BorderStroke(1.dp, Color(0xFFA7F3D0)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { stateDropdownExpanded = true }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text(
+                                                    text = "State Syllabus (Optional):",
+                                                    fontSize = 12.sp,
+                                                    color = Color(0xFF065F46),
+                                                    fontWeight = FontWeight.Medium
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = selectedStateName,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = Color(0xFF047857)
+                                                )
+                                            }
+                                            Icon(
+                                                imageVector = Icons.Rounded.ArrowDropDown,
+                                                contentDescription = "Select state",
+                                                tint = Color(0xFF047857)
+                                            )
+                                        }
+                                    }
+                                    DropdownMenu(
+                                        expanded = stateDropdownExpanded,
+                                        onDismissRequest = { stateDropdownExpanded = false }
+                                    ) {
+                                        PopularStateBoards.forEach { st ->
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        text = st,
+                                                        fontWeight = if (st == selectedStateName) FontWeight.Bold else FontWeight.Normal,
+                                                        color = if (st == selectedStateName) Color(0xFF059669) else GenesisColors.TextPrimary
+                                                    )
+                                                },
+                                                onClick = {
+                                                    selectedStateName = st
+                                                    stateDropdownExpanded = false
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(color = GenesisColors.Border)
+
+                        // Step 1B: Subject Colourful Pill Strip (Sunny Yellow active pill)
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "2. Select Subject",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = GenesisColors.TextPrimary
+                                )
+                                Text(
+                                    text = "${subjectEmoji(selectedSubject)} $selectedSubject",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = brand.primary
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                subjectList.forEach { subj ->
+                                    val isSelected = selectedSubject == subj
+                                    Surface(
+                                        color = if (isSelected) Color(0xFFFACC15) else Color(0xFFF8FAFC),
+                                        shape = RoundedCornerShape(999.dp),
+                                        border = BorderStroke(
+                                            width = if (isSelected) 1.5.dp else 1.dp,
+                                            color = if (isSelected) Color(0xFFEAB308) else Color(0xFFE2E8F0)
+                                        ),
+                                        modifier = Modifier.clickable { selectedSubject = subj }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(text = subjectEmoji(subj), fontSize = 13.sp)
+                                            Spacer(modifier = Modifier.width(5.dp))
+                                            Text(
+                                                text = subj,
+                                                fontSize = 12.sp,
+                                                fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                                color = if (isSelected) Color(0xFF0F172A) else Color(0xFF334155)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(color = GenesisColors.Border)
+
+                        // Step 1C: Chapter or Concept Input + Quick Chips + Photo
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "3. Chapter or Concept",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = GenesisColors.TextPrimary
+                                )
+                                VoiceCaptureChipButton(
+                                    label = "Speak Topic",
+                                    promptHint = "Speak chapter or concept name...",
+                                    onResultText = { spoken ->
+                                        chapterInput = mergeVoiceText(chapterInput, spoken)
+                                    }
+                                )
+                            }
+
+                            OutlinedTextField(
+                                value = chapterInput,
+                                onValueChange = { chapterInput = it },
+                                placeholder = {
+                                    Text(
+                                        text = "e.g., Fractions, Ohm's Law, Photosynthesis, Tenses...",
+                                        fontSize = 13.sp,
+                                        color = GenesisColors.TextSecondary
+                                    )
+                                },
+                                minLines = 2,
+                                maxLines = 3,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = brand.primary,
+                                    unfocusedBorderColor = GenesisColors.Border,
+                                    focusedContainerColor = Color.White,
+                                    unfocusedContainerColor = Color(0xFFFAFCFF)
+                                ),
+                                trailingIcon = {
+                                    if (chapterInput.isNotEmpty()) {
+                                        IconButton(onClick = { chapterInput = "" }) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = "Clear chapter",
+                                                tint = GenesisColors.TextSecondary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            // Quick Tap Chapter Suggestions for Selected Subject
+                            Text(
+                                text = "Quick pick for $selectedSubject:",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = GenesisColors.TextSecondary
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                quickChaptersForSubject(selectedSubject).forEach { chap ->
+                                    val isPicked = chapterInput.equals(chap, ignoreCase = true)
+                                    Surface(
+                                        color = if (isPicked) Color(0xFFEDE9FE) else Color(0xFFF1F5F9),
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (isPicked) Color(0xFF7C3AED) else Color(0xFFE2E8F0)
+                                        ),
+                                        modifier = Modifier.clickable { chapterInput = chap }
+                                    ) {
+                                        Text(
+                                            text = chap,
+                                            fontSize = 11.sp,
+                                            fontWeight = if (isPicked) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (isPicked) Color(0xFF5B21B6) else GenesisColors.TextPrimary,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Optional Textbook / Worksheet Photo Row
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { cameraLauncher.launch() },
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, brand.primary.copy(alpha = 0.45f)),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = Color(0xFFF8FAFF),
+                                        contentColor = brand.primary
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(42.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PhotoCamera,
+                                        contentDescription = "Camera",
+                                        tint = brand.primary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Page Photo",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = brand.primary
+                                    )
+                                }
+
+                                OutlinedButton(
+                                    onClick = { galleryLauncher.launch("image/*") },
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, brand.primary.copy(alpha = 0.45f)),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = Color(0xFFF8FAFF),
+                                        contentColor = brand.primary
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(42.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PhotoLibrary,
+                                        contentDescription = "Gallery",
+                                        tint = brand.primary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "From Gallery",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = brand.primary
+                                    )
+                                }
+                            }
+
+                            if (hasPhoto) {
+                                Surface(
+                                    color = Color(0xFFF0FDF4),
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, GenesisColors.Success.copy(alpha = 0.5f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (capturedBitmap != null) {
+                                            Image(
+                                                bitmap = capturedBitmap!!.asImageBitmap(),
+                                                contentDescription = "Attached page",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .size(48.dp)
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .border(1.dp, GenesisColors.Border, RoundedCornerShape(8.dp))
+                                            )
+                                        } else if (selectedImageUri != null) {
+                                            AsyncImage(
+                                                model = selectedImageUri,
+                                                contentDescription = "Attached page",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .size(48.dp)
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .border(1.dp, GenesisColors.Border, RoundedCornerShape(8.dp))
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Textbook photo attached",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = GenesisColors.Success
+                                            )
+                                            Text(
+                                                text = "Questions will be created using this page too",
+                                                fontSize = 11.sp,
+                                                color = GenesisColors.TextSecondary
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                selectedImageUri = null
+                                                capturedBitmap = null
+                                            }
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = "Remove photo",
+                                                tint = GenesisColors.Emergency,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. COLOURFUL PRACTICE FORMAT SELECTOR (Questions Only / With Answers / Examples First)
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    shape = RoundedCornerShape(20.dp),
+                    border = BorderStroke(1.dp, GenesisColors.Border),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "4. Choose Practice Format",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = GenesisColors.TextPrimary
+                        )
+                        Text(
+                            text = "ChatGPT will strictly follow the exact format you choose below:",
+                            fontSize = 12.sp,
+                            color = GenesisColors.TextSecondary
+                        )
+
+                        PracticeFormatMode.entries.forEach { mode ->
+                            val isSelected = selectedFormat == mode
+                            Surface(
+                                color = if (isSelected) mode.bgColor else Color(0xFFFAFCFF),
+                                shape = RoundedCornerShape(16.dp),
+                                border = BorderStroke(
+                                    width = if (isSelected) 2.dp else 1.dp,
+                                    color = if (isSelected) mode.borderColor else GenesisColors.Border
+                                ),
+                                shadowElevation = if (isSelected) 2.dp else 0.dp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { selectedFormat = mode }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                        contentDescription = null,
+                                        tint = if (isSelected) mode.borderColor else GenesisColors.TextSecondary,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text(
+                                                text = mode.title,
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = if (isSelected) mode.accentColor else GenesisColors.TextPrimary
+                                            )
+                                            Surface(
+                                                color = if (isSelected) mode.badgeBg else Color(0xFFF1F5F9),
+                                                shape = RoundedCornerShape(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = mode.badge,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (isSelected) mode.accentColor else GenesisColors.TextSecondary,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = mode.description,
+                                            fontSize = 12.sp,
+                                            color = if (isSelected) mode.accentColor.copy(alpha = 0.85f) else GenesisColors.TextSecondary,
+                                            lineHeight = 16.sp
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4. QUESTIONS COUNT + DIFFICULTY DROPDOWN + QUESTION TYPE DROPDOWN
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    shape = RoundedCornerShape(20.dp),
+                    border = BorderStroke(1.dp, GenesisColors.Border),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Text(
+                            text = "5. Questions, Difficulty & Type",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = GenesisColors.TextPrimary
+                        )
+
+                        // Number of Questions Input (Default = 5 if blank)
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Number of Questions",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = GenesisColors.TextPrimary
+                                )
+                                Surface(
+                                    color = Color(0xFFFEF3C7),
+                                    shape = RoundedCornerShape(999.dp)
+                                ) {
+                                    Text(
+                                        text = if (questionCountInput.isBlank()) "Default: 5 Qs" else "$effectiveQuestionCount Questions",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF92400E),
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = questionCountInput,
+                                    onValueChange = { raw ->
+                                        val digits = raw.filter { it.isDigit() }.take(2)
+                                        questionCountInput = digits
+                                    },
+                                    placeholder = {
+                                        Text(
+                                            text = "5 (default)",
+                                            fontSize = 13.sp,
+                                            color = GenesisColors.TextSecondary
+                                        )
+                                    },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = brand.primary,
+                                        unfocusedBorderColor = GenesisColors.Border
+                                    ),
+                                    modifier = Modifier.width(124.dp)
+                                )
+
+                                // Quick 1-tap question count pills
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    listOf(5, 10, 15, 20).forEach { preset ->
+                                        val isPicked = effectiveQuestionCount == preset &&
+                                            (questionCountInput.isNotBlank() || preset == 5)
+                                        Surface(
+                                            color = if (isPicked) Color(0xFFFACC15) else Color(0xFFF1F5F9),
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(
+                                                1.dp,
+                                                if (isPicked) Color(0xFFEAB308) else Color(0xFFE2E8F0)
+                                            ),
+                                            modifier = Modifier.clickable {
+                                                questionCountInput = preset.toString()
+                                            }
+                                        ) {
+                                            Text(
+                                                text = "$preset",
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = Color(0xFF0F172A),
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Difficulty Level Dropdown
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Difficulty Level",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = GenesisColors.TextPrimary
+                            )
+                            Box {
+                                Surface(
+                                    color = Color(0xFFFAFCFF),
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, GenesisColors.Border),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { difficultyExpanded = true }
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(10.dp)
+                                                    .background(selectedDifficulty.dotColor, CircleShape)
+                                            )
+                                            Spacer(modifier = Modifier.width(10.dp))
+                                            Column {
+                                                Text(
+                                                    text = selectedDifficulty.label,
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = GenesisColors.TextPrimary
+                                                )
+                                                Text(
+                                                    text = selectedDifficulty.detail,
+                                                    fontSize = 11.sp,
+                                                    color = GenesisColors.TextSecondary
+                                                )
+                                            }
+                                        }
+                                        Icon(
+                                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                                            contentDescription = "Choose difficulty",
+                                            tint = GenesisColors.TextSecondary
+                                        )
+                                    }
+                                }
+
+                                DropdownMenu(
+                                    expanded = difficultyExpanded,
+                                    onDismissRequest = { difficultyExpanded = false },
+                                    modifier = Modifier.fillMaxWidth(0.84f)
+                                ) {
+                                    PracticeDifficultyOptions.forEach { diff ->
+                                        DropdownMenuItem(
+                                            leadingIcon = {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(10.dp)
+                                                        .background(diff.dotColor, CircleShape)
+                                                )
+                                            },
+                                            text = {
+                                                Column {
+                                                    Text(
+                                                        text = diff.label,
+                                                        fontWeight = if (diff == selectedDifficulty) FontWeight.Bold else FontWeight.Medium,
+                                                        color = if (diff == selectedDifficulty) brand.primary else GenesisColors.TextPrimary
+                                                    )
+                                                    Text(
+                                                        text = diff.detail,
+                                                        fontSize = 11.sp,
+                                                        color = GenesisColors.TextSecondary
+                                                    )
+                                                }
+                                            },
+                                            onClick = {
+                                                selectedDifficulty = diff
+                                                difficultyExpanded = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Question Type Dropdown (MCQs, Non-MCQs, Fill-ups, True/False, Match, Word Problems, etc.)
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Type of Questions",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = GenesisColors.TextPrimary
+                            )
+                            Box {
+                                Surface(
+                                    color = Color(0xFFFAFCFF),
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, GenesisColors.Border),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { questionTypeExpanded = true }
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(30.dp)
+                                                    .background(Color(0xFFEDE9FE), RoundedCornerShape(8.dp)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Quiz,
+                                                    contentDescription = null,
+                                                    tint = Color(0xFF7C3AED),
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.width(10.dp))
+                                            Column {
+                                                Text(
+                                                    text = selectedQuestionType.label,
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = GenesisColors.TextPrimary
+                                                )
+                                                Text(
+                                                    text = selectedQuestionType.detail,
+                                                    fontSize = 11.sp,
+                                                    color = GenesisColors.TextSecondary
+                                                )
+                                            }
+                                        }
+                                        Icon(
+                                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                                            contentDescription = "Choose question type",
+                                            tint = GenesisColors.TextSecondary
+                                        )
+                                    }
+                                }
+
+                                DropdownMenu(
+                                    expanded = questionTypeExpanded,
+                                    onDismissRequest = { questionTypeExpanded = false },
+                                    modifier = Modifier.fillMaxWidth(0.84f)
+                                ) {
+                                    PracticeQuestionTypeOptions.forEach { qType ->
+                                        DropdownMenuItem(
+                                            text = {
+                                                Column {
+                                                    Text(
+                                                        text = qType.label,
+                                                        fontWeight = if (qType == selectedQuestionType) FontWeight.Bold else FontWeight.Medium,
+                                                        color = if (qType == selectedQuestionType) brand.primary else GenesisColors.TextPrimary
+                                                    )
+                                                    Text(
+                                                        text = qType.detail,
+                                                        fontSize = 11.sp,
+                                                        color = GenesisColors.TextSecondary
+                                                    )
+                                                }
+                                            },
+                                            onClick = {
+                                                selectedQuestionType = qType
+                                                questionTypeExpanded = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 5. COLLAPSIBLE EXACT CHATGPT PROMPT PREVIEW
+            item {
+                Surface(
+                    color = Color.White,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, GenesisColors.Border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showPromptPreview = !showPromptPreview },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoFixHigh,
+                                    contentDescription = null,
+                                    tint = brand.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Preview Exact ChatGPT Prompt",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = GenesisColors.TextPrimary
+                                )
+                            }
+
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Surface(
+                                    color = brand.softTint,
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.clickable {
+                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        clipboard.setPrimaryClip(ClipData.newPlainText("Practice Test Prompt", currentPrompt))
+                                        Toast.makeText(context, "Prompt copied!", Toast.LENGTH_SHORT).show()
+                                    }
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ContentCopy,
+                                            contentDescription = "Copy prompt",
+                                            tint = brand.primary,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = "Copy",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = brand.primary
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Icon(
+                                    imageVector = if (showPromptPreview) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                    contentDescription = "Toggle prompt preview",
+                                    tint = GenesisColors.TextSecondary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+
+                        AnimatedVisibility(visible = showPromptPreview) {
+                            Surface(
+                                color = Color(0xFFF8FAFC),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, GenesisColors.Border),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 10.dp)
+                            ) {
+                                Text(
+                                    text = currentPrompt,
+                                    fontSize = 12.sp,
+                                    color = Color(0xFF334155),
+                                    lineHeight = 18.sp,
+                                    modifier = Modifier.padding(12.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 6. COLOURFUL PASTEL QUICK-START PACKS (Uses student's selected Board, Count, Format, Difficulty & Type!)
+            item {
+                Column {
+                    Text(
+                        text = "Quick-Start Practice Packs",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = GenesisColors.TextPrimary
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "Tap any colourful pack to launch with your chosen settings ($effectiveBoardLabel • $effectiveQuestionCount Qs • ${selectedFormat.shortLabel})",
+                        fontSize = 12.sp,
+                        color = GenesisColors.TextSecondary
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Row 1: Warm Peach & Mint Green Pastel Cards
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        PastelPracticePackCard(
+                            badge = "Maths Pack",
+                            title = "Everyday Algebra",
+                            bgColor = Color(0xFFFEF3C7),
+                            borderColor = Color(0xFFFDE68A),
+                            badgeBg = Color(0xFFFDE68A),
+                            badgeTextColor = Color(0xFF92400E),
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                selectedSubject = "Mathematics"
+                                chapterInput = "Algebra, Equations & Word Problems"
+                                launchPracticeOnChatGPT(
+                                    overrideSubject = "Mathematics",
+                                    overrideTopic = "Algebra, Equations & Word Problems"
+                                )
+                            },
+                            illustration = {
+                                StudentDiscussionIllustration(modifier = Modifier.size(80.dp, 58.dp))
+                            }
+                        )
+
+                        PastelPracticePackCard(
+                            badge = "Science Pack",
+                            title = "Lab & Reactions",
+                            bgColor = Color(0xFFD1FAE5),
+                            borderColor = Color(0xFFA7F3D0),
+                            badgeBg = Color(0xFFA7F3D0),
+                            badgeTextColor = Color(0xFF065F46),
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                selectedSubject = "Science"
+                                chapterInput = "Chemical Reactions, Acids & Bases"
+                                launchPracticeOnChatGPT(
+                                    overrideSubject = "Science",
+                                    overrideTopic = "Chemical Reactions, Acids & Bases"
+                                )
+                            },
+                            illustration = {
+                                StudentWhiteboardIllustration(modifier = Modifier.size(80.dp, 58.dp))
+                            }
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Row 2: Periwinkle Blue & Pastel Pink Cards
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        PastelPracticePackCard(
+                            badge = "Physics Pack",
+                            title = "Light & Motion",
+                            bgColor = Color(0xFFDBEAFE),
+                            borderColor = Color(0xFFBFDBFE),
+                            badgeBg = Color(0xFFBFDBFE),
+                            badgeTextColor = Color(0xFF1E40AF),
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                selectedSubject = "Physics"
+                                chapterInput = "Light, Reflection & Laws of Motion"
+                                launchPracticeOnChatGPT(
+                                    overrideSubject = "Physics",
+                                    overrideTopic = "Light, Reflection & Laws of Motion"
+                                )
+                            },
+                            illustration = {
+                                StudentCelebrationIllustration(modifier = Modifier.size(80.dp, 58.dp))
+                            }
+                        )
+
+                        PastelPracticePackCard(
+                            badge = "English Pack",
+                            title = "Smart Grammar",
+                            bgColor = Color(0xFFFCE7F3),
+                            borderColor = Color(0xFFFBCFE8),
+                            badgeBg = Color(0xFFFBCFE8),
+                            badgeTextColor = Color(0xFF9D174D),
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                selectedSubject = "English"
+                                chapterInput = "Tenses, Active-Passive Voice & Grammar"
+                                launchPracticeOnChatGPT(
+                                    overrideSubject = "English",
+                                    overrideTopic = "Tenses, Active-Passive Voice & Grammar"
+                                )
+                            },
+                            illustration = {
+                                StudentReadingDeskIllustration(modifier = Modifier.size(80.dp, 58.dp))
+                            }
+                        )
+                    }
+                }
+            }
+
+            item { Spacer(modifier = Modifier.height(6.dp)) }
+        }
+
+        // 7. PINNED HIGH-CONTRAST ACTION BAR
+        Surface(
+            color = Color.White,
+            shadowElevation = 8.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Button(
+                    onClick = { launchPracticeOnChatGPT() },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = brand.primary,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Start $effectiveQuestionCount-Question Practice on ChatGPT",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Icon(
+                        imageVector = Icons.Rounded.NorthEast,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Text(
+                    text = "$targetClassName • $effectiveBoardLabel • $selectedSubject • ${selectedQuestionType.label.substringBefore("(").trim()}",
+                    fontSize = 11.sp,
+                    color = GenesisColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun HeroSummaryChip(
+    text: String,
+    borderColor: Color = Color(0xFFEAB308).copy(alpha = 0.45f)
+) {
+    Surface(
+        color = Color.White.copy(alpha = 0.9f),
+        shape = RoundedCornerShape(999.dp),
+        border = BorderStroke(1.dp, borderColor)
+    ) {
+        Text(
+            text = text,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color(0xFF0F172A),
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+        )
+    }
+}
+
+@Composable
+internal fun PastelPracticePackCard(
+    badge: String,
+    title: String,
+    bgColor: Color,
+    borderColor: Color,
+    badgeBg: Color,
+    badgeTextColor: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+    illustration: @Composable () -> Unit
+) {
+    Surface(
+        color = bgColor,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, borderColor),
+        shadowElevation = 2.dp,
+        modifier = modifier.clickable(onClick = onClick)
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Surface(
+                color = badgeBg,
+                shape = RoundedCornerShape(6.dp)
+            ) {
+                Text(
+                    text = badge,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = badgeTextColor,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = title,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = Color(0xFF1E293B),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                illustration()
+            }
+        }
+    }
+}

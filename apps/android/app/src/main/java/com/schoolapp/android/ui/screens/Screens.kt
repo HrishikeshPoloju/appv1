@@ -118,6 +118,7 @@ fun HomeScreen(
     var selectedNotice by remember { mutableStateOf<AdminNotice?>(null) }
     var showChangeClassDialog by remember { mutableStateOf(false) }
     var showStaffProfileDialog by remember { mutableStateOf(false) }
+    var showSignOutCautionDialog by remember { mutableStateOf(false) }
     var showSiblingsPopup by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
@@ -181,8 +182,7 @@ fun HomeScreen(
                 Button(
                     onClick = {
                         showStaffProfileDialog = false
-                        DiscussionRepository.logout(context)
-                        Toast.makeText(context, "Signed out successfully", Toast.LENGTH_SHORT).show()
+                        showSignOutCautionDialog = true
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = GenesisColors.Emergency)
                 ) {
@@ -240,12 +240,7 @@ fun HomeScreen(
                 onDismiss = { showChangeClassDialog = false },
                 onSwitchToTeacherRole = {
                     showChangeClassDialog = false
-                    DiscussionRepository.logout(context)
-                    Toast.makeText(
-                        context,
-                        "Signed out. Choose your role portal to sign in.",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    showSignOutCautionDialog = true
                 },
                 onSelectNewYearClass = {
                     DiscussionRepository.requestUnlockForNewAcademicYearSelect(context)
@@ -257,6 +252,24 @@ fun HomeScreen(
                 }
             )
         }
+    }
+
+    if (showSignOutCautionDialog) {
+        val roleLabel = when (currentRole) {
+            AppRole.ADMIN -> "Admin / Principal"
+            AppRole.TEACHER -> "Teacher"
+            AppRole.PARENT -> "Parent"
+            AppRole.STUDENT -> "Student"
+        }
+        SignOutCautionDialog(
+            roleLabel = roleLabel,
+            onDismiss = { showSignOutCautionDialog = false },
+            onConfirmSignOut = {
+                showSignOutCautionDialog = false
+                DiscussionRepository.logout(context)
+                Toast.makeText(context, "Signed out successfully", Toast.LENGTH_SHORT).show()
+            }
+        )
     }
 
     // Load Home notices ONCE per session; trigger feature APIs ONLY when the user clicks that specific feature
@@ -1827,8 +1840,19 @@ fun MyClassScreen(
                                         activeStudent = activeStudent,
                                         currentRole = currentRole,
                                         onAskAiClick = {
-                                            val prompt = "Act as an expert CBSE ${post.subject} teacher. Explain simply and directly without lengthy confusing text:\n\"${post.title}\" — ${post.content}\n\nRules:\n1. Core concept & formula in 1-2 lines.\n2. Step-by-step solution (simple and to the point).\n3. End with 1 quick real-world example to make it easy to understand."
+                                            val studentClass = if (currentRole == AppRole.STUDENT) {
+                                                activeStudent.className.ifBlank { selectedClass.className.ifBlank { selectedClass.name.substringBefore("–").trim() } }
+                                            } else {
+                                                selectedClass.className.ifBlank { selectedClass.name.substringBefore("–").trim() }
+                                            }
                                             val parsedUri = post.imageUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                                            val prompt = buildStudentDoubtPrompt(
+                                                studentClass = studentClass,
+                                                subject = post.subject,
+                                                topic = post.title,
+                                                doubt = post.content.ifBlank { post.title },
+                                                hasPhoto = parsedUri != null
+                                            )
                                             onOpenChatGPT(prompt, parsedUri)
                                         },
                                         onEditDoubt = { newSubj, newTitle, newContent ->
@@ -3277,9 +3301,25 @@ private fun AskDoubtScreen(
 
                 Button(
                     onClick = {
-                        val q = if (title.isNotBlank() || details.isNotBlank()) "$title: $details" else "Solve $selectedSubject question from the attached image"
-                        val prompt = "Act as an expert CBSE $selectedSubject teacher. Explain simply and directly without lengthy confusing text: $q\n\nRules:\n1. Core concept & formula in 1-2 lines.\n2. Step-by-step solution (simple and to the point).\n3. End with 1 quick real-world example to make it easy to understand."
+                        val activeStudent = DiscussionRepository.activeStudent.value
+                        val selectedCls = DiscussionRepository.selectedClass.value
+                        val currentRole = DiscussionRepository.currentRole.value
+                        val studentClass = if (currentRole == AppRole.STUDENT) {
+                            activeStudent.className.ifBlank { selectedCls.className.ifBlank { selectedCls.name.substringBefore("–").trim() } }
+                        } else {
+                            selectedCls.className.ifBlank { selectedCls.name.substringBefore("–").trim() }
+                        }
                         val finalUri = selectedImageUri ?: capturedBitmap?.let { saveBitmapToCache(context, it) }
+                        val doubtBody = listOf(title.trim(), details.trim())
+                            .filter { it.isNotBlank() }
+                            .joinToString(" — ")
+                        val prompt = buildStudentDoubtPrompt(
+                            studentClass = studentClass,
+                            subject = selectedSubject,
+                            topic = title.trim(),
+                            doubt = doubtBody,
+                            hasPhoto = finalUri != null
+                        )
                         onAskAI(prompt, finalUri)
                     },
                     modifier = Modifier.weight(1f).height(50.dp),
@@ -3861,6 +3901,7 @@ private enum class FormsSubRoute {
 
 @Composable
 fun FormsScreen(
+    onOpenChatGPT: (String?, Uri?) -> Unit = { _, _ -> },
     onNavigateHome: () -> Unit = {},
     resetSignal: Int = 0
 ) {
@@ -3949,10 +3990,7 @@ fun FormsScreen(
         }
         FormsSubRoute.AI_ASSISTANT -> {
             AiHomeworkBuddyScreen(
-                onOpenChatGPT = { prompt, uri ->
-                    val url = "https://chatgpt.com/?q=" + java.net.URLEncoder.encode(prompt, "UTF-8")
-                    context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url)))
-                },
+                onOpenChatGPT = { prompt, uri -> onOpenChatGPT(prompt, uri) },
                 onNavigateHome = { subRoute = FormsSubRoute.SERVICES }
             )
         }
