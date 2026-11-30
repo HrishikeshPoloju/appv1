@@ -671,7 +671,12 @@ object DiscussionRepository {
     }
 
     private fun persistSchoolBranding(context: Context?, branding: SchoolBranding) {
+        val previousSchoolId = _activeSchool.value.id
         _activeSchool.value = branding
+        if (previousSchoolId.isNotBlank() && previousSchoolId != branding.id) {
+            _homeNotices.value = emptyList()
+            lastLoadedHomeClassId = null
+        }
         context?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)?.edit()
             ?.putString("school_id", branding.id)
             ?.putString("school_code", branding.schoolCode)
@@ -871,6 +876,7 @@ object DiscussionRepository {
 
     fun logout(context: Context) {
         authToken = ""
+        com.schoolapp.android.notifications.NotificationTopicManager.unsubscribeAll(context)
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
             .putBoolean("is_logged_in", false)
             .putBoolean("role_auth_v2", false)
@@ -886,6 +892,8 @@ object DiscussionRepository {
             .remove("parent_email")
             .remove("address")
             .apply()
+        _homeNotices.value = emptyList()
+        lastLoadedHomeClassId = null
         currentRole.value = AppRole.STUDENT
         isStudentLoggedIn.value = false
     }
@@ -2883,15 +2891,20 @@ object DiscussionRepository {
     fun fetchNoticesFromBackend(scope: CoroutineScope = ioScope) {
         scope.launch(Dispatchers.IO) {
             try {
+                val effectiveClassId = if (currentRole.value == AppRole.TEACHER || currentRole.value == AppRole.ADMIN) {
+                    selectedClass.value.id
+                } else {
+                    activeStudent.value.classId.ifBlank { selectedClass.value.id }
+                }
                 val url = URL("$BASE_URL/posts")
-                Log.i("GenesisAPI", "--> GET $url [student=${activeStudent.value.fullName}, class=${selectedClass.value.id}]")
+                Log.i("GenesisAPI", "--> GET $url [school=${_activeSchool.value.id}, role=${currentRole.value.name}, class=$effectiveClassId]")
                 val conn = openSchoolHttpConnection(url).apply {
                     requestMethod = "GET"
-                    connectTimeout = 2500
-                    readTimeout = 2500
+                    connectTimeout = 8000
+                    readTimeout = 10000
                     setRequestProperty("Accept", "application/json")
                     setRequestProperty("x-student-name", activeStudent.value.fullName)
-                    setRequestProperty("x-class-id", selectedClass.value.id)
+                    setRequestProperty("x-class-id", effectiveClassId)
                     setRequestProperty("x-user-role", currentRole.value.name)
                 }
                 Log.i("GenesisAPI", "<-- ${conn.responseCode} GET $url")
@@ -2915,21 +2928,22 @@ object DiscussionRepository {
                                             .format(java.time.format.DateTimeFormatter.ofPattern("dd MMM yyyy", java.util.Locale.ENGLISH))
                                     } else "Today"
                                 }.getOrDefault("Today")
-                                remoteNotices.add(
-                                    AdminNotice(
-                                        id = pObj.optString("id"),
-                                        title = pObj.optString("title"),
-                                        content = pObj.optString("content"),
-                                        category = pObj.optString("category", "CIRCULAR"),
-                                        author = pObj.optString("author_name", "Principal's Office"),
-                                        date = formattedDate,
-                                        imageUrl = resolveRenderableMediaUrl(rawImg),
-                                        targetAudience = pObj.optString("target_audience", "Entire School").ifBlank { "Entire School" },
-                                        startsAtIso = rawStart,
-                                        expiresAtIso = rawEnd,
-                                        scheduleStatus = pObj.optString("status", "ACTIVE").ifBlank { "ACTIVE" }
-                                    )
+                                val candidate = AdminNotice(
+                                    id = pObj.optString("id"),
+                                    title = pObj.optString("title"),
+                                    content = pObj.optString("content"),
+                                    category = pObj.optString("category", "CIRCULAR"),
+                                    author = pObj.optString("author_name", "Principal's Office"),
+                                    date = formattedDate,
+                                    imageUrl = resolveRenderableMediaUrl(rawImg),
+                                    targetAudience = pObj.optString("target_audience", "Entire School").ifBlank { "Entire School" },
+                                    startsAtIso = rawStart,
+                                    expiresAtIso = rawEnd,
+                                    scheduleStatus = pObj.optString("status", "ACTIVE").ifBlank { "ACTIVE" }
                                 )
+                                if (!isNoticeExpired(candidate)) {
+                                    remoteNotices.add(candidate)
+                                }
                             }
                         }
                         _homeNotices.value = remoteNotices
@@ -5978,6 +5992,14 @@ object DiscussionRepository {
         }
     }
 
+    fun isNoticeExpired(notice: AdminNotice): Boolean {
+        if (notice.scheduleStatus.equals("EXPIRED", ignoreCase = true)) return true
+        val rawEnd = notice.expiresAtIso?.takeIf { it.isNotBlank() } ?: return false
+        return runCatching {
+            !java.time.Instant.parse(rawEnd).isAfter(java.time.Instant.now())
+        }.getOrDefault(false)
+    }
+
     fun postAdminNotice(
         title: String,
         content: String,
@@ -5989,13 +6011,18 @@ object DiscussionRepository {
         expiresAtIso: String? = null,
         scope: CoroutineScope
     ) {
+        val nowInstant = java.time.Instant.now()
+        val parsedStart = startsAtIso?.takeIf { it.isNotBlank() }?.let { runCatching { java.time.Instant.parse(it) }.getOrNull() }
+        val baseStart = if (parsedStart != null && parsedStart.isAfter(nowInstant)) parsedStart else nowInstant
+        // Default automatic 24-hour expiry if none supplied
+        val resolvedExpiresAtIso = expiresAtIso?.takeIf { it.isNotBlank() }
+            ?: baseStart.plus(java.time.Duration.ofHours(24)).toString()
+
         val computedStatus = runCatching {
-            val now = java.time.Instant.now()
-            val start = startsAtIso?.takeIf { it.isNotBlank() }?.let { java.time.Instant.parse(it) }
-            val end = expiresAtIso?.takeIf { it.isNotBlank() }?.let { java.time.Instant.parse(it) }
+            val end = java.time.Instant.parse(resolvedExpiresAtIso)
             when {
-                start != null && start.isAfter(now) -> "SCHEDULED"
-                end != null && end.isBefore(now) -> "EXPIRED"
+                parsedStart != null && parsedStart.isAfter(nowInstant) -> "SCHEDULED"
+                !end.isAfter(nowInstant) -> "EXPIRED"
                 else -> "ACTIVE"
             }
         }.getOrDefault("ACTIVE")
@@ -6011,10 +6038,10 @@ object DiscussionRepository {
             imageUrl = imageUri,
             targetAudience = targetAudience,
             startsAtIso = startsAtIso,
-            expiresAtIso = expiresAtIso,
+            expiresAtIso = resolvedExpiresAtIso,
             scheduleStatus = computedStatus
         )
-        _homeNotices.value = listOf(newNotice) + _homeNotices.value
+        _homeNotices.value = (listOf(newNotice) + _homeNotices.value).filterNot { isNoticeExpired(it) }
 
         scope.launch(Dispatchers.IO) {
             try {
@@ -6046,14 +6073,90 @@ object DiscussionRepository {
                     put("target_audience", targetAudience)
                     if (uploadedImageUrl.isNotBlank()) put("image_url", uploadedImageUrl)
                     if (!startsAtIso.isNullOrBlank()) put("starts_at", startsAtIso)
-                    if (!expiresAtIso.isNullOrBlank()) put("expires_at", expiresAtIso)
+                    put("expires_at", resolvedExpiresAtIso)
                 }
                 OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
                 val code = conn.responseCode
                 if (code in 200..299) {
+                    val body = runCatching {
+                        conn.inputStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    }.getOrDefault("")
+                    val serverPostId = runCatching {
+                        JSONObject(body).optJSONObject("data")?.optString("post_id", "").orEmpty()
+                    }.getOrDefault("")
+                    if (serverPostId.isNotBlank()) {
+                        _homeNotices.value = _homeNotices.value.map { item ->
+                            if (item.id == tempId) item.copy(id = serverPostId) else item
+                        }
+                    }
                     fetchNoticesFromBackend(scope)
                 }
             } catch (_: Exception) {}
+        }
+    }
+
+    fun deleteAdminNotice(
+        noticeId: String,
+        scope: CoroutineScope = ioScope,
+        onResult: (Boolean, String) -> Unit = { _, _ -> }
+    ) {
+        if (noticeId.isBlank() || noticeId.startsWith("notice-")) {
+            fetchNoticesFromBackend(scope)
+            scope.launch(Dispatchers.Main) {
+                onResult(false, "Syncing newly published notice — please tap Delete again in a moment.")
+            }
+            return
+        }
+
+        val previousNotices = _homeNotices.value
+        _homeNotices.value = previousNotices.filterNot { it.id == noticeId }
+
+        scope.launch(Dispatchers.IO) {
+            try {
+                val url = URL("$BASE_URL/posts/$noticeId")
+                val conn = openSchoolHttpConnection(url).apply {
+                    requestMethod = "DELETE"
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("x-school-id", _activeSchool.value.id)
+                    setRequestProperty("x-user-role", currentRole.value.name)
+                }
+                val code = conn.responseCode
+                val body = runCatching {
+                    (if (code in 200..299) conn.inputStream else conn.errorStream)
+                        ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                }.getOrDefault("")
+                Log.i("GenesisAPI", "<-- $code DELETE $url body=$body")
+
+                val json = runCatching { JSONObject(body) }.getOrNull()
+                val ok = code in 200..299 && (json == null || json.optBoolean("success", true))
+
+                if (ok) {
+                    fetchNoticesFromBackend(scope)
+                    withContext(Dispatchers.Main) {
+                        onResult(true, "Notice deleted permanently")
+                    }
+                } else {
+                    _homeNotices.value = previousNotices
+                    val errMsg = when {
+                        code == 404 && body.contains("page not found", ignoreCase = true) ->
+                            "Backend not updated yet (HTTP 404). Redeploy backend-go to enable Delete Notice."
+                        !json?.optString("error").isNullOrBlank() ->
+                            json!!.optString("error")
+                        else ->
+                            "Could not delete notice (HTTP $code). Please try again."
+                    }
+                    withContext(Dispatchers.Main) {
+                        onResult(false, errMsg)
+                    }
+                }
+            } catch (e: Exception) {
+                _homeNotices.value = previousNotices
+                withContext(Dispatchers.Main) {
+                    onResult(false, "Network error while deleting notice. Please check connection.")
+                }
+            }
         }
     }
 

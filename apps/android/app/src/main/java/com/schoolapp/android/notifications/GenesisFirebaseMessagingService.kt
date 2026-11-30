@@ -14,11 +14,14 @@ import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import com.schoolapp.android.MainActivity
 import com.schoolapp.android.R
+import com.schoolapp.android.data.DiscussionRepository
 
 object NotificationTopicManager {
     const val CHANNEL_ID_NOTICES = "school_notices"
     private const val PREFS_FCM = "genesis_fcm_prefs"
+    private const val PREFS_STUDENT = "genesis_student_prefs"
     private const val KEY_SUBSCRIBED_TOPIC = "subscribed_school_topic"
+    private const val KEY_KNOWN_TOPICS = "known_subscribed_topics"
 
     fun ensureNoticeChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -37,33 +40,78 @@ object NotificationTopicManager {
 
     fun topicNameForSchool(schoolId: String): String {
         val clean = schoolId.trim().lowercase().replace("-", "_")
-            .ifBlank { "00000000_0000_0000_0000_000000000001" }
+        if (clean.isBlank()) return ""
         return "school_$clean"
     }
 
+    /**
+     * Subscribes strictly to the logged-in user's school topic and unsubscribes from any
+     * previously subscribed school topics so notifications stay 100% isolated per school.
+     */
     fun syncSchoolNoticeTopic(context: Context, schoolId: String) {
         ensureNoticeChannel(context)
         val targetTopic = topicNameForSchool(schoolId)
+        if (targetTopic.isBlank()) return
+
         val prefs = context.getSharedPreferences(PREFS_FCM, Context.MODE_PRIVATE)
         val previousTopic = prefs.getString(KEY_SUBSCRIBED_TOPIC, null)
+        val knownTopics = prefs.getStringSet(KEY_KNOWN_TOPICS, emptySet()).orEmpty().toMutableSet()
+        if (!previousTopic.isNullOrBlank()) {
+            knownTopics.add(previousTopic)
+        }
 
         val fcm = FirebaseMessaging.getInstance()
-        if (!previousTopic.isNullOrBlank() && previousTopic != targetTopic) {
-            fcm.unsubscribeFromTopic(previousTopic)
+        knownTopics.filter { it.isNotBlank() && it != targetTopic }.forEach { oldTopic ->
+            fcm.unsubscribeFromTopic(oldTopic)
                 .addOnCompleteListener {
-                    Log.i("GenesisFCM", "Unsubscribed from previous topic: $previousTopic")
+                    Log.i("GenesisFCM", "Unsubscribed from previous school topic: $oldTopic")
                 }
         }
 
         fcm.subscribeToTopic(targetTopic)
             .addOnCompleteListener { task ->
                 if (task.isSuccessful) {
-                    prefs.edit().putString(KEY_SUBSCRIBED_TOPIC, targetTopic).apply()
-                    Log.i("GenesisFCM", "Subscribed to FREE school notice topic: $targetTopic")
+                    prefs.edit()
+                        .putString(KEY_SUBSCRIBED_TOPIC, targetTopic)
+                        .putStringSet(KEY_KNOWN_TOPICS, setOf(targetTopic))
+                        .apply()
+                    Log.i("GenesisFCM", "Subscribed strictly to school notice topic: $targetTopic")
                 } else {
                     Log.w("GenesisFCM", "Failed to subscribe to topic $targetTopic", task.exception)
                 }
             }
+    }
+
+    /**
+     * Unsubscribes from all previously subscribed school notice topics (called on Sign Out).
+     */
+    fun unsubscribeAll(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS_FCM, Context.MODE_PRIVATE)
+        val topics = prefs.getStringSet(KEY_KNOWN_TOPICS, emptySet()).orEmpty().toMutableSet()
+        prefs.getString(KEY_SUBSCRIBED_TOPIC, null)?.takeIf { it.isNotBlank() }?.let { topics.add(it) }
+
+        val fcm = FirebaseMessaging.getInstance()
+        topics.forEach { topic ->
+            fcm.unsubscribeFromTopic(topic)
+                .addOnCompleteListener {
+                    Log.i("GenesisFCM", "Unsubscribed on logout from topic: $topic")
+                }
+        }
+        prefs.edit()
+            .remove(KEY_SUBSCRIBED_TOPIC)
+            .remove(KEY_KNOWN_TOPICS)
+            .apply()
+    }
+
+    internal fun isIncomingNoticeForActiveSchool(context: Context, incomingSchoolId: String?): Boolean {
+        val studentPrefs = context.getSharedPreferences(PREFS_STUDENT, Context.MODE_PRIVATE)
+        val loggedIn = studentPrefs.getBoolean("is_logged_in", false)
+        if (!loggedIn) return false
+
+        val activeSchoolId = studentPrefs.getString("school_id", "")?.trim().orEmpty()
+        val incoming = incomingSchoolId?.trim().orEmpty()
+        if (incoming.isBlank() || activeSchoolId.isBlank()) return true
+        return incoming.equals(activeSchoolId, ignoreCase = true)
     }
 }
 
@@ -72,10 +120,31 @@ class GenesisFirebaseMessagingService : FirebaseMessagingService() {
     override fun onNewToken(token: String) {
         super.onNewToken(token)
         Log.i("GenesisFCM", "New FCM registration token generated: ${token.take(18)}...")
+        val studentPrefs = getSharedPreferences("genesis_student_prefs", Context.MODE_PRIVATE)
+        val loggedIn = studentPrefs.getBoolean("is_logged_in", false)
+        val activeSchoolId = studentPrefs.getString("school_id", "")?.trim().orEmpty()
+        if (loggedIn && activeSchoolId.isNotBlank()) {
+            NotificationTopicManager.syncSchoolNoticeTopic(this, activeSchoolId)
+        }
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
         super.onMessageReceived(message)
+
+        val incomingSchoolId = message.data["school_id"]
+        // Strict school isolation: never show or sync notices belonging to another school or while logged out
+        if (!NotificationTopicManager.isIncomingNoticeForActiveSchool(this, incomingSchoolId)) {
+            val strayTopic = incomingSchoolId?.let { NotificationTopicManager.topicNameForSchool(it) }.orEmpty()
+            if (strayTopic.isNotBlank()) {
+                FirebaseMessaging.getInstance().unsubscribeFromTopic(strayTopic)
+            }
+            Log.i("GenesisFCM", "Dropped cross-school / logged-out notice for school_id=$incomingSchoolId")
+            return
+        }
+
+        // Immediately refresh Latest Notices in the app so the notice appears live
+        DiscussionRepository.fetchNoticesFromBackend()
+
         val title = message.notification?.title
             ?: message.data["title"]
             ?: "New School Notice"
@@ -90,7 +159,7 @@ class GenesisFirebaseMessagingService : FirebaseMessagingService() {
         NotificationTopicManager.ensureNoticeChannel(this)
 
         val intent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra("open_tab", "notices")
         }
         val pendingIntent = PendingIntent.getActivity(

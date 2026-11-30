@@ -12,11 +12,12 @@ import (
 )
 
 type DiscussionHandler struct {
-	db *database.DB
+	db      *database.DB
+	cleanup *CleanupService
 }
 
-func NewDiscussionHandler(db *database.DB) *DiscussionHandler {
-	return &DiscussionHandler{db: db}
+func NewDiscussionHandler(db *database.DB, cleanup *CleanupService) *DiscussionHandler {
+	return &DiscussionHandler{db: db, cleanup: cleanup}
 }
 
 func (h *DiscussionHandler) ListDiscussions(w http.ResponseWriter, r *http.Request) {
@@ -262,8 +263,28 @@ func (h *DiscussionHandler) UpdateDiscussion(w http.ResponseWriter, r *http.Requ
 func (h *DiscussionHandler) DeleteDiscussion(w http.ResponseWriter, r *http.Request) {
 	discID := chi.URLParam(r, "discussionId")
 	schoolID := getSchoolIDFromRequest(r)
+
+	// Collect media URLs from discussion and its replies before cascading delete so Cloud Storage stays clean
+	var mediaURLs []string
+	var discImg string
+	if h.db.Pool.QueryRow(r.Context(), `SELECT COALESCE(image_url, '') FROM discussions WHERE id::text = $1 AND school_id = $2`, discID, schoolID).Scan(&discImg) == nil && discImg != "" {
+		mediaURLs = append(mediaURLs, discImg)
+	}
+	if repRows, err := h.db.Pool.Query(r.Context(), `SELECT COALESCE(image_url, '') FROM discussion_replies WHERE discussion_id::text = $1 AND school_id = $2`, discID, schoolID); err == nil {
+		for repRows.Next() {
+			var rImg string
+			if repRows.Scan(&rImg) == nil && rImg != "" {
+				mediaURLs = append(mediaURLs, rImg)
+			}
+		}
+		repRows.Close()
+	}
+
 	_, _ = h.db.Pool.Exec(r.Context(), `DELETE FROM discussions WHERE id::text = $1 AND school_id = $2`, discID, schoolID)
-	sendJSON(w, http.StatusOK, models.ApiResponse{Success: true, Message: "Discussion deleted from database"})
+	if h.cleanup != nil && len(mediaURLs) > 0 {
+		h.cleanup.DeleteMediaURLs(r.Context(), mediaURLs...)
+	}
+	sendJSON(w, http.StatusOK, models.ApiResponse{Success: true, Message: "Discussion and media deleted"})
 }
 
 func (h *DiscussionHandler) UpdateReply(w http.ResponseWriter, r *http.Request) {
@@ -294,6 +315,9 @@ func (h *DiscussionHandler) DeleteReply(w http.ResponseWriter, r *http.Request) 
 	if user := middleware.GetUserFromContext(r.Context()); user != nil && user.SchoolID != "" {
 		schoolID = user.SchoolID
 	}
-	_, _ = h.db.Pool.Exec(r.Context(), `DELETE FROM discussion_replies WHERE id::text = $1 AND school_id = $2::uuid`, replyID, schoolID)
-	sendJSON(w, http.StatusOK, models.ApiResponse{Success: true, Message: "Reply deleted"})
+	var imgURL string
+	if h.db.Pool.QueryRow(r.Context(), `DELETE FROM discussion_replies WHERE id::text = $1 AND school_id = $2::uuid RETURNING COALESCE(image_url, '')`, replyID, schoolID).Scan(&imgURL) == nil && imgURL != "" && h.cleanup != nil {
+		h.cleanup.DeleteMediaURLs(r.Context(), imgURL)
+	}
+	sendJSON(w, http.StatusOK, models.ApiResponse{Success: true, Message: "Reply and media deleted"})
 }

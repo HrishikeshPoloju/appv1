@@ -116,6 +116,7 @@ fun HomeScreen(
     var subRoute by remember { mutableStateOf(HomeSubRoute.FEED) }
     var staffHrInitialTab by remember { mutableIntStateOf(0) }
     var selectedNotice by remember { mutableStateOf<AdminNotice?>(null) }
+    var noticePendingDelete by remember { mutableStateOf<AdminNotice?>(null) }
     var showChangeClassDialog by remember { mutableStateOf(false) }
     var showStaffProfileDialog by remember { mutableStateOf(false) }
     var showSignOutCautionDialog by remember { mutableStateOf(false) }
@@ -272,13 +273,109 @@ fun HomeScreen(
         )
     }
 
-    // Load Home notices ONCE per session; trigger feature APIs ONLY when the user clicks that specific feature
-    LaunchedEffect(subRoute, selectedClass.id, activeStudent.id) {
+    noticePendingDelete?.let { pendingNotice ->
+        AlertDialog(
+            onDismissRequest = { noticePendingDelete = null },
+            containerColor = Color.White,
+            shape = RoundedCornerShape(18.dp),
+            icon = {
+                Box(
+                    modifier = Modifier
+                        .size(50.dp)
+                        .background(Color(0xFFFEE2E2), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = "Delete Notice",
+                        tint = GenesisColors.Emergency,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+            },
+            title = {
+                Text(
+                    text = "Delete Notice?",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = GenesisColors.TextPrimary
+                )
+            },
+            text = {
+                Text(
+                    text = "Are you sure you want to delete \"${pendingNotice.title}\"? It will be permanently removed from Latest Notices for all students and teachers.",
+                    fontSize = 13.sp,
+                    color = GenesisColors.TextSecondary,
+                    lineHeight = 19.sp
+                )
+            },
+            confirmButton = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { noticePendingDelete = null },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, GenesisColors.Border),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = Color.White,
+                            contentColor = GenesisColors.TextPrimary
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                    ) {
+                        Text(
+                            text = "No",
+                            color = GenesisColors.TextPrimary,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            val target = pendingNotice
+                            noticePendingDelete = null
+                            DiscussionRepository.deleteAdminNotice(target.id, coroutineScope) { ok, msg ->
+                                Toast.makeText(
+                                    context,
+                                    msg,
+                                    if (ok) Toast.LENGTH_SHORT else Toast.LENGTH_LONG
+                                ).show()
+                                if (ok && selectedNotice?.id == target.id) {
+                                    selectedNotice = null
+                                    subRoute = HomeSubRoute.FEED
+                                }
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = GenesisColors.Emergency,
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                    ) {
+                        Text(
+                            text = "Delete",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp
+                        )
+                    }
+                }
+            }
+        )
+    }
+
+    // Refresh Home notices whenever returning to Home Feed or changing school/student/class; trigger other feature APIs only when clicked
+    val activeSchool by DiscussionRepository.activeSchool.collectAsState()
+    LaunchedEffect(subRoute, activeSchool.id, selectedClass.id, activeStudent.id, currentRole) {
         when (subRoute) {
             HomeSubRoute.FEED -> {
-                if (DiscussionRepository.shouldLoadHomeFeedOnce(selectedClass.id)) {
-                    DiscussionRepository.fetchNoticesFromBackend(coroutineScope)
-                }
+                DiscussionRepository.fetchNoticesFromBackend(coroutineScope)
             }
             HomeSubRoute.REPORT_CARD -> {
                 val targetClass = if (currentRole == AppRole.TEACHER || currentRole == AppRole.ADMIN) selectedClass.id else activeStudent.classId
@@ -333,7 +430,9 @@ fun HomeScreen(
             if (notice != null) {
                 NoticeDetailsScreen(
                     notice = notice,
-                    onBack = { subRoute = HomeSubRoute.FEED }
+                    onBack = { subRoute = HomeSubRoute.FEED },
+                    canDelete = currentRole == AppRole.TEACHER || currentRole == AppRole.ADMIN,
+                    onDeleteClick = { noticePendingDelete = notice }
                 )
             } else {
                 subRoute = HomeSubRoute.FEED
@@ -468,7 +567,8 @@ fun HomeScreen(
         }
         HomeSubRoute.MARKS_AUTOMATION -> {
             TeacherMarksAutomationScreen(
-                onBack = { subRoute = HomeSubRoute.FEED }
+                onBack = { subRoute = HomeSubRoute.FEED },
+                onOpenChatGPT = onOpenChatGPT
             )
         }
         HomeSubRoute.PROUD_PARENT_QR -> {
@@ -767,12 +867,13 @@ fun HomeScreen(
                 }
             }
 
-            // 6. Latest Notices Header (Clean — "View All" removed as requested)
+            // 6. Latest Notices Header with 1-tap Refresh
             item {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
@@ -781,11 +882,26 @@ fun HomeScreen(
                         fontWeight = FontWeight.Bold,
                         color = GenesisColors.TextPrimary
                     )
+                    IconButton(
+                        onClick = {
+                            DiscussionRepository.fetchNoticesFromBackend(coroutineScope)
+                            Toast.makeText(context, "Refreshing notices...", Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Refresh Notices",
+                            tint = GenesisColors.Primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
 
-            // Notices Feed (with illustrated empty state when no notices exist yet)
-            if (notices.isEmpty()) {
+            // Notices Feed (automatically hides any expired notices — no timer displayed)
+            val visibleNotices = notices.filterNot { DiscussionRepository.isNoticeExpired(it) }
+            if (visibleNotices.isEmpty()) {
                 item {
                     EmptyStateIllustrationCard(
                         title = "All Caught Up on Notices",
@@ -794,9 +910,12 @@ fun HomeScreen(
                     )
                 }
             } else {
-                items(notices, key = { it.id }) { notice ->
+                val canDeleteNotices = currentRole == AppRole.TEACHER || currentRole == AppRole.ADMIN
+                items(visibleNotices, key = { it.id }) { notice ->
                     NoticeFeedCard(
                         notice = notice,
+                        canDelete = canDeleteNotices,
+                        onDeleteClick = { noticePendingDelete = notice },
                         onClick = {
                             selectedNotice = notice
                             subRoute = HomeSubRoute.NOTICE_DETAILS
@@ -1227,6 +1346,8 @@ private fun ShortcutTilesGrid(
 @Composable
 private fun NoticeFeedCard(
     notice: AdminNotice,
+    canDelete: Boolean = false,
+    onDeleteClick: () -> Unit = {},
     onClick: () -> Unit
 ) {
     val brand = LocalSchoolBrand.current
@@ -1284,7 +1405,23 @@ private fun NoticeFeedCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     CategoryBadge(notice.category)
-                    Text(notice.date, fontSize = 11.sp, color = GenesisColors.TextSecondary)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(notice.date, fontSize = 11.sp, color = GenesisColors.TextSecondary)
+                        if (canDelete) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            IconButton(
+                                onClick = onDeleteClick,
+                                modifier = Modifier.size(26.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = "Delete Notice",
+                                    tint = GenesisColors.Emergency,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
                 }
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
@@ -3963,7 +4100,10 @@ fun FormsScreen(
             )
         }
         FormsSubRoute.MARKS_AUTOMATION -> {
-            TeacherMarksAutomationScreen(onBack = { subRoute = FormsSubRoute.SERVICES })
+            TeacherMarksAutomationScreen(
+                onBack = { subRoute = FormsSubRoute.SERVICES },
+                onOpenChatGPT = onOpenChatGPT
+            )
         }
         FormsSubRoute.STUDENT_CONTROL -> {
             SectionStudentVerificationScreen(onBack = { subRoute = FormsSubRoute.SERVICES })

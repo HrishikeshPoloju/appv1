@@ -113,6 +113,11 @@ private val PracticeDifficultyOptions = listOf(
 
 private val PracticeQuestionTypeOptions = listOf(
     QuestionTypeOption(
+        label = "Normal Textbook Questions (No Options)",
+        detail = "Standard textbook exercise questions without MCQ options",
+        promptRule = "Every question MUST be a normal school textbook exercise question (direct question with NO multiple-choice options)."
+    ),
+    QuestionTypeOption(
         label = "MCQs (4 Options A–D)",
         detail = "Choose the right option from A, B, C, D",
         promptRule = "Every question MUST be a multiple-choice question with exactly 4 options labeled A), B), C), D)."

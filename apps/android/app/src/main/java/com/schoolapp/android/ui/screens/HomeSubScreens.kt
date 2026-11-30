@@ -1008,10 +1008,10 @@ fun StudentFirstTimeLoginScreen(
 
                             Spacer(modifier = Modifier.height(10.dp))
 
-                            // Email (mandatory for Admin, optional for Student/Parent/Teacher)
+                            // Email (optional for all roles including Admin)
                             val emailLabel = when (role) {
-                                AppRole.ADMIN -> "Official School Email *"
-                                AppRole.TEACHER -> "Official School Email (Recommended)"
+                                AppRole.ADMIN -> "Official School Email (Optional)"
+                                AppRole.TEACHER -> "Official School Email (Optional)"
                                 else -> "Email Address (Optional)"
                             }
                             Text(
@@ -1141,8 +1141,8 @@ fun StudentFirstTimeLoginScreen(
                                         role == AppRole.TEACHER && department.trim().isEmpty() -> {
                                             errorMsg = "Please enter your Department / Subject."
                                         }
-                                        role == AppRole.ADMIN && !parentEmail.contains("@") -> {
-                                            errorMsg = "Please enter a valid Official School Email."
+                                        parentEmail.isNotBlank() && !parentEmail.contains("@") -> {
+                                            errorMsg = "Please enter a valid email address or leave it blank."
                                         }
                                         digits.length != 10 -> {
                                             errorMsg = "Please enter a valid 10-digit Mobile Number."
@@ -2150,47 +2150,14 @@ private fun StepIndicatorItem(step: Int, label: String, currentStep: Int) {
     }
 }
 
-private fun formatNoticeScheduleDisplay(iso: String?): String {
-    if (iso.isNullOrBlank()) return "Not set"
-    return runCatching {
-        val zdt = Instant.parse(iso).atZone(ZoneId.systemDefault())
-        zdt.format(DateTimeFormatter.ofPattern("dd MMM yyyy, hh:mm a", Locale.ENGLISH))
-    }.getOrDefault(iso)
-}
-
-private fun formatCountdownDuration(secondsRemaining: Long): String {
-    val safe = secondsRemaining.coerceAtLeast(0L)
-    val days = safe / 86400
-    val hours = (safe % 86400) / 3600
-    val mins = (safe % 3600) / 60
-    val secs = safe % 60
-    return if (days > 0) "${days}d ${hours}h ${mins}m ${secs}s"
-    else "${hours}h ${mins}m ${secs}s"
-}
-
 @Composable
 fun NoticeDetailsScreen(
     notice: AdminNotice,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    canDelete: Boolean = false,
+    onDeleteClick: (() -> Unit)? = null
 ) {
     BackHandler { onBack() }
-    val context = LocalContext.current
-
-    // Live 1-second ticker for real-time schedule / expiry countdown
-    var nowInstant by remember { mutableStateOf(Instant.now()) }
-    LaunchedEffect(notice.id, notice.startsAtIso, notice.expiresAtIso) {
-        while (true) {
-            nowInstant = Instant.now()
-            delay(1000L)
-        }
-    }
-
-    val startInstant = remember(notice.startsAtIso) {
-        notice.startsAtIso?.takeIf { it.isNotBlank() }?.let { runCatching { Instant.parse(it) }.getOrNull() }
-    }
-    val endInstant = remember(notice.expiresAtIso) {
-        notice.expiresAtIso?.takeIf { it.isNotBlank() }?.let { runCatching { Instant.parse(it) }.getOrNull() }
-    }
 
     // Full-screen expandable image viewer state
     var expandedImageUrl by remember { mutableStateOf<String?>(null) }
@@ -2296,106 +2263,7 @@ fun NoticeDetailsScreen(
                 }
             }
 
-            // Live Schedule & Expiry Countdown Card (whenever start or expiry time limit is configured)
-            if (startInstant != null || endInstant != null) {
-                val isScheduled = startInstant != null && startInstant.isAfter(nowInstant)
-                val isExpired = endInstant != null && endInstant.isBefore(nowInstant)
-                val badgeLabel: String
-                val badgeBg: Color
-                val badgeFg: Color
-                val timerHeadline: String
-                when {
-                    isScheduled -> {
-                        val secs = Duration.between(nowInstant, startInstant!!).seconds
-                        badgeLabel = "SCHEDULED"
-                        badgeBg = GenesisColors.LightBlue
-                        badgeFg = GenesisColors.Primary
-                        timerHeadline = "Triggers in ${formatCountdownDuration(secs)}"
-                    }
-                    isExpired -> {
-                        badgeLabel = "EXPIRED"
-                        badgeBg = Color(0xFFFEE2E2)
-                        badgeFg = GenesisColors.Emergency
-                        timerHeadline = "Notice validity window ended"
-                    }
-                    endInstant != null -> {
-                        val secs = Duration.between(nowInstant, endInstant).seconds
-                        badgeLabel = "LIVE ACTIVE"
-                        badgeBg = Color(0xFFDCFCE7)
-                        badgeFg = GenesisColors.Success
-                        timerHeadline = "Expires in ${formatCountdownDuration(secs)}"
-                    }
-                    else -> {
-                        badgeLabel = "LIVE ACTIVE"
-                        badgeBg = Color(0xFFDCFCE7)
-                        badgeFg = GenesisColors.Success
-                        timerHeadline = "Active now (No expiry)"
-                    }
-                }
-
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = GenesisColors.Surface),
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, GenesisColors.Border),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                Icon(Icons.Rounded.Timer, contentDescription = null, tint = badgeFg, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = timerHeadline,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = GenesisColors.TextPrimary
-                                )
-                            }
-                            Surface(color = badgeBg, shape = RoundedCornerShape(999.dp)) {
-                                Text(
-                                    text = badgeLabel,
-                                    color = badgeFg,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(10.dp))
-                        HorizontalDivider(color = GenesisColors.Border, thickness = 1.dp)
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Start / Trigger", fontSize = 11.sp, color = GenesisColors.TextSecondary, fontWeight = FontWeight.Medium)
-                                Text(
-                                    text = if (startInstant != null) formatNoticeScheduleDisplay(notice.startsAtIso) else "Immediate",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = GenesisColors.TextPrimary
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("End / Expiry", fontSize = 11.sp, color = GenesisColors.TextSecondary, fontWeight = FontWeight.Medium)
-                                Text(
-                                    text = if (endInstant != null) formatNoticeScheduleDisplay(notice.expiresAtIso) else "No Time Limit",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = GenesisColors.TextPrimary
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Main Notice Content Card
+            // Main Notice Content Card (No countdown timer shown)
             Card(
                 colors = CardDefaults.cardColors(containerColor = GenesisColors.Surface),
                 shape = RoundedCornerShape(14.dp),
@@ -2440,6 +2308,35 @@ fun NoticeDetailsScreen(
                         fontSize = 14.sp,
                         color = GenesisColors.TextPrimary,
                         lineHeight = 22.sp
+                    )
+                }
+            }
+
+            if (canDelete && onDeleteClick != null) {
+                OutlinedButton(
+                    onClick = onDeleteClick,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, GenesisColors.Emergency),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = Color(0xFFFEF2F2),
+                        contentColor = GenesisColors.Emergency
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = "Delete Notice",
+                        tint = GenesisColors.Emergency,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Delete Notice",
+                        color = GenesisColors.Emergency,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }
@@ -2523,12 +2420,22 @@ fun PublishNoticeScreen(
         }
     }
 
-    // Schedule Trigger (Start Date & Time) + Expiry Time Limit (End Date & Time)
+    // Schedule Date/Time + Mandatory Auto-Expiry Time Limit (defaults to 24 Hours)
     var isScheduledStart by remember { mutableStateOf(false) }
     var startDateTime by remember { mutableStateOf(ZonedDateTime.now().plusHours(1).withSecond(0).withNano(0)) }
-    var hasTimeLimit by remember { mutableStateOf(true) }
-    var selectedDurationPreset by remember { mutableStateOf("3 Days") }
-    var endDateTime by remember { mutableStateOf(ZonedDateTime.now().plusDays(3).withSecond(0).withNano(0)) }
+    var selectedDurationPreset by remember { mutableStateOf("24 Hours") }
+    var endDateTime by remember { mutableStateOf(ZonedDateTime.now().plusHours(24).withSecond(0).withNano(0)) }
+
+    fun computeEndForPreset(base: ZonedDateTime, preset: String): ZonedDateTime {
+        return when (preset) {
+            "6 Hours" -> base.plusHours(6)
+            "12 Hours" -> base.plusHours(12)
+            "24 Hours" -> base.plusHours(24)
+            "3 Days" -> base.plusDays(3)
+            "7 Days" -> base.plusDays(7)
+            else -> endDateTime
+        }
+    }
 
     val dateFormatter = remember { DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.ENGLISH) }
     val timeFormatter = remember { DateTimeFormatter.ofPattern("hh:mm a", Locale.ENGLISH) }
@@ -2559,7 +2466,7 @@ fun PublishNoticeScreen(
 
     val categories = listOf("Event", "Academic", "Circular", "Emergency")
     val audienceModes = listOf("All School", "Specific Class", "Specific Section")
-    val durationPresets = listOf("24 Hours", "3 Days", "7 Days", "Custom", "No Expiry")
+    val durationPresets = listOf("6 Hours", "12 Hours", "24 Hours", "3 Days", "7 Days", "Custom")
 
     Column(
         modifier = Modifier
@@ -2831,12 +2738,12 @@ fun PublishNoticeScreen(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    // Trigger Mode: Publish Now vs Schedule Start
+                    // Trigger Mode: Publish Now vs Schedule Date & Time
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        listOf(false to "Publish Now", true to "Schedule Trigger").forEach { (scheduled, label) ->
+                        listOf(false to "Publish Now", true to "Schedule Date").forEach { (scheduled, label) ->
                             val active = isScheduledStart == scheduled
                             Surface(
                                 color = if (active) GenesisColors.Primary else GenesisColors.Background,
@@ -2847,8 +2754,11 @@ fun PublishNoticeScreen(
                                     .height(40.dp)
                                     .clickable {
                                         isScheduledStart = scheduled
-                                        if (scheduled && endDateTime.isBefore(startDateTime.plusHours(1))) {
-                                            endDateTime = startDateTime.plusDays(3)
+                                        val base = if (scheduled) startDateTime else ZonedDateTime.now().withSecond(0).withNano(0)
+                                        if (selectedDurationPreset != "Custom") {
+                                            endDateTime = computeEndForPreset(base, selectedDurationPreset)
+                                        } else if (!endDateTime.isAfter(base)) {
+                                            endDateTime = base.plusHours(24)
                                         }
                                     }
                             ) {
@@ -2876,7 +2786,7 @@ fun PublishNoticeScreen(
 
                     if (isScheduledStart) {
                         Spacer(modifier = Modifier.height(12.dp))
-                        Text("Trigger Start Date & Time", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = GenesisColors.TextPrimary)
+                        Text("Schedule Date & Time", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = GenesisColors.TextPrimary)
                         Spacer(modifier = Modifier.height(6.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -2888,7 +2798,14 @@ fun PublishNoticeScreen(
                                 border = BorderStroke(1.dp, GenesisColors.Border),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clickable { openDatePicker(startDateTime) { startDateTime = it } }
+                                    .clickable {
+                                        openDatePicker(startDateTime) { picked ->
+                                            startDateTime = picked
+                                            if (selectedDurationPreset != "Custom") {
+                                                endDateTime = computeEndForPreset(picked, selectedDurationPreset)
+                                            }
+                                        }
+                                    }
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -2905,7 +2822,14 @@ fun PublishNoticeScreen(
                                 border = BorderStroke(1.dp, GenesisColors.Border),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clickable { openTimePicker(startDateTime) { startDateTime = it } }
+                                    .clickable {
+                                        openTimePicker(startDateTime) { picked ->
+                                            startDateTime = picked
+                                            if (selectedDurationPreset != "Custom") {
+                                                endDateTime = computeEndForPreset(picked, selectedDurationPreset)
+                                            }
+                                        }
+                                    }
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -2923,7 +2847,7 @@ fun PublishNoticeScreen(
                     HorizontalDivider(color = GenesisColors.Border, thickness = 1.dp)
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    Text("Notice Time Limit (Auto-Expiry)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = GenesisColors.TextPrimary)
+                    Text("Notice Time Limit (Default: 24 Hours)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = GenesisColors.TextPrimary)
                     Spacer(modifier = Modifier.height(8.dp))
 
                     Row(
@@ -2939,12 +2863,8 @@ fun PublishNoticeScreen(
                                 modifier = Modifier.clickable {
                                     selectedDurationPreset = preset
                                     val base = if (isScheduledStart) startDateTime else ZonedDateTime.now().withSecond(0).withNano(0)
-                                    when (preset) {
-                                        "24 Hours" -> { hasTimeLimit = true; endDateTime = base.plusHours(24) }
-                                        "3 Days" -> { hasTimeLimit = true; endDateTime = base.plusDays(3) }
-                                        "7 Days" -> { hasTimeLimit = true; endDateTime = base.plusDays(7) }
-                                        "Custom" -> { hasTimeLimit = true }
-                                        "No Expiry" -> { hasTimeLimit = false }
+                                    if (preset != "Custom") {
+                                        endDateTime = computeEndForPreset(base, preset)
                                     }
                                 }
                             ) {
@@ -2959,53 +2879,51 @@ fun PublishNoticeScreen(
                         }
                     }
 
-                    if (hasTimeLimit) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text("End / Expiry Date & Time", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = GenesisColors.TextPrimary)
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text("Auto-Delete Date & Time", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = GenesisColors.TextPrimary)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            color = GenesisColors.Background,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, GenesisColors.Border),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable {
+                                    selectedDurationPreset = "Custom"
+                                    openDatePicker(endDateTime) { endDateTime = it }
+                                }
                         ) {
-                            Surface(
-                                color = GenesisColors.Background,
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, GenesisColors.Border),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clickable {
-                                        selectedDurationPreset = "Custom"
-                                        openDatePicker(endDateTime) { endDateTime = it }
-                                    }
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(Icons.Rounded.EventBusy, contentDescription = null, tint = GenesisColors.Teal, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(endDateTime.format(dateFormatter), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = GenesisColors.TextPrimary)
-                                }
+                                Icon(Icons.Rounded.EventBusy, contentDescription = null, tint = GenesisColors.Teal, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(endDateTime.format(dateFormatter), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = GenesisColors.TextPrimary)
                             }
-                            Surface(
-                                color = GenesisColors.Background,
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, GenesisColors.Border),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clickable {
-                                        selectedDurationPreset = "Custom"
-                                        openTimePicker(endDateTime) { endDateTime = it }
-                                    }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(Icons.Rounded.Timer, contentDescription = null, tint = GenesisColors.Teal, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(endDateTime.format(timeFormatter), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = GenesisColors.TextPrimary)
+                        }
+                        Surface(
+                            color = GenesisColors.Background,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, GenesisColors.Border),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable {
+                                    selectedDurationPreset = "Custom"
+                                    openTimePicker(endDateTime) { endDateTime = it }
                                 }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.AccessTime, contentDescription = null, tint = GenesisColors.Teal, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(endDateTime.format(timeFormatter), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = GenesisColors.TextPrimary)
                             }
                         }
                     }
@@ -3024,9 +2942,9 @@ fun PublishNoticeScreen(
                             Icon(Icons.Rounded.Info, contentDescription = null, tint = GenesisColors.Primary, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             val startSummary = if (isScheduledStart) "${startDateTime.format(dateFormatter)}, ${startDateTime.format(timeFormatter)}" else "Immediately"
-                            val endSummary = if (hasTimeLimit) "${endDateTime.format(dateFormatter)}, ${endDateTime.format(timeFormatter)}" else "No expiry"
+                            val endSummary = "${endDateTime.format(dateFormatter)}, ${endDateTime.format(timeFormatter)}"
                             Text(
-                                text = "Start: $startSummary  •  Ends: $endSummary",
+                                text = "Starts: $startSummary  •  Auto-removes: $endSummary",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = GenesisColors.Primary
@@ -3239,12 +3157,18 @@ fun PublishNoticeScreen(
             Button(
                 onClick = {
                     if (title.isNotBlank() && description.isNotBlank()) {
-                        val effectiveStartIso = if (isScheduledStart) startDateTime.toInstant().toString() else null
-                        val effectiveEndIso = if (hasTimeLimit) endDateTime.toInstant().toString() else null
-                        if (isScheduledStart && hasTimeLimit && !endDateTime.isAfter(startDateTime)) {
-                            Toast.makeText(context, "End date/time must be after the Start date/time", Toast.LENGTH_SHORT).show()
+                        val effectiveBase = if (isScheduledStart) startDateTime else ZonedDateTime.now().withSecond(0).withNano(0)
+                        val effectiveEnd = if (selectedDurationPreset != "Custom") {
+                            computeEndForPreset(effectiveBase, selectedDurationPreset)
+                        } else {
+                            endDateTime
+                        }
+                        if (!effectiveEnd.isAfter(effectiveBase)) {
+                            Toast.makeText(context, "Expiry date/time must be after the start date/time", Toast.LENGTH_SHORT).show()
                             return@Button
                         }
+                        val effectiveStartIso = if (isScheduledStart) startDateTime.toInstant().toString() else null
+                        val effectiveEndIso = effectiveEnd.toInstant().toString()
                         val resolvedAudience = when (audienceMode) {
                             "Specific Class" -> selectedTargetClass.ifBlank { "All School" }
                             "Specific Section" -> if (selectedTargetClass.isNotBlank() && selectedTargetSection.isNotBlank()) {

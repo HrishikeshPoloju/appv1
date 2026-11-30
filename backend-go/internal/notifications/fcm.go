@@ -49,7 +49,7 @@ func SchoolNoticeTopic(schoolID string) string {
 	return "school_" + clean
 }
 
-// SendSchoolNotice broadcasts a free push notification to all devices subscribed to that school's topic.
+// SendSchoolNotice broadcasts a free push notification strictly to devices subscribed to that school's topic.
 func (s *FCMService) SendSchoolNotice(
 	ctx context.Context,
 	schoolID string,
@@ -57,6 +57,8 @@ func (s *FCMService) SendSchoolNotice(
 	title string,
 	content string,
 	postID string,
+	targetType string,
+	targetAudience string,
 ) (string, error) {
 	if s == nil || s.client == nil {
 		return "", fmt.Errorf("FCM service not initialized")
@@ -87,12 +89,14 @@ func (s *FCMService) SendSchoolNotice(
 			},
 		},
 		Data: map[string]string{
-			"type":      "NOTICE",
-			"post_id":   postID,
-			"category":  category,
-			"school_id": schoolID,
-			"title":     notifTitle,
-			"body":      notifBody,
+			"type":            "NOTICE",
+			"post_id":         postID,
+			"category":        category,
+			"school_id":       schoolID,
+			"target_type":     targetType,
+			"target_audience": targetAudience,
+			"title":           notifTitle,
+			"body":            notifBody,
 		},
 	}
 

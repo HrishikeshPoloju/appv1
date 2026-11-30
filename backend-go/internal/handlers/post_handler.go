@@ -2,10 +2,13 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 	"github.com/schoolapp/backend-go/internal/database"
 	"github.com/schoolapp/backend-go/internal/middleware"
 	"github.com/schoolapp/backend-go/internal/models"
@@ -13,12 +16,13 @@ import (
 )
 
 type PostHandler struct {
-	db  *database.DB
-	fcm *notifications.FCMService
+	db      *database.DB
+	fcm     *notifications.FCMService
+	cleanup *CleanupService
 }
 
-func NewPostHandler(db *database.DB, fcm *notifications.FCMService) *PostHandler {
-	return &PostHandler{db: db, fcm: fcm}
+func NewPostHandler(db *database.DB, fcm *notifications.FCMService, cleanup *CleanupService) *PostHandler {
+	return &PostHandler{db: db, fcm: fcm, cleanup: cleanup}
 }
 
 func computeNoticeStatus(startsAt, expiresAt *time.Time, now time.Time) string {
@@ -31,40 +35,61 @@ func computeNoticeStatus(startsAt, expiresAt *time.Time, now time.Time) string {
 	return "ACTIVE"
 }
 
+// splitGradeAndSection extracts normalized grade digits (e.g. "8", "10") and section letters (e.g. "a", "c")
+// from formats such as "class-8a", "class-8-c", "Class 8 - Section A", "Class 8", or "10B".
+func splitGradeAndSection(raw string) (string, string) {
+	cleaned := strings.ToLower(strings.TrimSpace(raw))
+	cleaned = strings.NewReplacer(
+		"section", " ",
+		"class-", " ",
+		"class ", " ",
+		"class", " ",
+		"–", " ",
+		"—", " ",
+		"-", " ",
+		"_", " ",
+	).Replace(cleaned)
+
+	parts := strings.Fields(cleaned)
+	if len(parts) == 0 {
+		return "", ""
+	}
+	// Handle compact form like "8a" or "10b" where grade digits and section letters are joined
+	if len(parts) == 1 {
+		token := parts[0]
+		digitEnd := 0
+		for digitEnd < len(token) && token[digitEnd] >= '0' && token[digitEnd] <= '9' {
+			digitEnd++
+		}
+		if digitEnd > 0 && digitEnd < len(token) {
+			return token[:digitEnd], token[digitEnd:]
+		}
+		return token, ""
+	}
+	return parts[0], parts[len(parts)-1]
+}
+
 func matchesNoticeAudience(targetType, targetAudience, studentClassID string) bool {
 	tt := strings.ToUpper(strings.TrimSpace(targetType))
 	ta := strings.ToLower(strings.TrimSpace(targetAudience))
-	if tt == "" || tt == "ALL" || ta == "" || ta == "all school" || ta == "entire school" {
+	if tt == "" || tt == "ALL" || ta == "" || ta == "all school" || ta == "entire school" || ta == "all" {
 		return true
 	}
 	cls := strings.ToLower(strings.TrimSpace(studentClassID))
 	if cls == "" {
 		return true
 	}
-	// Normalize both "class-8-c" and "Class 8 - Section C" into class token ("8") and section token ("c")
-	cleanCls := strings.NewReplacer("section ", "", "class-", "", "class ", "", "–", "-", "—", "-").Replace(cls)
-	clsParts := strings.FieldsFunc(cleanCls, func(r rune) bool { return r == '-' || r == ' ' })
-	studentGrade := ""
-	studentSec := ""
-	if len(clsParts) >= 1 {
-		studentGrade = clsParts[0]
-	}
-	if len(clsParts) >= 2 {
-		studentSec = clsParts[len(clsParts)-1]
-	}
 
-	cleanTa := strings.NewReplacer("section ", "", "class-", "", "class ", "", "–", "-", "—", "-").Replace(ta)
-	taParts := strings.FieldsFunc(cleanTa, func(r rune) bool { return r == '-' || r == ' ' })
-	targetGrade := ""
-	targetSec := ""
-	if len(taParts) >= 1 {
-		targetGrade = taParts[0]
-	}
-	if len(taParts) >= 2 {
-		targetSec = taParts[len(taParts)-1]
+	studentGrade, studentSec := splitGradeAndSection(cls)
+	targetGrade, targetSec := splitGradeAndSection(ta)
+	if targetGrade == "" {
+		return true
 	}
 
 	if tt == "SECTION" || targetSec != "" {
+		if studentSec == "" {
+			return studentGrade == targetGrade
+		}
 		return studentGrade == targetGrade && studentSec == targetSec
 	}
 	return studentGrade == targetGrade
@@ -80,13 +105,20 @@ func (h *PostHandler) ListPosts(w http.ResponseWriter, r *http.Request) {
 	isStaff := role == "ADMIN" || role == "TEACHER"
 	studentClassID := strings.TrimSpace(r.Header.Get("x-class-id"))
 
+	// Auto-purge expired notices from Cloud SQL and Cloud Storage before serving Latest Notices
+	if h.cleanup != nil {
+		h.cleanup.PurgeExpiredNoticesIfDue(r.Context())
+	}
+
 	query := `
-		SELECT p.id, p.school_id, p.author_id, u.full_name, p.title, p.content, p.category,
+		SELECT p.id, p.school_id, p.author_id, COALESCE(u.full_name, 'School Admin'), p.title, p.content, p.category,
 		       p.target_type, COALESCE(p.target_audience, 'Entire School'), COALESCE(p.image_url, ''),
-		       p.starts_at, p.expires_at, p.is_pinned, p.created_at
+		       p.starts_at, COALESCE(p.expires_at, p.created_at + INTERVAL '24 hours') AS effective_expires_at,
+		       p.is_pinned, p.created_at
 		FROM posts p
-		JOIN users u ON u.id = p.author_id
+		LEFT JOIN users u ON u.id = p.author_id
 		WHERE p.school_id = $1
+		  AND COALESCE(p.expires_at, p.created_at + INTERVAL '24 hours') > NOW()
 		ORDER BY p.is_pinned DESC, p.created_at DESC
 		LIMIT 50
 	`
@@ -112,6 +144,10 @@ func (h *PostHandler) ListPosts(w http.ResponseWriter, r *http.Request) {
 			&p.StartsAt, &p.ExpiresAt, &p.IsPinned, &p.CreatedAt,
 		); err == nil {
 			p.Status = computeNoticeStatus(p.StartsAt, p.ExpiresAt, now)
+			// Never return expired notices to any role
+			if p.Status == "EXPIRED" {
+				continue
+			}
 			// Students & Parents only see currently active notices matching their class/section audience
 			if !isStaff {
 				if p.Status != "ACTIVE" {
@@ -165,24 +201,40 @@ func (h *PostHandler) CreateBroadcast(w http.ResponseWriter, r *http.Request) {
 	if req.Category == "" {
 		req.Category = "CIRCULAR"
 	}
+	// Normalize target_type against post_target enum while keeping exact audience in target_audience
+	req.TargetType = strings.ToUpper(strings.TrimSpace(req.TargetType))
 	if req.TargetType == "" {
 		req.TargetType = "ALL"
+	}
+	if req.TargetType != "ALL" && req.TargetType != "CLASS" && req.TargetType != "SECTION" {
+		req.TargetType = "CLASS"
 	}
 	if strings.TrimSpace(req.TargetAudience) == "" {
 		req.TargetAudience = "Entire School"
 	}
 
+	now := time.Now().UTC()
 	var startsAt *time.Time
 	if strings.TrimSpace(req.StartsAt) != "" {
 		if parsed, err := time.Parse(time.RFC3339, strings.TrimSpace(req.StartsAt)); err == nil {
 			startsAt = &parsed
 		}
 	}
+	baseStart := now
+	if startsAt != nil && startsAt.After(now) {
+		baseStart = *startsAt
+	}
+
 	var expiresAt *time.Time
 	if strings.TrimSpace(req.ExpiresAt) != "" {
-		if parsed, err := time.Parse(time.RFC3339, strings.TrimSpace(req.ExpiresAt)); err == nil {
+		if parsed, err := time.Parse(time.RFC3339, strings.TrimSpace(req.ExpiresAt)); err == nil && parsed.After(baseStart) {
 			expiresAt = &parsed
 		}
+	}
+	// Enforce automatic 24-hour default expiry whenever no explicit valid expiry is supplied
+	if expiresAt == nil {
+		defaultExpiry := baseStart.Add(24 * time.Hour)
+		expiresAt = &defaultExpiry
 	}
 
 	query := `
@@ -205,10 +257,10 @@ func (h *PostHandler) CreateBroadcast(w http.ResponseWriter, r *http.Request) {
 
 	status := computeNoticeStatus(startsAt, expiresAt, time.Now())
 
-	// Send FREE real-time FCM push notification immediately if ACTIVE (not future-scheduled)
+	// Send FREE real-time FCM push notification immediately if ACTIVE (strictly isolated to school topic)
 	fcmMsgID := ""
 	if h.fcm != nil && status == "ACTIVE" {
-		if msgID, pushErr := h.fcm.SendSchoolNotice(r.Context(), schoolID, req.Category, req.Title, req.Content, id); pushErr == nil {
+		if msgID, pushErr := h.fcm.SendSchoolNotice(r.Context(), schoolID, req.Category, req.Title, req.Content, id, req.TargetType, req.TargetAudience); pushErr == nil {
 			fcmMsgID = msgID
 		}
 	}
@@ -226,5 +278,66 @@ func (h *PostHandler) CreateBroadcast(w http.ResponseWriter, r *http.Request) {
 			"fcm_topic":       notifications.SchoolNoticeTopic(schoolID),
 			"fcm_message_id":  fcmMsgID,
 		},
+	})
+}
+
+func (h *PostHandler) DeletePost(w http.ResponseWriter, r *http.Request) {
+	postID := strings.TrimSpace(chi.URLParam(r, "postId"))
+	if postID == "" {
+		sendJSON(w, http.StatusBadRequest, models.ApiResponse{
+			Success: false,
+			Error:   "Missing notice ID",
+		})
+		return
+	}
+
+	user := middleware.GetUserFromContext(r.Context())
+	role := strings.ToUpper(strings.TrimSpace(r.Header.Get("x-user-role")))
+	if user != nil && string(user.Role) != "" {
+		role = strings.ToUpper(strings.TrimSpace(string(user.Role)))
+	}
+	if role != "TEACHER" && role != "ADMIN" {
+		sendJSON(w, http.StatusForbidden, models.ApiResponse{
+			Success: false,
+			Error:   "Only Teachers and Admins can delete notices",
+		})
+		return
+	}
+
+	schoolID := getSchoolIDFromRequest(r)
+
+	var imgURL string
+	var attachmentsRaw []byte
+	err := h.db.Pool.QueryRow(r.Context(), `
+		DELETE FROM posts
+		WHERE id::text = $1 AND school_id::text = $2
+		RETURNING COALESCE(image_url, ''), COALESCE(attachments, '[]'::jsonb)
+	`, postID, schoolID).Scan(&imgURL, &attachmentsRaw)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			sendJSON(w, http.StatusNotFound, models.ApiResponse{
+				Success: false,
+				Error:   "Notice not found or already deleted",
+			})
+			return
+		}
+		sendJSON(w, http.StatusInternalServerError, models.ApiResponse{
+			Success: false,
+			Error:   "Failed to delete notice: " + err.Error(),
+		})
+		return
+	}
+
+	if h.cleanup != nil {
+		urls := extractJSONURLList(attachmentsRaw)
+		if imgURL != "" {
+			urls = append(urls, imgURL)
+		}
+		h.cleanup.DeleteMediaURLs(r.Context(), urls...)
+	}
+
+	sendJSON(w, http.StatusOK, models.ApiResponse{
+		Success: true,
+		Message: "Notice deleted from database and cloud storage",
 	})
 }

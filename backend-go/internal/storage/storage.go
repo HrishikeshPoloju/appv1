@@ -6,10 +6,12 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,6 +30,7 @@ type ObjectStore interface {
 	HasDirectPublicURL() bool
 	UploadStream(ctx context.Context, folder string, filename string, r io.Reader, contentType string) (objectKey string, publicURL string, err error)
 	OpenStream(ctx context.Context, objectKey string) (rc io.ReadCloser, contentType string, etag string, err error)
+	DeleteObject(ctx context.Context, objectKey string) error
 }
 
 // StoreConfig holds configuration for selecting GCS or Cloudflare R2.
@@ -198,6 +201,20 @@ func (s *StorageService) OpenStream(ctx context.Context, objectKey string) (io.R
 	return reader, ct, etag, nil
 }
 
+// DeleteObject permanently removes an object from Google Cloud Storage (idempotent if already absent).
+func (s *StorageService) DeleteObject(ctx context.Context, objectKey string) error {
+	cleanKey := strings.TrimLeft(strings.TrimSpace(objectKey), "/")
+	if cleanKey == "" || strings.Contains(cleanKey, "..") {
+		return nil
+	}
+	err := s.client.Bucket(s.bucketName).Object(cleanKey).Delete(ctx)
+	if err != nil && !errors.Is(err, storage.ErrObjectNotExist) {
+		return fmt.Errorf("failed to delete GCS object '%s': %w", cleanKey, err)
+	}
+	slog.Info("deleted object from Google Cloud Storage", "bucket", s.bucketName, "key", cleanKey)
+	return nil
+}
+
 // ============================================================================
 // Cloudflare R2 Implementation (Zero-Egress S3-Compatible via Pure Go SigV4)
 // ============================================================================
@@ -286,6 +303,29 @@ func (r2 *R2StorageService) OpenStream(ctx context.Context, objectKey string) (i
 	return resp.Body, ct, etag, nil
 }
 
+// DeleteObject permanently removes an object from Cloudflare R2 (idempotent if already absent).
+func (r2 *R2StorageService) DeleteObject(ctx context.Context, objectKey string) error {
+	cleanKey := strings.TrimLeft(strings.TrimSpace(objectKey), "/")
+	if cleanKey == "" || strings.Contains(cleanKey, "..") {
+		return nil
+	}
+	req, err := r2.signedRequest(ctx, http.MethodDelete, cleanKey, nil, "", "")
+	if err != nil {
+		return err
+	}
+	resp, err := r2.httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("R2 DELETE failed: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusNotFound {
+		errBody, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("R2 DELETE returned HTTP %d: %s", resp.StatusCode, string(errBody))
+	}
+	slog.Info("deleted object from Cloudflare R2", "bucket", r2.bucketName, "key", cleanKey)
+	return nil
+}
+
 func (r2 *R2StorageService) signedRequest(ctx context.Context, method, objectKey string, payload []byte, contentType, cacheControl string) (*http.Request, error) {
 	now := time.Now().UTC()
 	amzDate := now.Format("20060102T150405Z")
@@ -347,4 +387,48 @@ func hmacSHA256(key []byte, data string) []byte {
 // DetectContentType detects the MIME type from header bytes.
 func DetectContentType(buffer []byte) string {
 	return http.DetectContentType(buffer)
+}
+
+// ExtractObjectKey parses a stored GCS URL, R2 URL, /media/view?key=... URL, or raw object key
+// into its bucket-relative object key. Returns "" for empty or external third-party URLs.
+func ExtractObjectKey(rawURL string) string {
+	trimmed := strings.TrimSpace(rawURL)
+	if trimmed == "" {
+		return ""
+	}
+	// Already a relative school storage key
+	if strings.HasPrefix(trimmed, "schools/") {
+		return trimmed
+	}
+	parsed, err := url.Parse(trimmed)
+	if err != nil {
+		return ""
+	}
+	// Handle /api/v1/media/view?key=...
+	if keyParam := strings.TrimSpace(parsed.Query().Get("key")); keyParam != "" {
+		return strings.TrimLeft(keyParam, "/")
+	}
+	host := strings.ToLower(parsed.Host)
+	cleanPath := strings.TrimLeft(parsed.Path, "/")
+	// Handle https://storage.googleapis.com/<bucket>/<objectKey>
+	if host == "storage.googleapis.com" {
+		parts := strings.SplitN(cleanPath, "/", 2)
+		if len(parts) == 2 && parts[1] != "" {
+			return parts[1]
+		}
+		return ""
+	}
+	// Handle https://<account>.r2.cloudflarestorage.com/<bucket>/<objectKey>
+	if strings.HasSuffix(host, ".r2.cloudflarestorage.com") {
+		parts := strings.SplitN(cleanPath, "/", 2)
+		if len(parts) == 2 && parts[1] != "" {
+			return parts[1]
+		}
+		return ""
+	}
+	// Handle custom R2 public domains serving schools/... keys
+	if strings.HasPrefix(cleanPath, "schools/") {
+		return cleanPath
+	}
+	return ""
 }

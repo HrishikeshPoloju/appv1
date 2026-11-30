@@ -474,10 +474,6 @@ func (h *SchoolHandler) RegisterUser(w http.ResponseWriter, r *http.Request) {
 		if designation == "" {
 			designation = "Principal"
 		}
-		if email == "" {
-			sendJSON(w, http.StatusBadRequest, models.ApiResponse{Success: false, Error: "Official School Email is required for Admin / Principal registration."})
-			return
-		}
 	}
 
 	hashBytes, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)

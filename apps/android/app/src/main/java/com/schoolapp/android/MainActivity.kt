@@ -96,9 +96,14 @@ class MainActivity : ComponentActivity() {
                     DiscussionRepository.initSession(context, coroutineScope)
                 }
 
-                // Automatically subscribe this device to the active school's FREE FCM notice topic
-                LaunchedEffect(activeSchool.id) {
-                    NotificationTopicManager.syncSchoolNoticeTopic(context, activeSchool.id)
+                // Strictly isolate FCM notice topic subscriptions to the logged-in user's active school
+                LaunchedEffect(isLoggedIn, activeSchool.id) {
+                    if (isLoggedIn && activeSchool.id.isNotBlank()) {
+                        NotificationTopicManager.syncSchoolNoticeTopic(context, activeSchool.id)
+                        DiscussionRepository.fetchNoticesFromBackend(coroutineScope)
+                    } else {
+                        NotificationTopicManager.unsubscribeAll(context)
+                    }
                 }
 
                 if (isAppLoading) {
@@ -126,6 +131,21 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (DiscussionRepository.isStudentLoggedIn.value) {
+            DiscussionRepository.fetchNoticesFromBackend()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (DiscussionRepository.isStudentLoggedIn.value) {
+            DiscussionRepository.fetchNoticesFromBackend()
         }
     }
 
@@ -266,7 +286,8 @@ fun MainScreen(onOpenChatGPT: (String?, Uri?) -> Unit) {
                             selectedItem = 0
                             tabResetSignal++
                         },
-                        showBackButton = false
+                        showBackButton = false,
+                        onOpenChatGPT = { prompt, imageUri -> onOpenChatGPT(prompt, imageUri) }
                     )
                 } else {
                     DoubtsScreen(

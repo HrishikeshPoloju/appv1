@@ -90,39 +90,14 @@ private enum class TutorAnswerFormat(
     )
 }
 
-private data class TutorLengthOption(
-    val label: String,
-    val detail: String,
-    val dotColor: Color,
-    val promptRule: String
-)
-
 private data class TutorExampleOption(
     val label: String,
     val detail: String,
     val promptRule: String
 )
 
-private val TutorLengthOptions = listOf(
-    TutorLengthOption(
-        label = "Short & Exact",
-        detail = "Only the required length — crisp & easy",
-        dotColor = Color(0xFF16A34A),
-        promptRule = "Keep the answer short and strictly the required length (3–5 short lines) — no long paragraphs or extra fluff."
-    ),
-    TutorLengthOption(
-        label = "Ultra-Short (2–3 Lines)",
-        detail = "Super quick revision answer",
-        dotColor = Color(0xFFD97706),
-        promptRule = "Keep the answer ultra-short (maximum 2–3 crisp lines) so it can be read in 10 seconds."
-    ),
-    TutorLengthOption(
-        label = "Detailed but Simple",
-        detail = "Slightly fuller breakdown for tricky topics",
-        dotColor = Color(0xFF2563EB),
-        promptRule = "Give a clear, well-spaced breakdown with short bullet points (still keep it concise and easy to read)."
-    )
-)
+private const val DEFAULT_SHORT_LENGTH_RULE =
+    "Keep the answer short and strictly the required length — no long paragraphs or extra fluff."
 
 private val TutorExampleOptions = listOf(
     TutorExampleOption(
@@ -162,7 +137,7 @@ internal fun buildStudentDoubtPrompt(
     answerStyle: String = "Simple & Short",
     hasPhoto: Boolean = false,
     boardLabel: String = "CBSE",
-    lengthRule: String = TutorLengthOptions[0].promptRule,
+    lengthRule: String = DEFAULT_SHORT_LENGTH_RULE,
     exampleRule: String = TutorExampleOptions[0].promptRule
 ): String {
     val cleanClass = studentClass.trim().ifBlank { "Class 10" }
@@ -303,8 +278,6 @@ fun AiHomeworkBuddyScreen(
 
     // Customizations
     var selectedFormat by remember { mutableStateOf(TutorAnswerFormat.SIMPLE_AND_SHORT) }
-    var selectedLength by remember { mutableStateOf(TutorLengthOptions[0]) }
-    var lengthExpanded by remember { mutableStateOf(false) }
     var selectedExample by remember { mutableStateOf(TutorExampleOptions[0]) }
     var exampleExpanded by remember { mutableStateOf(false) }
 
@@ -349,7 +322,6 @@ fun AiHomeworkBuddyScreen(
         topicText,
         doubtText,
         selectedFormat,
-        selectedLength,
         selectedExample,
         hasPhoto
     ) {
@@ -361,7 +333,6 @@ fun AiHomeworkBuddyScreen(
             answerStyle = selectedFormat.title,
             hasPhoto = hasPhoto,
             boardLabel = effectiveBoardLabel,
-            lengthRule = selectedLength.promptRule,
             exampleRule = selectedExample.promptRule
         )
     }
@@ -385,7 +356,6 @@ fun AiHomeworkBuddyScreen(
             answerStyle = selectedFormat.title,
             hasPhoto = effectiveImageUri != null,
             boardLabel = effectiveBoardLabel,
-            lengthRule = selectedLength.promptRule,
             exampleRule = selectedExample.promptRule
         )
 
@@ -516,7 +486,6 @@ fun AiHomeworkBuddyScreen(
                             HeroSummaryChip(text = "🏛️ $effectiveBoardLabel", borderColor = Color(0xFF10B981).copy(alpha = 0.45f))
                             HeroSummaryChip(text = "${subjectEmoji(selectedSubject)} $selectedSubject", borderColor = Color(0xFF10B981).copy(alpha = 0.45f))
                             HeroSummaryChip(text = "✨ ${selectedFormat.shortLabel}", borderColor = Color(0xFF10B981).copy(alpha = 0.45f))
-                            HeroSummaryChip(text = "📏 ${selectedLength.label.substringBefore("(").trim()}", borderColor = Color(0xFF10B981).copy(alpha = 0.45f))
                         }
                     }
                 }
@@ -1092,7 +1061,7 @@ fun AiHomeworkBuddyScreen(
                 }
             }
 
-            // 4. CUSTOMIZE TUTOR RESPONSE DROPDOWNS (Length & Example Style)
+            // 4. EXAMPLE STYLE DROPDOWN
             item {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -1103,117 +1072,17 @@ fun AiHomeworkBuddyScreen(
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "5. Customize Length & Example",
+                            text = "5. Example Style",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = GenesisColors.TextPrimary
                         )
 
-                        // Response Length Dropdown
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = "Answer Length",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = GenesisColors.TextPrimary
-                            )
-                            Box {
-                                Surface(
-                                    color = Color(0xFFFAFCFF),
-                                    shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(1.dp, GenesisColors.Border),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { lengthExpanded = true }
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(10.dp)
-                                                    .background(selectedLength.dotColor, CircleShape)
-                                            )
-                                            Spacer(modifier = Modifier.width(10.dp))
-                                            Column {
-                                                Text(
-                                                    text = selectedLength.label,
-                                                    fontSize = 14.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = GenesisColors.TextPrimary
-                                                )
-                                                Text(
-                                                    text = selectedLength.detail,
-                                                    fontSize = 11.sp,
-                                                    color = GenesisColors.TextSecondary
-                                                )
-                                            }
-                                        }
-                                        Icon(
-                                            imageVector = Icons.Rounded.KeyboardArrowDown,
-                                            contentDescription = "Choose answer length",
-                                            tint = GenesisColors.TextSecondary
-                                        )
-                                    }
-                                }
-
-                                DropdownMenu(
-                                    expanded = lengthExpanded,
-                                    onDismissRequest = { lengthExpanded = false },
-                                    modifier = Modifier.fillMaxWidth(0.84f)
-                                ) {
-                                    TutorLengthOptions.forEach { opt ->
-                                        DropdownMenuItem(
-                                            leadingIcon = {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(10.dp)
-                                                        .background(opt.dotColor, CircleShape)
-                                                )
-                                            },
-                                            text = {
-                                                Column {
-                                                    Text(
-                                                        text = opt.label,
-                                                        fontWeight = if (opt == selectedLength) FontWeight.Bold else FontWeight.Medium,
-                                                        color = if (opt == selectedLength) brand.primary else GenesisColors.TextPrimary
-                                                    )
-                                                    Text(
-                                                        text = opt.detail,
-                                                        fontSize = 11.sp,
-                                                        color = GenesisColors.TextSecondary
-                                                    )
-                                                }
-                                            },
-                                            onClick = {
-                                                selectedLength = opt
-                                                lengthExpanded = false
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
                         // Example Type Dropdown
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = "Example Style",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = GenesisColors.TextPrimary
-                            )
                             Box {
                                 Surface(
                                     color = Color(0xFFFAFCFF),

@@ -189,10 +189,11 @@ func (db *DB) InitSchema(ctx context.Context) error {
 	END $$;
 
 	DO $$ BEGIN
-		CREATE TYPE post_target AS ENUM ('ALL', 'CLASS');
+		CREATE TYPE post_target AS ENUM ('ALL', 'CLASS', 'SECTION');
 	EXCEPTION
 		WHEN duplicate_object THEN null;
 	END $$;
+	ALTER TYPE post_target ADD VALUE IF NOT EXISTS 'SECTION';
 
 	DO $$ BEGIN
 		CREATE TYPE referral_status AS ENUM ('LEAD', 'CONTACTED', 'VISIT_SCHEDULED', 'ENROLLED', 'LOST');
@@ -513,6 +514,9 @@ func (db *DB) InitSchema(ctx context.Context) error {
 	ALTER TABLE posts ADD COLUMN IF NOT EXISTS starts_at timestamptz;
 	ALTER TABLE posts ADD COLUMN IF NOT EXISTS expires_at timestamptz;
 	ALTER TABLE posts ADD COLUMN IF NOT EXISTS target_audience text NOT NULL DEFAULT 'Entire School';
+	UPDATE posts
+	SET expires_at = COALESCE(starts_at, created_at) + INTERVAL '24 hours'
+	WHERE expires_at IS NULL;
 
 	-- ========================================================================
 	-- TEACHER & STAFF HR / OPERATIONS TABLES
@@ -641,6 +645,7 @@ func (db *DB) InitSchema(ctx context.Context) error {
 	CREATE INDEX IF NOT EXISTS attendance_school_student_date_idx ON attendance_records(school_id, student_id, date DESC);
 	CREATE INDEX IF NOT EXISTS exam_marks_school_student_exam_idx ON exam_marks(school_id, student_id, exam_id);
 	CREATE INDEX IF NOT EXISTS posts_school_created_idx ON posts(school_id, created_at DESC);
+	CREATE INDEX IF NOT EXISTS posts_expires_at_idx ON posts(expires_at);
 	CREATE INDEX IF NOT EXISTS discussions_school_class_created_idx ON discussions(school_id, class_id, created_at DESC);
 	CREATE INDEX IF NOT EXISTS discussion_replies_school_disc_created_idx ON discussion_replies(school_id, discussion_id, created_at ASC);
 	CREATE INDEX IF NOT EXISTS academic_notes_school_class_created_idx ON academic_notes(school_id, class_id, created_at DESC);

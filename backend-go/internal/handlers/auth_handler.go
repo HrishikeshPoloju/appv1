@@ -17,12 +17,13 @@ import (
 )
 
 type AuthHandler struct {
-	db   *database.DB
-	auth *middleware.AuthMiddleware
+	db      *database.DB
+	auth    *middleware.AuthMiddleware
+	cleanup *CleanupService
 }
 
-func NewAuthHandler(db *database.DB, auth *middleware.AuthMiddleware) *AuthHandler {
-	return &AuthHandler{db: db, auth: auth}
+func NewAuthHandler(db *database.DB, auth *middleware.AuthMiddleware, cleanup *CleanupService) *AuthHandler {
+	return &AuthHandler{db: db, auth: auth, cleanup: cleanup}
 }
 
 func BuildCanonicalClassID(className, section string) string {
@@ -668,17 +669,54 @@ func (h *AuthHandler) SelectiveCleanup(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req)
 
+	var mediaURLs []string
 	if req.DeleteNotes {
-		_, _ = h.db.Pool.Exec(r.Context(), `DELETE FROM academic_notes WHERE school_id = $1 AND class_id = $2`, schoolID, classID)
+		if rows, err := h.db.Pool.Query(r.Context(), `DELETE FROM academic_notes WHERE school_id = $1 AND class_id = $2 RETURNING COALESCE(file_url, '')`, schoolID, classID); err == nil {
+			for rows.Next() {
+				var u string
+				if rows.Scan(&u) == nil && u != "" {
+					mediaURLs = append(mediaURLs, u)
+				}
+			}
+			rows.Close()
+		}
 	}
 	if req.DeleteDoubts {
-		_, _ = h.db.Pool.Exec(r.Context(), `DELETE FROM discussions WHERE school_id = $1 AND class_id = $2`, schoolID, classID)
+		if rows, err := h.db.Pool.Query(r.Context(), `SELECT COALESCE(r.image_url, '') FROM discussion_replies r JOIN discussions d ON d.id = r.discussion_id WHERE d.school_id = $1 AND d.class_id = $2`, schoolID, classID); err == nil {
+			for rows.Next() {
+				var u string
+				if rows.Scan(&u) == nil && u != "" {
+					mediaURLs = append(mediaURLs, u)
+				}
+			}
+			rows.Close()
+		}
+		if rows, err := h.db.Pool.Query(r.Context(), `DELETE FROM discussions WHERE school_id = $1 AND class_id = $2 RETURNING COALESCE(image_url, '')`, schoolID, classID); err == nil {
+			for rows.Next() {
+				var u string
+				if rows.Scan(&u) == nil && u != "" {
+					mediaURLs = append(mediaURLs, u)
+				}
+			}
+			rows.Close()
+		}
 	}
 	if req.DeleteHomework {
-		_, _ = h.db.Pool.Exec(r.Context(), `DELETE FROM homework_assignments WHERE school_id = $1 AND class_id = $2`, schoolID, classID)
+		if rows, err := h.db.Pool.Query(r.Context(), `DELETE FROM homework_assignments WHERE school_id = $1 AND class_id = $2 RETURNING COALESCE(attachments, '[]'::jsonb)`, schoolID, classID); err == nil {
+			for rows.Next() {
+				var raw []byte
+				if rows.Scan(&raw) == nil {
+					mediaURLs = append(mediaURLs, extractJSONURLList(raw)...)
+				}
+			}
+			rows.Close()
+		}
 	}
 	if req.DeleteRoster {
 		_, _ = h.db.Pool.Exec(r.Context(), `DELETE FROM users WHERE school_id = $1 AND class_id = $2 AND role = 'STUDENT'`, schoolID, classID)
+	}
+	if h.cleanup != nil && len(mediaURLs) > 0 {
+		h.cleanup.DeleteMediaURLs(r.Context(), mediaURLs...)
 	}
 
 	sendJSON(w, http.StatusOK, models.ApiResponse{

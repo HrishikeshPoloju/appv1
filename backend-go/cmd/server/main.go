@@ -72,10 +72,14 @@ func main() {
 
 	authMiddleware := middleware.NewAuthMiddleware(cfg.JWTSecret)
 
+	// Automatic Notice 24h Expiry & Cloud SQL / Cloud Storage Retention Cleanup
+	cleanupService := handlers.NewCleanupService(db, objectStore)
+	cleanupService.StartBackgroundLoop(ctx)
+
 	// Handlers
-	authHandler := handlers.NewAuthHandler(db, authMiddleware)
-	postHandler := handlers.NewPostHandler(db, fcmSvc)
-	discussionHandler := handlers.NewDiscussionHandler(db)
+	authHandler := handlers.NewAuthHandler(db, authMiddleware, cleanupService)
+	postHandler := handlers.NewPostHandler(db, fcmSvc, cleanupService)
+	discussionHandler := handlers.NewDiscussionHandler(db, cleanupService)
 	academicHandler := handlers.NewAcademicHandler(db)
 	attendanceHandler := handlers.NewAttendanceHandler(db)
 	examHandler := handlers.NewExamHandler(db)
@@ -146,7 +150,10 @@ func main() {
 		// Posts & Announcements
 		api.Get("/api/v1/posts", postHandler.ListPosts)
 		api.Post("/api/v1/posts", postHandler.CreateBroadcast)
+		api.Delete("/api/v1/posts/{postId}", postHandler.DeletePost)
+		api.Post("/api/v1/posts/{postId}/delete", postHandler.DeletePost)
 		api.Post("/api/v1/admin/broadcast", postHandler.CreateBroadcast)
+		api.Post("/api/v1/maintenance/cleanup", cleanupService.HandleCleanupEndpoint)
 
 		// Discussions & Doubts
 		api.Get("/api/v1/discussions", discussionHandler.ListDiscussions)
