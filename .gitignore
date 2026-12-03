@@ -31,6 +31,7 @@ keystore.properties
 */*/keystore.properties
 key.properties
 */key.properties
+playstore-assets/
 .kotlin/
 */.kotlin/
 */*/.kotlin/
