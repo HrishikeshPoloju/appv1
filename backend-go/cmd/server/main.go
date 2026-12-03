@@ -120,6 +120,10 @@ func main() {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("OK"))
 	})
+
+	// Public Google Play Policy & Account Deletion Pages ($0 cost, hosted on Cloud Run)
+	r.Get("/privacy-policy", handlers.ServePrivacyPolicy)
+	r.Get("/delete-account", handlers.ServeDeleteAccount)
 	r.Get("/readyz", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("READY"))

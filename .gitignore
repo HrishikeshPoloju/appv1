@@ -26,6 +26,11 @@ local.properties
 *.class
 *.keystore
 *.jks
+keystore.properties
+*/keystore.properties
+*/*/keystore.properties
+key.properties
+*/key.properties
 .kotlin/
 */.kotlin/
 */*/.kotlin/

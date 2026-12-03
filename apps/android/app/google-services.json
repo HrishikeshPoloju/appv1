@@ -7,6 +7,25 @@
   "client": [
     {
       "client_info": {
+        "mobilesdk_app_id": "1:569327735820:android:0b5b34cc8ceafb585e8a29",
+        "android_client_info": {
+          "package_name": "com.edubridgetech.schoolapp"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBuCzgF9biUaZiuK2-CA6Hkdtf_AFXRXmk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
         "mobilesdk_app_id": "1:569327735820:android:4aaf546c0ff32bb25e8a29",
         "android_client_info": {
           "package_name": "com.schoolapp.android"
