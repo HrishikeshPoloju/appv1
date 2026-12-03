@@ -56,8 +56,15 @@ fun StaffHrHubScreen(
     BackHandler { onBack() }
     val currentRole by DiscussionRepository.currentRole.collectAsState()
     val isAdmin = currentRole == AppRole.ADMIN
-    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
-    val tabs = if (isAdmin) listOf("Staff", "Attendance", "Leave") else listOf("Profile", "Attendance", "Leave")
+    val tabs = if (isAdmin) listOf("Staff", "Leave") else listOf("Profile", "Attendance", "Leave")
+    var selectedTab by remember(initialTab, isAdmin) {
+        val mapped = if (isAdmin) {
+            if (initialTab >= 2) 1 else 0
+        } else {
+            initialTab.coerceIn(0, 2)
+        }
+        mutableIntStateOf(mapped)
+    }
 
     Column(
         modifier = Modifier
@@ -67,7 +74,7 @@ fun StaffHrHubScreen(
         SubScreenTopBar(title = if (isAdmin) "Staff & HR" else "My Staff Desk", onBack = onBack)
 
         TabRow(
-            selectedTabIndex = selectedTab,
+            selectedTabIndex = selectedTab.coerceIn(0, tabs.lastIndex),
             containerColor = Color.White,
             contentColor = GenesisColors.Primary
         ) {
@@ -90,7 +97,6 @@ fun StaffHrHubScreen(
         if (isAdmin) {
             when (selectedTab) {
                 0 -> AdminStaffDirectoryTab()
-                1 -> AdminStaffAttendanceTab()
                 else -> AdminLeaveApprovalsTab(onOpenSubstitutionHub = onOpenSubstitutionHub)
             }
         } else {
@@ -962,20 +968,54 @@ private fun ApplyStaffLeaveDialog(
 private fun AdminStaffDirectoryTab() {
     val context = LocalContext.current
     val staffList by DiscussionRepository.staffDirectory.collectAsState()
+    val attendance by DiscussionRepository.staffAttendance.collectAsState()
     var query by remember { mutableStateOf("") }
+    var statusFilter by remember { mutableStateOf("ALL") } // ALL, PRESENT, LEAVE, NOT_IN
     var selectedStaff by remember { mutableStateOf<StaffMemberRecord?>(null) }
 
-    val filtered = staffList.filter {
-        query.isBlank() ||
-            it.name.contains(query, true) ||
-            it.department.contains(query, true) ||
-            it.subjects.contains(query, true)
+    val todayMap = remember(attendance) {
+        attendance.filter { it.dateLabel == "Today" }.associateBy { it.staffId }
+    }
+
+    fun effectiveStatus(staff: StaffMemberRecord): String {
+        val todayRec = todayMap[staff.id]
+        return todayRec?.status?.takeIf { it.isNotBlank() } ?: staff.attendanceStatus
+    }
+
+    val presentCount = staffList.count {
+        val st = effectiveStatus(it)
+        st.equals("Present", true) || st.equals("Late", true)
+    }
+    val leaveCount = staffList.count { effectiveStatus(it).equals("On Leave", true) }
+    val notInCount = staffList.count {
+        val st = effectiveStatus(it)
+        st.equals("Not Checked In", true) || st.equals("Absent", true)
+    }
+
+    val filtered = staffList.filter { staff ->
+        val st = effectiveStatus(staff)
+        val matchesFilter = when (statusFilter) {
+            "PRESENT" -> st.equals("Present", true) || st.equals("Late", true)
+            "LEAVE" -> st.equals("On Leave", true)
+            "NOT_IN" -> st.equals("Not Checked In", true) || st.equals("Absent", true)
+            else -> true
+        }
+        val matchesQuery = query.isBlank() ||
+            staff.name.contains(query, true) ||
+            staff.department.contains(query, true) ||
+            staff.subjects.contains(query, true)
+        matchesFilter && matchesQuery
+    }.sortedByDescending {
+        val st = effectiveStatus(it)
+        if (st.equals("Present", true) || st.equals("Late", true)) 1 else 0
     }
 
     selectedStaff?.let { s ->
         val live = staffList.find { it.id == s.id } ?: s
+        val todayRec = todayMap[live.id]
         StaffProfileDetailDialog(
             staff = live,
+            todayAttendance = todayRec,
             onDismiss = { selectedStaff = null },
             onCall = {
                 if (live.phone.isNotBlank()) {
@@ -985,10 +1025,6 @@ private fun AdminStaffDirectoryTab() {
         )
     }
 
-    val presentCount = staffList.count { it.attendanceStatus == "Present" || it.attendanceStatus == "Late" }
-    val leaveCount = staffList.count { it.attendanceStatus == "On Leave" }
-    val notInCount = staffList.count { it.attendanceStatus == "Not Checked In" || it.attendanceStatus == "Absent" }
-
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp)
@@ -996,11 +1032,38 @@ private fun AdminStaffDirectoryTab() {
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 SummaryStatCard("Total", staffList.size.toString(), GenesisColors.TextPrimary, Modifier.weight(1f))
-                SummaryStatCard("In School", presentCount.toString(), GenesisColors.Success, Modifier.weight(1f))
+                SummaryStatCard("Present", presentCount.toString(), GenesisColors.Success, Modifier.weight(1f))
                 SummaryStatCard("On Leave", leaveCount.toString(), GenesisColors.Primary, Modifier.weight(1f))
                 SummaryStatCard("Not In", notInCount.toString(), GenesisColors.Emergency, Modifier.weight(1f))
             }
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(
+                    "ALL" to "All (${staffList.size})",
+                    "PRESENT" to "Present ($presentCount)",
+                    "LEAVE" to "On Leave ($leaveCount)",
+                    "NOT_IN" to "Not In ($notInCount)"
+                ).forEach { (key, label) ->
+                    val sel = statusFilter == key
+                    FilterChip(
+                        selected = sel,
+                        onClick = { statusFilter = key },
+                        label = {
+                            Text(
+                                text = label,
+                                fontSize = 12.sp,
+                                color = if (sel) GenesisColors.Primary else GenesisColors.TextPrimary
+                            )
+                        }
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
@@ -1016,6 +1079,8 @@ private fun AdminStaffDirectoryTab() {
         items(filtered, key = { it.id }) { staff ->
             StaffDirectoryRow(
                 staff = staff,
+                todayAttendance = todayMap[staff.id],
+                effectiveStatus = effectiveStatus(staff),
                 onClick = { selectedStaff = staff }
             )
         }
@@ -1025,8 +1090,26 @@ private fun AdminStaffDirectoryTab() {
 @Composable
 private fun StaffDirectoryRow(
     staff: StaffMemberRecord,
+    todayAttendance: StaffAttendanceDay? = null,
+    effectiveStatus: String = staff.attendanceStatus,
     onClick: () -> Unit
 ) {
+    val isPresent = effectiveStatus.equals("Present", true) || effectiveStatus.equals("Late", true)
+    val loginLine = when {
+        !todayAttendance?.checkIn.isNullOrBlank() -> {
+            val outSuffix = todayAttendance?.checkOut?.takeIf { it.isNotBlank() }?.let { " • Out: $it" } ?: ""
+            "Today's Login: ${todayAttendance!!.checkIn}$outSuffix"
+        }
+        isPresent -> "Present Today"
+        effectiveStatus.equals("On Leave", true) -> "On Leave Today"
+        else -> "Not logged in today"
+    }
+    val loginColor = when {
+        !todayAttendance?.checkIn.isNullOrBlank() || isPresent -> GenesisColors.Success
+        effectiveStatus.equals("On Leave", true) -> GenesisColors.Primary
+        else -> GenesisColors.TextSecondary
+    }
+
     Card(
         colors = CardDefaults.cardColors(containerColor = Color.White),
         shape = RoundedCornerShape(14.dp),
@@ -1053,8 +1136,27 @@ private fun StaffDirectoryRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                Spacer(modifier = Modifier.height(3.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.Schedule,
+                        contentDescription = null,
+                        tint = loginColor,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = loginLine,
+                        fontSize = 11.5.sp,
+                        fontWeight = if (isPresent || !todayAttendance?.checkIn.isNullOrBlank()) FontWeight.SemiBold else FontWeight.Normal,
+                        color = loginColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
-            StaffStatusChip(staff.attendanceStatus)
+            Spacer(modifier = Modifier.width(8.dp))
+            StaffStatusChip(effectiveStatus)
         }
     }
 }
@@ -1062,6 +1164,7 @@ private fun StaffDirectoryRow(
 @Composable
 private fun StaffProfileDetailDialog(
     staff: StaffMemberRecord,
+    todayAttendance: StaffAttendanceDay? = null,
     onDismiss: () -> Unit,
     onCall: () -> Unit
 ) {
@@ -1074,6 +1177,15 @@ private fun StaffProfileDetailDialog(
             Column(modifier = Modifier.padding(20.dp)) {
                 StaffHeaderCard(staff = staff)
                 Spacer(modifier = Modifier.height(12.dp))
+                val todayLoginDisplay = when {
+                    !todayAttendance?.checkIn.isNullOrBlank() -> {
+                        val outPart = todayAttendance?.checkOut?.takeIf { it.isNotBlank() }?.let { " (Out: $it)" } ?: ""
+                        "${todayAttendance!!.checkIn}$outPart"
+                    }
+                    staff.attendanceStatus.equals("Present", true) -> "Present Today"
+                    else -> "Not logged in today"
+                }
+                ProfileRow(Icons.Default.Login, "Today's Login", todayLoginDisplay)
                 ProfileRow(Icons.Default.Badge, "Employee ID", staff.employeeId.ifBlank { "—" })
                 ProfileRow(Icons.Default.Phone, "Phone", staff.phone.ifBlank { "—" })
                 ProfileRow(Icons.Default.Email, "Email", staff.email.ifBlank { "—" })

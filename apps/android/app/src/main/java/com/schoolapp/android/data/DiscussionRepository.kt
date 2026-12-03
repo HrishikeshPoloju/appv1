@@ -442,6 +442,22 @@ data class SchoolHolidayItem(
     val createdBy: String = "Principal's Office"
 )
 
+data class FeeStructureItem(
+    val id: String = "",
+    val className: String,
+    val academicYear: String = "2026-27",
+    val tuitionFee: Int = 0,
+    val examFee: Int = 0,
+    val activityFee: Int = 0,
+    val otherFee: Int = 0,
+    val otherFeeLabel: String = "",
+    val termsCount: Int = 3,
+    val notes: String = ""
+) {
+    val termTotal: Int get() = (tuitionFee + examFee + activityFee + otherFee).coerceAtLeast(0)
+    val annualTotal: Int get() = termTotal * termsCount.coerceAtLeast(1)
+}
+
 data class SchoolIntelligenceSnapshot(
     val activeStudents: Int = 0,
     val absentTodayCount: Int = 0,
@@ -1663,6 +1679,9 @@ object DiscussionRepository {
 
     private val _schoolIntelligence = MutableStateFlow(SchoolIntelligenceSnapshot())
     val schoolIntelligenceFlow: StateFlow<SchoolIntelligenceSnapshot> = _schoolIntelligence.asStateFlow()
+
+    private val _feeStructures = MutableStateFlow<List<FeeStructureItem>>(emptyList())
+    val feeStructuresFlow: StateFlow<List<FeeStructureItem>> = _feeStructures.asStateFlow()
 
     // Mistake Analysis
     private val initialMistakes = listOf(
@@ -4206,6 +4225,168 @@ object DiscussionRepository {
                 Log.w("GenesisAPI", "API Error on teacher/substitutions: ${e.message}")
             } finally {
                 releaseFetchSlot(fetchKey, ok)
+            }
+        }
+    }
+
+    private fun applyFeeStructuresPayload(body: String): Boolean {
+        return runCatching {
+            val arr = JSONObject(body).optJSONObject("data")?.optJSONArray("fee_structures") ?: return@runCatching false
+            val parsed = mutableListOf<FeeStructureItem>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                parsed.add(
+                    FeeStructureItem(
+                        id = obj.optString("id", "fee-$i"),
+                        className = obj.optString("class_name", "All Classes"),
+                        academicYear = obj.optString("academic_year", "2026-27").ifBlank { "2026-27" },
+                        tuitionFee = obj.optInt("tuition_fee", 0),
+                        examFee = obj.optInt("exam_fee", 0),
+                        activityFee = obj.optInt("activity_fee", 0),
+                        otherFee = obj.optInt("other_fee", 0),
+                        otherFeeLabel = obj.optString("other_fee_label", ""),
+                        termsCount = obj.optInt("terms_count", 3).coerceAtLeast(1),
+                        notes = obj.optString("notes", "")
+                    )
+                )
+            }
+            _feeStructures.value = parsed
+            true
+        }.getOrDefault(false)
+    }
+
+    fun fetchFeeStructuresFromBackend(scope: CoroutineScope = ioScope, forceRefresh: Boolean = false) {
+        val schoolId = _activeSchool.value.id
+        scope.launch(Dispatchers.IO) {
+            if (!forceRefresh) {
+                readSchoolCache(schoolId, "fee_structures", FEED_CACHE_TTL_MS)?.let { applyFeeStructuresPayload(it) }
+            }
+            val fetchKey = "$schoolId:fee_structures"
+            if (!acquireFetchSlot(fetchKey, forceRefresh, minCooldownMs = 20_000L)) return@launch
+            var ok = false
+            try {
+                val conn = openSchoolHttpConnection(URL("$BASE_URL/fee-structures")).apply {
+                    requestMethod = "GET"
+                    connectTimeout = DEFAULT_CONNECT_TIMEOUT_MS
+                    readTimeout = DEFAULT_READ_TIMEOUT_MS
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("x-school-id", schoolId)
+                    setRequestProperty("x-user-role", currentRole.value.name)
+                }
+                if (conn.responseCode in 200..299) {
+                    val body = conn.inputStream.bufferedReader().use { it.readText() }
+                    if (applyFeeStructuresPayload(body)) {
+                        writeSchoolCache(schoolId, "fee_structures", body)
+                        ok = true
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w("GenesisAPI", "API Error on fee-structures: ${e.message}")
+            } finally {
+                releaseFetchSlot(fetchKey, ok)
+            }
+        }
+    }
+
+    fun saveFeeStructure(
+        item: FeeStructureItem,
+        scope: CoroutineScope = ioScope,
+        onResult: (Boolean, String) -> Unit = { _, _ -> }
+    ) {
+        val schoolId = _activeSchool.value.id
+        val isEdit = item.id.isNotBlank() && !item.id.startsWith("local-fee-")
+        val tempId = item.id.ifBlank { "local-fee-${System.currentTimeMillis()}" }
+        val optimisticItem = item.copy(id = tempId)
+        val previousList = _feeStructures.value
+
+        _feeStructures.value = (previousList.filterNot {
+            it.id == tempId || (it.className.equals(item.className, true) && it.academicYear.equals(item.academicYear, true))
+        } + optimisticItem)
+        invalidateSchoolCache(schoolId, "fee_structures")
+
+        scope.launch(Dispatchers.IO) {
+            try {
+                val urlStr = if (isEdit) "$BASE_URL/fee-structures/${item.id}" else "$BASE_URL/fee-structures"
+                val payload = JSONObject().apply {
+                    put("class_name", item.className.trim())
+                    put("academic_year", item.academicYear.trim().ifBlank { "2026-27" })
+                    put("tuition_fee", item.tuitionFee.coerceAtLeast(0))
+                    put("exam_fee", item.examFee.coerceAtLeast(0))
+                    put("activity_fee", item.activityFee.coerceAtLeast(0))
+                    put("other_fee", item.otherFee.coerceAtLeast(0))
+                    put("other_fee_label", item.otherFeeLabel.trim())
+                    put("terms_count", item.termsCount.coerceAtLeast(1))
+                    put("notes", item.notes.trim())
+                }
+                val conn = openSchoolHttpConnection(URL(urlStr)).apply {
+                    requestMethod = if (isEdit) "PUT" else "POST"
+                    connectTimeout = DEFAULT_CONNECT_TIMEOUT_MS
+                    readTimeout = DEFAULT_READ_TIMEOUT_MS
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("x-school-id", schoolId)
+                    setRequestProperty("x-user-role", currentRole.value.name)
+                }
+                OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
+                val code = conn.responseCode
+                val body = runCatching {
+                    (if (code in 200..299) conn.inputStream else conn.errorStream)
+                        ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                }.getOrDefault("")
+                val json = runCatching { JSONObject(body) }.getOrNull()
+                if (code in 200..299 && json != null && json.optBoolean("success", true)) {
+                    val savedId = json.optJSONObject("data")?.optString("id").orEmpty().ifBlank { tempId }
+                    _feeStructures.value = _feeStructures.value.map {
+                        if (it.id == tempId) it.copy(id = savedId) else it
+                    }
+                    fetchFeeStructuresFromBackend(scope, forceRefresh = true)
+                    val msg = json.optString("message").ifBlank { "Fee structure saved" }
+                    withContext(Dispatchers.Main) { onResult(true, msg) }
+                } else {
+                    _feeStructures.value = previousList
+                    val err = json?.optString("error").orEmpty().ifBlank { "Failed to save fee structure (HTTP $code)" }
+                    withContext(Dispatchers.Main) { onResult(false, err) }
+                }
+            } catch (e: Exception) {
+                Log.e("GenesisAPI", "saveFeeStructure failed: ${e.message}")
+                withContext(Dispatchers.Main) { onResult(false, "Network error while saving fee structure") }
+            }
+        }
+    }
+
+    fun deleteFeeStructure(
+        feeId: String,
+        scope: CoroutineScope = ioScope,
+        onResult: (Boolean, String) -> Unit = { _, _ -> }
+    ) {
+        val schoolId = _activeSchool.value.id
+        val previousList = _feeStructures.value
+        _feeStructures.value = previousList.filterNot { it.id == feeId }
+        invalidateSchoolCache(schoolId, "fee_structures")
+
+        scope.launch(Dispatchers.IO) {
+            try {
+                val conn = openSchoolHttpConnection(URL("$BASE_URL/fee-structures/$feeId")).apply {
+                    requestMethod = "DELETE"
+                    connectTimeout = DEFAULT_CONNECT_TIMEOUT_MS
+                    readTimeout = DEFAULT_READ_TIMEOUT_MS
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("x-school-id", schoolId)
+                    setRequestProperty("x-user-role", currentRole.value.name)
+                }
+                val code = conn.responseCode
+                runCatching { (if (code in 200..299) conn.inputStream else conn.errorStream)?.close() }
+                if (code in 200..299) {
+                    fetchFeeStructuresFromBackend(scope, forceRefresh = true)
+                    withContext(Dispatchers.Main) { onResult(true, "Fee structure deleted") }
+                } else {
+                    _feeStructures.value = previousList
+                    withContext(Dispatchers.Main) { onResult(false, "Failed to delete fee structure (HTTP $code)") }
+                }
+            } catch (e: Exception) {
+                _feeStructures.value = previousList
+                withContext(Dispatchers.Main) { onResult(false, "Network error while deleting fee structure") }
             }
         }
     }

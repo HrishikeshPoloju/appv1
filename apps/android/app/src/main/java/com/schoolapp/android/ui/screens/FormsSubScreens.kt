@@ -34,8 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
-import com.schoolapp.android.data.DiscussionRepository
-import com.schoolapp.android.data.StudentProfile
+import com.schoolapp.android.data.*
 import com.schoolapp.android.ui.theme.GenesisColors
 
 @Composable
@@ -334,126 +333,645 @@ fun FeeDetailsScreen(
     onPaySuccess: () -> Unit = {}
 ) {
     BackHandler { onBack() }
-    val termFee = student.totalFeeInr
-    val annualFee = termFee * 3
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val currentRole by DiscussionRepository.currentRole.collectAsState()
+    val feeStructures by DiscussionRepository.feeStructuresFlow.collectAsState()
+    val availableClasses by DiscussionRepository.availableClassesFlow.collectAsState()
+    val isAdmin = currentRole == AppRole.ADMIN
+
+    LaunchedEffect(Unit) {
+        DiscussionRepository.fetchFeeStructuresFromBackend(coroutineScope)
+    }
+
+    var editingItem by remember { mutableStateOf<FeeStructureItem?>(null) }
+    var showAddDialog by remember { mutableStateOf(false) }
+    var deletingItem by remember { mutableStateOf<FeeStructureItem?>(null) }
+
+    if (showAddDialog || editingItem != null) {
+        AddEditFeeStructureDialog(
+            existing = editingItem,
+            availableClasses = availableClasses,
+            onDismiss = {
+                showAddDialog = false
+                editingItem = null
+            },
+            onSave = { item ->
+                DiscussionRepository.saveFeeStructure(item, coroutineScope) { ok, msg ->
+                    Toast.makeText(context, msg, if (ok) Toast.LENGTH_SHORT else Toast.LENGTH_LONG).show()
+                }
+                showAddDialog = false
+                editingItem = null
+            }
+        )
+    }
+
+    deletingItem?.let { itemToDelete ->
+        AlertDialog(
+            onDismissRequest = { deletingItem = null },
+            containerColor = Color.White,
+            title = {
+                Text(
+                    text = "Delete Fee Structure?",
+                    fontWeight = FontWeight.Bold,
+                    color = GenesisColors.TextPrimary
+                )
+            },
+            text = {
+                Text(
+                    text = "Remove the fee structure for ${itemToDelete.className} (AY ${itemToDelete.academicYear})?",
+                    color = GenesisColors.TextSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val target = itemToDelete
+                        deletingItem = null
+                        DiscussionRepository.deleteFeeStructure(target.id, coroutineScope) { ok, msg ->
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = GenesisColors.Emergency, contentColor = Color.White)
+                ) {
+                    Text("Delete", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = { deletingItem = null },
+                    border = BorderStroke(1.dp, GenesisColors.Border),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = GenesisColors.TextPrimary)
+                ) {
+                    Text("Cancel", color = GenesisColors.TextPrimary)
+                }
+            }
+        )
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(GenesisColors.Background)
     ) {
-        SubScreenTopBar(title = "Fee Structure", onBack = onBack)
+        SubScreenTopBar(
+            title = if (isAdmin) "Manage Fee Structure" else "Fee Structure",
+            onBack = onBack
+        )
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp)
-        ) {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = GenesisColors.MeteorBlack),
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier.fillMaxWidth()
+        if (isAdmin) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Column(modifier = Modifier.padding(20.dp)) {
-                    Text(
-                        text = "${student.classTitle} • AY 2026-27",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = Color(0xFFBFDBFE)
+                Button(
+                    onClick = { showAddDialog = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = GenesisColors.Primary,
+                        contentColor = Color.White
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "₹ %,d / Term".format(termFee),
-                        fontSize = 32.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = Color.White
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Total Annual Fee: ₹ %,d (3 Terms)".format(annualFee),
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFFDBEAFE)
-                    )
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Add Fee Structure", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 }
-            }
 
-            Spacer(modifier = Modifier.height(22.dp))
-
-            Text(
-                text = "Term Fee Breakdown",
-                fontWeight = FontWeight.Bold,
-                fontSize = 16.sp,
-                color = GenesisColors.TextPrimary
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Card(
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, GenesisColors.Border),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    FeeRow("Tuition Fee", "₹ %,d".format(student.tuitionFeeInr))
-                    Spacer(modifier = Modifier.height(12.dp))
-                    FeeRow("Examination & Lab Fee", "₹ %,d".format(student.examFeeInr))
-                    Spacer(modifier = Modifier.height(12.dp))
-                    FeeRow("Sports & Smart Class Fee", "₹ %,d".format(student.activityFeeInr))
-                    Divider(modifier = Modifier.padding(vertical = 14.dp), color = GenesisColors.Border)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                if (feeStructures.isEmpty()) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, GenesisColors.Border),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Total Per Term", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = GenesisColors.TextPrimary)
-                        Text("₹ %,d".format(termFee), fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = GenesisColors.Primary)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CurrencyRupee,
+                                contentDescription = null,
+                                tint = GenesisColors.Primary,
+                                modifier = Modifier.size(36.dp)
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = "No Fee Structures Added Yet",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                                color = GenesisColors.TextPrimary
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Tap 'Add Fee Structure' above to set term-wise tuition, exam, and activity fees per class. Parents and students will see your updates live.",
+                                fontSize = 12.5.sp,
+                                color = GenesisColors.TextSecondary,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                } else {
+                    feeStructures.forEach { fee ->
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.dp, GenesisColors.Border),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = fee.className,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 16.sp,
+                                            color = GenesisColors.TextPrimary
+                                        )
+                                        Text(
+                                            text = "AY ${fee.academicYear} • ${fee.termsCount} Terms / Year",
+                                            fontSize = 12.sp,
+                                            color = GenesisColors.TextSecondary
+                                        )
+                                    }
+                                    Surface(
+                                        color = GenesisColors.LightBlue,
+                                        shape = RoundedCornerShape(10.dp)
+                                    ) {
+                                        Text(
+                                            text = "₹ %,d / Term".format(fee.termTotal),
+                                            color = GenesisColors.Primary,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 13.sp,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
+
+                                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = GenesisColors.Border)
+
+                                FeeRow("Tuition Fee", "₹ %,d".format(fee.tuitionFee))
+                                Spacer(modifier = Modifier.height(6.dp))
+                                FeeRow("Examination & Lab Fee", "₹ %,d".format(fee.examFee))
+                                Spacer(modifier = Modifier.height(6.dp))
+                                FeeRow("Sports & Activity Fee", "₹ %,d".format(fee.activityFee))
+                                if (fee.otherFee > 0) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    FeeRow(fee.otherFeeLabel.ifBlank { "Other Fee" }, "₹ %,d".format(fee.otherFee))
+                                }
+
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text("Annual Total (${fee.termsCount} Terms)", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = GenesisColors.TextPrimary)
+                                    Text("₹ %,d".format(fee.annualTotal), fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = GenesisColors.Success)
+                                }
+
+                                if (fee.notes.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Text(
+                                        text = fee.notes,
+                                        fontSize = 12.sp,
+                                        color = GenesisColors.TextSecondary
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { editingItem = fee },
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, GenesisColors.Primary),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = GenesisColors.Primary)
+                                    ) {
+                                        Icon(Icons.Default.Edit, contentDescription = null, tint = GenesisColors.Primary, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Edit", color = GenesisColors.Primary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { deletingItem = fee },
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, Color(0xFFFECACA)),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = GenesisColors.Emergency)
+                                    ) {
+                                        Icon(Icons.Default.Delete, contentDescription = null, tint = GenesisColors.Emergency, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Delete", color = GenesisColors.Emergency, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
+        } else {
+            val studentClassBase = student.classTitle.substringBefore("–").substringBefore("-").trim()
+            val matchedFee = feeStructures.firstOrNull {
+                it.className.equals(studentClassBase, ignoreCase = true) ||
+                    it.className.equals(student.classTitle, ignoreCase = true)
+            } ?: feeStructures.firstOrNull { it.className.equals("All Classes", ignoreCase = true) }
 
-            Spacer(modifier = Modifier.height(22.dp))
+            val tuitionFee = matchedFee?.tuitionFee ?: student.tuitionFeeInr
+            val examFee = matchedFee?.examFee ?: student.examFeeInr
+            val activityFee = matchedFee?.activityFee ?: student.activityFeeInr
+            val otherFee = matchedFee?.otherFee ?: 0
+            val otherFeeLabel = matchedFee?.otherFeeLabel.orEmpty().ifBlank { "Other Fee" }
+            val termsCount = matchedFee?.termsCount ?: 3
+            val termFee = matchedFee?.termTotal ?: student.totalFeeInr
+            val annualFee = matchedFee?.annualTotal ?: (termFee * termsCount)
+            val academicYear = matchedFee?.academicYear ?: "2026-27"
 
-            Text(
-                text = "Term-Wise Fee Schedule",
-                fontWeight = FontWeight.Bold,
-                fontSize = 16.sp,
-                color = GenesisColors.TextPrimary
-            )
-            Spacer(modifier = Modifier.height(10.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp)
+            ) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = GenesisColors.MeteorBlack),
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(20.dp)) {
+                        Text(
+                            text = "${student.classTitle} • AY $academicYear",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color(0xFFBFDBFE)
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "₹ %,d / Term".format(termFee),
+                            fontSize = 32.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Total Annual Fee: ₹ %,d ($termsCount Terms)".format(annualFee),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFFDBEAFE)
+                        )
+                    }
+                }
 
-            val terms = listOf(
-                Triple("Term 1", "June – September", "₹ %,d".format(termFee)),
-                Triple("Term 2", "October – December", "₹ %,d".format(termFee)),
-                Triple("Term 3", "January – March", "₹ %,d".format(termFee))
-            )
+                Spacer(modifier = Modifier.height(22.dp))
 
-            terms.forEach { (termTitle, periodText, amountText) ->
+                Text(
+                    text = "Term Fee Breakdown",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    color = GenesisColors.TextPrimary
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
                 Card(
                     colors = CardDefaults.cardColors(containerColor = Color.White),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     border = BorderStroke(1.dp, GenesisColors.Border),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 5.dp)
+                    modifier = Modifier.fillMaxWidth()
                 ) {
+                    Column(modifier = Modifier.padding(18.dp)) {
+                        FeeRow("Tuition Fee", "₹ %,d".format(tuitionFee))
+                        Spacer(modifier = Modifier.height(12.dp))
+                        FeeRow("Examination & Lab Fee", "₹ %,d".format(examFee))
+                        Spacer(modifier = Modifier.height(12.dp))
+                        FeeRow("Sports & Smart Class Fee", "₹ %,d".format(activityFee))
+                        if (otherFee > 0) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            FeeRow(otherFeeLabel, "₹ %,d".format(otherFee))
+                        }
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp), color = GenesisColors.Border)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Total Per Term", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = GenesisColors.TextPrimary)
+                            Text("₹ %,d".format(termFee), fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = GenesisColors.Primary)
+                        }
+                        if (!matchedFee?.notes.isNullOrBlank()) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = matchedFee!!.notes,
+                                fontSize = 12.sp,
+                                color = GenesisColors.TextSecondary
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(22.dp))
+
+                Text(
+                    text = "Term-Wise Fee Schedule",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    color = GenesisColors.TextPrimary
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
+                val defaultPeriods = listOf("June – September", "October – December", "January – March", "April – May")
+                (1..termsCount.coerceIn(1, 4)).forEach { termIdx ->
+                    val periodText = defaultPeriods.getOrElse(termIdx - 1) { "Term $termIdx" }
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, GenesisColors.Border),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 5.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text("Term $termIdx", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = GenesisColors.TextPrimary)
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(periodText, fontSize = 13.sp, color = GenesisColors.TextSecondary)
+                            }
+                            Text(
+                                text = "₹ %,d".format(termFee),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp,
+                                color = GenesisColors.Primary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AddEditFeeStructureDialog(
+    existing: FeeStructureItem?,
+    availableClasses: List<SchoolClass>,
+    onDismiss: () -> Unit,
+    onSave: (FeeStructureItem) -> Unit
+) {
+    val context = LocalContext.current
+    val classPresets = remember(availableClasses) {
+        val dynamic = availableClasses.map { it.name.substringBefore("–").substringBefore("-").trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+        (listOf("All Classes") + dynamic).distinct()
+    }
+
+    var className by remember { mutableStateOf(existing?.className ?: classPresets.firstOrNull() ?: "All Classes") }
+    var academicYear by remember { mutableStateOf(existing?.academicYear ?: "2026-27") }
+    var tuitionText by remember { mutableStateOf(if (existing != null) existing.tuitionFee.toString() else "12000") }
+    var examText by remember { mutableStateOf(if (existing != null) existing.examFee.toString() else "1500") }
+    var activityText by remember { mutableStateOf(if (existing != null) existing.activityFee.toString() else "1000") }
+    var otherLabel by remember { mutableStateOf(existing?.otherFeeLabel ?: "") }
+    var otherText by remember { mutableStateOf(if ((existing?.otherFee ?: 0) > 0) existing!!.otherFee.toString() else "") }
+    var termsCount by remember { mutableIntStateOf(existing?.termsCount ?: 3) }
+    var notes by remember { mutableStateOf(existing?.notes ?: "") }
+
+    val tuitionVal = tuitionText.filter { it.isDigit() }.toIntOrNull() ?: 0
+    val examVal = examText.filter { it.isDigit() }.toIntOrNull() ?: 0
+    val activityVal = activityText.filter { it.isDigit() }.toIntOrNull() ?: 0
+    val otherVal = otherText.filter { it.isDigit() }.toIntOrNull() ?: 0
+    val termTotal = tuitionVal + examVal + activityVal + otherVal
+    val annualTotal = termTotal * termsCount
+
+    Dialog(onDismissRequest = onDismiss) {
+        Card(
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 670.dp)
+        ) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                Text(
+                    text = if (existing == null) "Add Fee Structure" else "Modify Fee Structure",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = GenesisColors.TextPrimary
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("Select Class", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = GenesisColors.TextPrimary)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Column {
-                            Text(termTitle, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = GenesisColors.TextPrimary)
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(periodText, fontSize = 13.sp, color = GenesisColors.TextSecondary)
+                        classPresets.forEach { preset ->
+                            val sel = className.equals(preset, ignoreCase = true)
+                            FilterChip(
+                                selected = sel,
+                                onClick = { className = preset },
+                                label = {
+                                    Text(
+                                        text = preset,
+                                        fontSize = 11.5.sp,
+                                        color = if (sel) GenesisColors.Primary else GenesisColors.TextPrimary
+                                    )
+                                }
+                            )
                         }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = className,
+                            onValueChange = { className = it },
+                            label = { Text("Class Name") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1.3f),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        OutlinedTextField(
+                            value = academicYear,
+                            onValueChange = { academicYear = it },
+                            label = { Text("Year") },
+                            singleLine = true,
+                            modifier = Modifier.weight(0.9f),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = tuitionText,
+                        onValueChange = { tuitionText = it.filter { ch -> ch.isDigit() } },
+                        label = { Text("Tuition Fee / Term (₹)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = examText,
+                            onValueChange = { examText = it.filter { ch -> ch.isDigit() } },
+                            label = { Text("Exam & Lab (₹)") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        OutlinedTextField(
+                            value = activityText,
+                            onValueChange = { activityText = it.filter { ch -> ch.isDigit() } },
+                            label = { Text("Sports / Activity (₹)") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = otherLabel,
+                            onValueChange = { otherLabel = it },
+                            label = { Text("Extra Fee Name (Opt.)") },
+                            placeholder = { Text("e.g. Computer") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1.2f),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        OutlinedTextField(
+                            value = otherText,
+                            onValueChange = { otherText = it.filter { ch -> ch.isDigit() } },
+                            label = { Text("Amount (₹)") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(0.9f),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                    }
+
+                    Text("Terms Per Year", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = GenesisColors.TextPrimary)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(1, 2, 3, 4).forEach { t ->
+                            val sel = termsCount == t
+                            FilterChip(
+                                selected = sel,
+                                onClick = { termsCount = t },
+                                label = {
+                                    Text(
+                                        text = "$t ${if (t == 1) "Term" else "Terms"}",
+                                        fontSize = 11.5.sp,
+                                        color = if (sel) GenesisColors.Primary else GenesisColors.TextPrimary
+                                    )
+                                }
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = notes,
+                        onValueChange = { notes = it },
+                        label = { Text("Notes / Instructions (Optional)") },
+                        placeholder = { Text("e.g. 10% sibling discount applicable") },
+                        minLines = 2,
+                        maxLines = 3,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+
+                    Surface(
+                        color = GenesisColors.LightBlue,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column {
+                                Text("Per Term", fontSize = 11.sp, color = GenesisColors.TextSecondary)
+                                Text("₹ %,d".format(termTotal), fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = GenesisColors.Primary)
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text("Annual ($termsCount Terms)", fontSize = 11.sp, color = GenesisColors.TextSecondary)
+                                Text("₹ %,d".format(annualTotal), fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = GenesisColors.TextPrimary)
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, GenesisColors.Border),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = GenesisColors.TextPrimary)
+                    ) {
+                        Text("Cancel", color = GenesisColors.TextPrimary, fontWeight = FontWeight.SemiBold)
+                    }
+                    Button(
+                        onClick = {
+                            if (className.trim().isBlank()) {
+                                Toast.makeText(context, "Please enter a class name", Toast.LENGTH_SHORT).show()
+                                return@Button
+                            }
+                            onSave(
+                                FeeStructureItem(
+                                    id = existing?.id ?: "",
+                                    className = className.trim(),
+                                    academicYear = academicYear.trim().ifBlank { "2026-27" },
+                                    tuitionFee = tuitionVal,
+                                    examFee = examVal,
+                                    activityFee = activityVal,
+                                    otherFee = otherVal,
+                                    otherFeeLabel = otherLabel.trim(),
+                                    termsCount = termsCount,
+                                    notes = notes.trim()
+                                )
+                            )
+                        },
+                        modifier = Modifier
+                            .weight(1.3f)
+                            .height(44.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = GenesisColors.Primary, contentColor = Color.White)
+                    ) {
                         Text(
-                            text = amountText,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp,
-                            color = GenesisColors.Primary
+                            text = if (existing == null) "Save Fee Structure" else "Update Fee",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }

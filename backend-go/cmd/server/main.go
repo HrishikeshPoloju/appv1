@@ -88,6 +88,7 @@ func main() {
 	teacherHandler := handlers.NewTeacherHandler(db)
 	schoolHandler := handlers.NewSchoolHandler(db, authMiddleware)
 	bundleHandler := handlers.NewBundleHandler(db)
+	feeHandler := handlers.NewFeeHandler(db)
 
 	// Router setup
 	r := chi.NewRouter()
@@ -244,6 +245,12 @@ func main() {
 		api.Get("/api/v1/holidays", teacherHandler.ListHolidays)
 		api.Post("/api/v1/holidays", teacherHandler.CreateHoliday)
 		api.Delete("/api/v1/holidays/{holidayId}", teacherHandler.DeleteHoliday)
+
+		// School Fee Structure (Admin CRUD + Parent/Student Read)
+		api.Get("/api/v1/fee-structures", feeHandler.ListFeeStructures)
+		api.Post("/api/v1/fee-structures", feeHandler.UpsertFeeStructure)
+		api.Put("/api/v1/fee-structures/{feeId}", feeHandler.UpdateFeeStructure)
+		api.Delete("/api/v1/fee-structures/{feeId}", feeHandler.DeleteFeeStructure)
 
 		// Exam Results (matches Figma design with Telugu, Hindi, dynamic max marks & A+ Grade)
 		api.Get("/api/v1/students/{studentId}/exam-results", examHandler.GetStudentResults)

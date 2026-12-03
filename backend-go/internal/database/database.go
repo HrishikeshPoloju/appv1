@@ -438,6 +438,25 @@ func (db *DB) InitSchema(ctx context.Context) error {
 	-- Persist Admin/Teacher report card approval state in Cloud SQL
 	ALTER TABLE exam_marks ADD COLUMN IF NOT EXISTS is_approved boolean NOT NULL DEFAULT false;
 
+	-- Multi-school class-wise Fee Structure managed by School Admin
+	CREATE TABLE IF NOT EXISTS school_fee_structures (
+		id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+		school_id uuid NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+		class_name text NOT NULL,
+		academic_year text NOT NULL DEFAULT '2026-27',
+		tuition_fee int NOT NULL DEFAULT 0,
+		exam_fee int NOT NULL DEFAULT 0,
+		activity_fee int NOT NULL DEFAULT 0,
+		other_fee int NOT NULL DEFAULT 0,
+		other_fee_label text NOT NULL DEFAULT '',
+		terms_count int NOT NULL DEFAULT 3,
+		notes text NOT NULL DEFAULT '',
+		created_at timestamptz NOT NULL DEFAULT now(),
+		updated_at timestamptz NOT NULL DEFAULT now(),
+		UNIQUE (school_id, class_name, academic_year)
+	);
+	CREATE INDEX IF NOT EXISTS school_fee_structures_idx ON school_fee_structures(school_id, class_name);
+
 	INSERT INTO schools (id, name, slug, school_code, tagline, primary_color, accent_color, student_access_code, teacher_access_code, admin_access_code)
 	VALUES ('00000000-0000-0000-0000-000000000001', 'Genesis School Beeramguda', 'genesis-high-school', 'GENESIS', 'Official Student & Parent Portal', '#1E40AF', '#38BDF8', 'GEN-STU-2026', 'GEN-TCH-2026', 'GEN-ADM-2026')
 	ON CONFLICT (slug) DO UPDATE SET

@@ -428,6 +428,9 @@ fun HomeScreen(
             HomeSubRoute.SUBSTITUTION_HUB -> {
                 DiscussionRepository.fetchSubstitutionsFromBackend(coroutineScope)
             }
+            HomeSubRoute.FEE_STRUCTURE -> {
+                DiscussionRepository.fetchFeeStructuresFromBackend(coroutineScope)
+            }
             else -> {}
         }
     }
@@ -789,14 +792,9 @@ fun HomeScreen(
                                         staffHrInitialTab = 0
                                         subRoute = HomeSubRoute.STAFF_HR
                                     }
-                                    "Roll Call" -> subRoute = HomeSubRoute.ATTENDANCE
-                                    "Auto Marks" -> subRoute = HomeSubRoute.MARKS_AUTOMATION
-                                    "Assignments" -> subRoute = HomeSubRoute.ASSIGNMENTS
-                                    "Exam Schedule" -> subRoute = HomeSubRoute.EXAM_SCHEDULE
                                     "Fee Structure" -> subRoute = HomeSubRoute.FEE_STRUCTURE
-                                    "Digital ID" -> subRoute = HomeSubRoute.DIGITAL_ID
                                     "Calendar" -> subRoute = HomeSubRoute.CALENDAR
-                                    "AI Copilot" -> subRoute = HomeSubRoute.AI_ASSISTANT
+                                    "Substitutions" -> subRoute = HomeSubRoute.SUBSTITUTION_HUB
                                 }
                             }
                         )
@@ -1101,18 +1099,14 @@ private data class ShortcutTileData(
 private fun AdminShortcutTilesGrid(
     onShortcutClick: (String) -> Unit
 ) {
-    // Clean, consistent palette matching Teacher UI: Primary blue (#2563EB / #DBEAFE) & Teal (#0F766E / #CCFBF1)
+    // Clean Admin-focused operations tiles (Roll Call, Auto Marks, Assignments, Digital ID, AI Copilot removed)
     val tiles = listOf(
         ShortcutTileData("Sibling Leads", Icons.Rounded.FamilyRestroom, GenesisColors.Primary, GenesisColors.LightBlue, badgeText = "Leads"),
         ShortcutTileData("Student Control", Icons.Rounded.VerifiedUser, GenesisColors.Primary, GenesisColors.LightBlue),
         ShortcutTileData("Staff HR", Icons.Rounded.Badge, GenesisColors.Teal, Color(0xFFCCFBF1)),
-        ShortcutTileData("Roll Call", Icons.Rounded.HowToReg, GenesisColors.Primary, GenesisColors.LightBlue, badgeText = "<60s"),
-        ShortcutTileData("Auto Marks", Icons.Rounded.Grade, GenesisColors.Primary, GenesisColors.LightBlue, badgeText = "Auto"),
-        ShortcutTileData("Assignments", Icons.Rounded.Assignment, GenesisColors.Teal, Color(0xFFCCFBF1)),
         ShortcutTileData("Fee Structure", Icons.Rounded.CurrencyRupee, GenesisColors.Primary, GenesisColors.LightBlue),
-        ShortcutTileData("Digital ID", Icons.Rounded.Badge, GenesisColors.Teal, Color(0xFFCCFBF1)),
         ShortcutTileData("Calendar", Icons.Rounded.EventNote, GenesisColors.Teal, Color(0xFFCCFBF1)),
-        ShortcutTileData("AI Copilot", Icons.Rounded.AutoAwesome, GenesisColors.Teal, Color(0xFFCCFBF1))
+        ShortcutTileData("Substitutions", Icons.Rounded.SwapHoriz, GenesisColors.Teal, Color(0xFFCCFBF1))
     )
     ShortcutTileGridContent(tiles = tiles, onShortcutClick = onShortcutClick, cleanSimpleStyle = true)
 }
@@ -4030,6 +4024,9 @@ fun FormsScreen(
             FormsSubRoute.ADMIN_SIBLINGS -> {
                 DiscussionRepository.fetchSiblingsFromBackend()
             }
+            FormsSubRoute.FEES -> {
+                DiscussionRepository.fetchFeeStructuresFromBackend()
+            }
             else -> {}
         }
     }
@@ -4279,15 +4276,8 @@ fun FormsScreen(
                                 onClick = { subRoute = FormsSubRoute.STUDENT_CONTROL }
                             )
                             ServiceMenuCard(
-                                title = "Marks & Auto Report Card Engine",
-                                subtitle = "Review subject marks, approve & publish class report cards",
-                                icon = Icons.Rounded.Grade,
-                                useSimpleVectorIcon = true,
-                                onClick = { subRoute = FormsSubRoute.MARKS_AUTOMATION }
-                            )
-                            ServiceMenuCard(
                                 title = "Staff & HR Management",
-                                subtitle = "Staff profiles, attendance register & leave approvals",
+                                subtitle = "View staff presence, today's login time & leave approvals",
                                 icon = Icons.Rounded.Badge,
                                 useSimpleVectorIcon = true,
                                 isSecondaryAccent = true,
@@ -4340,7 +4330,7 @@ fun FormsScreen(
                             )
                             ServiceMenuCard(
                                 title = "Fee Structure",
-                                subtitle = "View term-wise school fee breakdown",
+                                subtitle = "Add, modify & publish class-wise school fee structure",
                                 icon = Icons.Default.CurrencyRupee,
                                 onClick = { subRoute = FormsSubRoute.FEES }
                             )

@@ -171,7 +171,7 @@ fun RoleSpecificSmartDashboardSection(
                         Triple("Substitution Hub", Icons.Rounded.SwapHoriz, onOpenSubstitutionHub),
                         Triple("Staff & Transport", Icons.Rounded.DirectionsBus, onOpenStaffTransport),
                         Triple("360° Student Record", Icons.Rounded.FolderShared, onOpenStudent360),
-                        Triple("School AI Copilot", Icons.Rounded.AutoAwesome, onOpenAiAssistant)
+                        Triple("Fee Structure", Icons.Rounded.CurrencyRupee, onOpenFeePayment)
                     )
 
                     adminActions.chunked(2).forEachIndexed { rowIdx, row ->
