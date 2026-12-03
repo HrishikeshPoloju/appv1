@@ -444,13 +444,13 @@ data class SchoolHolidayItem(
 
 data class SchoolIntelligenceSnapshot(
     val activeStudents: Int = 0,
-    val attendanceTodayPct: Double = 94.6,
+    val absentTodayCount: Int = 0,
+    val presentTodayCount: Int = 0,
+    val attendanceTodayPct: Double = 0.0,
     val pendingDoubtsCount: Int = 0,
     val admissionsReferrals: Int = 0,
-    val smsCostSavedInr: Int = 18500,
-    val printingPaperSavedInr: Int = 42000,
-    val organicReferralGainInr: Int = 96000,
-    val lastSync: String = ""
+    val lastSync: String = "",
+    val isLoaded: Boolean = false
 )
 
 data class AcademicCalendarEventItem(
@@ -1822,7 +1822,10 @@ object DiscussionRepository {
                 runCatching { (if (code in 200..299) conn.inputStream else conn.errorStream)?.close() }
                 synced = code in 200..299
             } catch (_: Exception) {}
-            if (!synced) {
+            if (synced) {
+                invalidateSchoolCache(_activeSchool.value.id, "school_intelligence")
+                fetchSchoolIntelligenceFromBackend(ioScope, forceRefresh = true)
+            } else {
                 enqueueOfflineWrite("POST", urlStr, payloadStr, hdrs)
             }
         }
@@ -3869,16 +3872,27 @@ object DiscussionRepository {
     private fun applySchoolIntelligencePayload(body: String): Boolean {
         return runCatching {
             val data = JSONObject(body).optJSONObject("data") ?: return@runCatching false
-            val roi = data.optJSONObject("financial_roi")
+            val totalStudents = if (data.has("total_campus_students")) {
+                data.optInt("total_campus_students", 0)
+            } else {
+                data.optInt("active_students", 0)
+            }.coerceAtLeast(0)
+            val absentToday = data.optInt("absent_today_count", 0).coerceIn(0, totalStudents)
+            val presentToday = (totalStudents - absentToday).coerceAtLeast(0)
+            val computedPct = if (totalStudents > 0) {
+                kotlin.math.round(((totalStudents - absentToday).toDouble() / totalStudents.toDouble()) * 1000.0) / 10.0
+            } else {
+                0.0
+            }
             _schoolIntelligence.value = SchoolIntelligenceSnapshot(
-                activeStudents = data.optInt("active_students", 0),
-                attendanceTodayPct = data.optDouble("attendance_today_pct", 94.6),
+                activeStudents = totalStudents,
+                absentTodayCount = absentToday,
+                presentTodayCount = presentToday,
+                attendanceTodayPct = computedPct,
                 pendingDoubtsCount = data.optInt("pending_doubts_count", 0),
                 admissionsReferrals = data.optInt("admissions_referrals", 0),
-                smsCostSavedInr = roi?.optInt("sms_cost_saved_inr", 18500) ?: 18500,
-                printingPaperSavedInr = roi?.optInt("printing_paper_saved_inr", 42000) ?: 42000,
-                organicReferralGainInr = roi?.optInt("organic_referral_gain_inr", 96000) ?: 96000,
-                lastSync = data.optString("last_sync", "")
+                lastSync = data.optString("last_sync", ""),
+                isLoaded = true
             )
             true
         }.getOrDefault(false)

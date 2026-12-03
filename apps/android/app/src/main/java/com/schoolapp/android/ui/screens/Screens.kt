@@ -376,6 +376,9 @@ fun HomeScreen(
         when (subRoute) {
             HomeSubRoute.FEED -> {
                 DiscussionRepository.fetchNoticesFromBackend(coroutineScope)
+                if (currentRole == AppRole.ADMIN) {
+                    DiscussionRepository.fetchSchoolIntelligenceFromBackend(coroutineScope)
+                }
             }
             HomeSubRoute.REPORT_CARD -> {
                 val targetClass = if (currentRole == AppRole.TEACHER || currentRole == AppRole.ADMIN) selectedClass.id else activeStudent.classId
@@ -732,12 +735,22 @@ fun HomeScreen(
                 item {
                     SchoolHeroCarousel()
                 }
+            } else if (currentRole == AppRole.ADMIN) {
+                // Clean Admin identity card — name only (no student avatar, no class/section/roll no)
+                item {
+                    AdminProfileCard(adminName = activeStudent.fullName)
+                }
+
+                // Auto-Rotating 3-Slide School Hero Carousel
+                item {
+                    SchoolHeroCarousel()
+                }
             } else if (currentRole != AppRole.TEACHER) {
-                // 2. Active-Student Banner (Shown only for Parent / Admin)
+                // 2. Active-Student Banner (Shown only for Parent)
                 item {
                     ActiveProfileBanner(
                         student = activeStudent,
-                        isTeacherOrAdmin = currentRole == AppRole.ADMIN,
+                        isTeacherOrAdmin = false,
                         onClick = { showChangeClassDialog = true }
                     )
                 }
@@ -757,7 +770,7 @@ fun HomeScreen(
                     }
                 }
 
-                // 4. Auto-Rotating 3-Slide School Hero Carousel (Parent / Admin mode)
+                // 4. Auto-Rotating 3-Slide School Hero Carousel (Parent mode)
                 item {
                     SchoolHeroCarousel()
                 }

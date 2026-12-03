@@ -143,106 +143,28 @@ fun RoleSpecificSmartDashboardSection(
                     .padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "SCHOOL OPERATING SYSTEM",
-                                color = GenesisColors.Teal,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.6.sp
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "One School. One Platform.",
-                                color = GenesisColors.TextPrimary,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        Surface(
-                            color = Color(0xFFDCFCE7),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.clickable { onOpenSchoolIntelligence() }
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text("4.0x ROI", color = GenesisColors.Success, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                Text("₹20k/mo", color = GenesisColors.TextSecondary, fontSize = 10.sp)
-                            }
-                        }
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "SCHOOL OPERATING SYSTEM",
+                            color = GenesisColors.Teal,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.6.sp
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "One School. One Platform.",
+                            color = GenesisColors.TextPrimary,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    // Leakage Prevention Alert Bar (Clean Semantic Warning Card)
-                    if (openLeakageCount > 0) {
-                        Surface(
-                            color = Color(0xFFFFFBEB),
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, Color(0xFFFDE68A)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onOpenSchoolIntelligence() }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .background(Color(0xFFFEF3C7), RoundedCornerShape(10.dp)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Security,
-                                            contentDescription = null,
-                                            tint = GenesisColors.Warning,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column {
-                                        Text(
-                                            text = "Financial Leakage Alert",
-                                            color = GenesisColors.TextPrimary,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Text(
-                                            text = "$openLeakageCount items flagged • ₹4.25L recoverable",
-                                            color = GenesisColors.TextSecondary,
-                                            fontSize = 12.sp
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Review",
-                                    color = GenesisColors.Primary,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(12.dp))
-                    }
-
                     // 2x4 Executive OS Module Grid (Neutral cards + Primary blue / Teal rounded icons)
                     val adminActions = listOf(
-                        Triple("Intelligence & ROI", Icons.Rounded.Analytics, onOpenSchoolIntelligence),
+                        Triple("Campus Intelligence", Icons.Rounded.Analytics, onOpenSchoolIntelligence),
                         Triple("Verify Students ($pendingVerifications)", Icons.Rounded.VerifiedUser, onOpenSectionVerification),
                         Triple("Automation Engine", Icons.Rounded.Bolt, onOpenAutomationEngine),
                         Triple("Admissions CRM", Icons.Rounded.PersonAddAlt1, onOpenAdmissionsCrm),
@@ -305,53 +227,6 @@ fun RoleSpecificSmartDashboardSection(
                                 }
                             }
                         }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    // Primary Action: Classes, Promotion & Section Data Control
-                    Button(
-                        onClick = onOpenClassAndYearManager,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(44.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = GenesisColors.Primary)
-                    ) {
-                        Icon(Icons.Rounded.School, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Classes, Year Promotion & Section Control",
-                            color = Color.White,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    // Secondary Action: Proud Parent Status Card + Referral QR
-                    OutlinedButton(
-                        onClick = onOpenProudParentQr,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(44.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, GenesisColors.Teal),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = GenesisColors.Teal)
-                    ) {
-                        Icon(Icons.Rounded.QrCode2, contentDescription = null, tint = GenesisColors.Teal, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Proud Parent Status Card + Referral QR",
-                            color = GenesisColors.Teal,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
                     }
                 }
             }
@@ -1634,7 +1509,7 @@ fun SchoolIntelligenceAndLeakageScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    val liveStudents = if (liveIntel.activeStudents > 0) liveIntel.activeStudents else 1240
+                                    val liveStudents = liveIntel.activeStudents
                                     val liveAttPct = liveIntel.attendanceTodayPct.toInt().coerceIn(0, 100)
                                     val presentStaff = staffDirectory.count { it.attendanceStatus.equals("Present", ignoreCase = true) }
                                     VerificationCountBadge("Students", liveStudents, Color(0xFF38BDF8))

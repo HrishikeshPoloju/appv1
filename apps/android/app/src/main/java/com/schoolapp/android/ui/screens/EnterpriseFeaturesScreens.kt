@@ -3742,7 +3742,7 @@ private fun DeclareHolidayDialog(
 }
 
 // ============================================================================
-// 6. PRINCIPAL / CHAIRMAN EXECUTIVE COMMAND CENTER (₹1 LAKH SCHOOL ROI CARD)
+// 6. PRINCIPAL / ADMIN LIVE CAMPUS OPERATIONS & TERM FEE REMINDER NOTIFICATION
 // ============================================================================
 
 @Composable
@@ -3751,6 +3751,46 @@ fun PrincipalExecutiveCommandCard(
     onOpenFeeReview: () -> Unit
 ) {
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val liveIntel by DiscussionRepository.schoolIntelligenceFlow.collectAsState()
+    val availableClasses by DiscussionRepository.availableClassesFlow.collectAsState()
+    val activeStudent by DiscussionRepository.activeStudent.collectAsState()
+    var showFeeReminderDialog by remember { mutableStateOf(false) }
+
+    val totalStudents = liveIntel.activeStudents.coerceAtLeast(0)
+    val absentToday = liveIntel.absentTodayCount.coerceIn(0, totalStudents)
+    val presentToday = (totalStudents - absentToday).coerceAtLeast(0)
+    val computedAttendancePct = if (totalStudents > 0) {
+        ((totalStudents - absentToday).toDouble() / totalStudents.toDouble()) * 100.0
+    } else {
+        0.0
+    }
+
+    if (showFeeReminderDialog) {
+        TermFeeReminderNotificationDialog(
+            availableClasses = availableClasses,
+            authorName = activeStudent.fullName.ifBlank { "Principal's Office" },
+            onDismiss = { showFeeReminderDialog = false },
+            onSend = { title, message, targetAudience, expiresAtIso ->
+                DiscussionRepository.postAdminNotice(
+                    title = title,
+                    content = message,
+                    category = "FEES",
+                    author = activeStudent.fullName.ifBlank { "Principal's Office" },
+                    targetAudience = targetAudience,
+                    expiresAtIso = expiresAtIso,
+                    scope = coroutineScope
+                )
+                showFeeReminderDialog = false
+                Toast.makeText(
+                    context,
+                    "Term fee payment reminder sent to $targetAudience!",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        )
+    }
+
     Card(
         colors = CardDefaults.cardColors(containerColor = GenesisColors.Surface),
         shape = RoundedCornerShape(16.dp),
@@ -3776,7 +3816,7 @@ fun PrincipalExecutiveCommandCard(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Live Campus Operations & Revenue",
+                        text = "Live Campus Operations",
                         color = GenesisColors.TextPrimary,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold
@@ -3799,19 +3839,23 @@ fun PrincipalExecutiveCommandCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            // Full-width Live Campus Attendance Card: ((total - absent) / total) * 100
+            Surface(
+                color = GenesisColors.Background,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, GenesisColors.Border),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenRollCall() }
             ) {
-                Surface(
-                    color = GenesisColors.Background,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, GenesisColors.Border),
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .clickable { onOpenRollCall() }
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -3823,67 +3867,58 @@ fun PrincipalExecutiveCommandCard(
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = "Campus Attendance",
+                                text = "Campus Attendance Today",
                                 color = GenesisColors.TextSecondary,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "94.6%",
+                            text = if (!liveIntel.isLoaded) "--" else String.format(Locale.US, "%.1f%%", computedAttendancePct),
                             color = GenesisColors.Success,
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.ExtraBold
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "512 / 541 Present Today",
+                            text = when {
+                                !liveIntel.isLoaded -> "Syncing live campus attendance..."
+                                totalStudents == 0 -> "0 students enrolled yet"
+                                else -> "$presentToday / $totalStudents Present Today • $absentToday Absent"
+                            },
                             color = GenesisColors.TextSecondary,
-                            fontSize = 11.sp
+                            fontSize = 11.5.sp
                         )
                     }
-                }
-                Surface(
-                    color = GenesisColors.Background,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, GenesisColors.Border),
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable { onOpenFeeReview() }
-                ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+
+                    if (liveIntel.isLoaded && totalStudents > 0) {
+                        Surface(
+                            color = if (absentToday > 0) Color(0xFFFEF2F2) else Color(0xFFDCFCE7),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (absentToday > 0) Color(0xFFFECACA) else Color(0xFF86EFAC)
+                            )
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AccountBalanceWallet,
-                                contentDescription = null,
-                                tint = GenesisColors.Primary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = "Term Fee Collected",
-                                color = GenesisColors.TextSecondary,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium
-                            )
+                            Column(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = "$absentToday",
+                                    color = if (absentToday > 0) Color(0xFFDC2626) else Color(0xFF15803D),
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                Text(
+                                    text = "Absent",
+                                    color = if (absentToday > 0) Color(0xFF991B1B) else Color(0xFF166534),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "₹18.45 L",
-                            color = GenesisColors.TextPrimary,
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "₹3.2L Due • Tap to Remind",
-                            color = GenesisColors.Teal,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium
-                        )
                     }
                 }
             }
@@ -3891,18 +3926,15 @@ fun PrincipalExecutiveCommandCard(
             Spacer(modifier = Modifier.height(12.dp))
 
             Button(
-                onClick = {
-                    Toast.makeText(
-                        context,
-                        "Gentle automated fee reminder sent to 24 pending parent accounts!",
-                        Toast.LENGTH_LONG
-                    ).show()
-                },
+                onClick = { showFeeReminderDialog = true },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(44.dp),
                 shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = GenesisColors.Primary)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = GenesisColors.Primary,
+                    contentColor = Color.White
+                )
             ) {
                 Icon(
                     imageVector = Icons.Rounded.NotificationsActive,
@@ -3912,11 +3944,405 @@ fun PrincipalExecutiveCommandCard(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Send Automated Fee Due Alert",
+                    text = "Send Term Fee Payment Reminder",
                     color = Color.White,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold
                 )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TermFeeReminderNotificationDialog(
+    availableClasses: List<SchoolClass>,
+    authorName: String,
+    onDismiss: () -> Unit,
+    onSend: (title: String, message: String, targetAudience: String, expiresAtIso: String) -> Unit
+) {
+    val context = LocalContext.current
+    val dateFmt = remember { DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.US) }
+
+    // 1. Target Audience Mode: Entire School, Specific Class, Specific Section
+    var audienceMode by remember { mutableStateOf("SCHOOL") } // SCHOOL, CLASS, SECTION
+    val distinctClassNames = remember(availableClasses) {
+        availableClasses.map { it.name.substringBefore("–").substringBefore("-").trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .ifEmpty { listOf("Class 1", "Class 2", "Class 3", "Class 10") }
+    }
+    var selectedClassName by remember(distinctClassNames) { mutableStateOf(distinctClassNames.first()) }
+    var selectedSectionLabel by remember(availableClasses) {
+        mutableStateOf(availableClasses.firstOrNull()?.name ?: "Class 10 – Section A")
+    }
+
+    // 2. Fee Term / Type
+    val feeTypePresets = listOf("Term 1 Fee", "Term 2 Fee", "Term 3 Fee", "Annual Fee", "Exam Fee", "Transport Fee", "Custom")
+    var selectedFeeType by remember { mutableStateOf("Term 2 Fee") }
+    var customFeeLabel by remember { mutableStateOf("") }
+
+    // 3. Optional Amount & Customizable Due Date
+    var amountText by remember { mutableStateOf("") }
+    var dueDateText by remember { mutableStateOf(LocalDate.now().plusDays(7).format(dateFmt)) }
+
+    // 4. Visibility / Expiry Duration
+    val expiryOptions = listOf("24 Hours" to 24L, "3 Days" to 72L, "7 Days" to 168L, "14 Days" to 336L)
+    var selectedExpiryHours by remember { mutableStateOf(72L) }
+
+    // Helper to build default customizable title & message
+    val resolvedFeeLabel = if (selectedFeeType == "Custom") customFeeLabel.trim().ifBlank { "School Fee" } else selectedFeeType
+    val resolvedTarget = when (audienceMode) {
+        "CLASS" -> selectedClassName
+        "SECTION" -> selectedSectionLabel
+        else -> "Entire School"
+    }
+
+    fun buildDefaultTitle(): String = "$resolvedFeeLabel Payment Reminder"
+    fun buildDefaultMessage(): String {
+        val amountClause = amountText.trim().takeIf { it.isNotBlank() }?.let { " of ₹$it" } ?: ""
+        val dueClause = dueDateText.trim().takeIf { it.isNotBlank() }?.let { " on or before $it" } ?: " at the earliest"
+        val audienceClause = if (resolvedTarget == "Entire School") "" else " ($resolvedTarget)"
+        return "Dear Parents$audienceClause, this is a gentle reminder to pay the $resolvedFeeLabel$amountClause$dueClause. Please ignore this notice if already paid. Thank you — $authorName."
+    }
+
+    var titleText by remember { mutableStateOf(buildDefaultTitle()) }
+    var messageText by remember { mutableStateOf(buildDefaultMessage()) }
+    var userEditedManually by remember { mutableStateOf(false) }
+
+    LaunchedEffect(resolvedFeeLabel, amountText, dueDateText, resolvedTarget) {
+        if (!userEditedManually) {
+            titleText = buildDefaultTitle()
+            messageText = buildDefaultMessage()
+        }
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Card(
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 680.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .background(GenesisColors.LightBlue, RoundedCornerShape(10.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.NotificationsActive,
+                                contentDescription = null,
+                                tint = GenesisColors.Primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = "Term Fee Payment Reminder",
+                                fontSize = 15.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = GenesisColors.TextPrimary
+                            )
+                            Text(
+                                text = "Customize & notify parents instantly",
+                                fontSize = 11.sp,
+                                color = GenesisColors.TextSecondary
+                            )
+                        }
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = GenesisColors.TextSecondary)
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    // 1. Target Audience Selector
+                    Text("Send To (Target Parents)", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = GenesisColors.TextPrimary)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf("SCHOOL" to "Entire School", "CLASS" to "Specific Class", "SECTION" to "Section").forEach { (key, label) ->
+                            val selected = audienceMode == key
+                            FilterChip(
+                                selected = selected,
+                                onClick = { audienceMode = key },
+                                label = {
+                                    Text(
+                                        text = label,
+                                        fontSize = 11.5.sp,
+                                        color = if (selected) GenesisColors.Primary else GenesisColors.TextPrimary
+                                    )
+                                }
+                            )
+                        }
+                    }
+
+                    if (audienceMode == "CLASS") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            distinctClassNames.forEach { clsName ->
+                                val selected = selectedClassName == clsName
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { selectedClassName = clsName },
+                                    label = {
+                                        Text(
+                                            text = clsName,
+                                            fontSize = 11.sp,
+                                            color = if (selected) GenesisColors.Primary else GenesisColors.TextPrimary
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    } else if (audienceMode == "SECTION") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            availableClasses.forEach { cls ->
+                                val selected = selectedSectionLabel == cls.name
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { selectedSectionLabel = cls.name },
+                                    label = {
+                                        Text(
+                                            text = cls.name,
+                                            fontSize = 11.sp,
+                                            color = if (selected) GenesisColors.Primary else GenesisColors.TextPrimary
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    // 2. Fee Type / Term Chips
+                    Text("Fee Term / Type", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = GenesisColors.TextPrimary)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        feeTypePresets.forEach { preset ->
+                            val selected = selectedFeeType == preset
+                            FilterChip(
+                                selected = selected,
+                                onClick = { selectedFeeType = preset },
+                                label = {
+                                    Text(
+                                        text = preset,
+                                        fontSize = 11.5.sp,
+                                        color = if (selected) GenesisColors.Primary else GenesisColors.TextPrimary
+                                    )
+                                }
+                            )
+                        }
+                    }
+
+                    if (selectedFeeType == "Custom") {
+                        OutlinedTextField(
+                            value = customFeeLabel,
+                            onValueChange = { customFeeLabel = it },
+                            label = { Text("Custom Fee Name (e.g., Lab Fee, Uniform Fee)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                    }
+
+                    // 3. Due Date + Quick Presets & Optional Amount
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = dueDateText,
+                            onValueChange = { dueDateText = it },
+                            label = { Text("Due Date") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        OutlinedTextField(
+                            value = amountText,
+                            onValueChange = { amountText = it },
+                            label = { Text("Amount ₹ (Optional)") },
+                            placeholder = { Text("e.g. 12,500") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            "In 3 Days" to LocalDate.now().plusDays(3).format(dateFmt),
+                            "In 7 Days" to LocalDate.now().plusDays(7).format(dateFmt),
+                            "In 15 Days" to LocalDate.now().plusDays(15).format(dateFmt),
+                            "Month End" to YearMonth.now().atEndOfMonth().format(dateFmt)
+                        ).forEach { (chipLabel, dateVal) ->
+                            AssistChip(
+                                onClick = { dueDateText = dateVal },
+                                label = { Text(chipLabel, fontSize = 11.sp, color = GenesisColors.Primary) }
+                            )
+                        }
+                    }
+
+                    // 4. Notice Visibility Duration
+                    Text("Keep Reminder Active For", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = GenesisColors.TextPrimary)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        expiryOptions.forEach { (label, hrs) ->
+                            val selected = selectedExpiryHours == hrs
+                            FilterChip(
+                                selected = selected,
+                                onClick = { selectedExpiryHours = hrs },
+                                label = {
+                                    Text(
+                                        text = label,
+                                        fontSize = 11.sp,
+                                        color = if (selected) GenesisColors.Primary else GenesisColors.TextPrimary
+                                    )
+                                }
+                            )
+                        }
+                    }
+
+                    // 5. Editable Notification Title & Message
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Notification Message", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = GenesisColors.TextPrimary)
+                        if (userEditedManually) {
+                            TextButton(
+                                onClick = {
+                                    userEditedManually = false
+                                    titleText = buildDefaultTitle()
+                                    messageText = buildDefaultMessage()
+                                },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                            ) {
+                                Text("Reset Template", fontSize = 11.sp, color = GenesisColors.Primary, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = titleText,
+                        onValueChange = {
+                            userEditedManually = true
+                            titleText = it
+                        },
+                        label = { Text("Notification Title") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+
+                    OutlinedTextField(
+                        value = messageText,
+                        onValueChange = {
+                            userEditedManually = true
+                            messageText = it
+                        },
+                        label = { Text("Message to Parents") },
+                        minLines = 3,
+                        maxLines = 5,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, GenesisColors.Border),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = Color.White,
+                            contentColor = GenesisColors.TextPrimary
+                        )
+                    ) {
+                        Text("Cancel", color = GenesisColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    }
+                    Button(
+                        onClick = {
+                            val cleanTitle = titleText.trim()
+                            val cleanMsg = messageText.trim()
+                            if (cleanTitle.isBlank() || cleanMsg.isBlank()) {
+                                Toast.makeText(context, "Please enter a title and reminder message", Toast.LENGTH_SHORT).show()
+                                return@Button
+                            }
+                            val expiresAt = java.time.Instant.now()
+                                .plus(java.time.Duration.ofHours(selectedExpiryHours))
+                                .toString()
+                            onSend(cleanTitle, cleanMsg, resolvedTarget, expiresAt)
+                        },
+                        modifier = Modifier
+                            .weight(1.4f)
+                            .height(44.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = GenesisColors.Primary,
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Icon(Icons.Rounded.Send, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Send Reminder", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+                }
             }
         }
     }

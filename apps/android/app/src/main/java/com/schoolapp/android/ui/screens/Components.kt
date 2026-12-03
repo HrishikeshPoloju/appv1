@@ -162,6 +162,62 @@ fun SchoolHeader(
 }
 
 @Composable
+fun AdminProfileCard(
+    adminName: String
+) {
+    val brand = LocalSchoolBrand.current
+    val displayName = adminName.trim().ifBlank { "School Admin" }
+    val initial = displayName.firstOrNull()?.uppercaseChar()?.toString() ?: "A"
+    Surface(
+        color = Color.White,
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, brand.borderTint.copy(alpha = 0.45f)),
+        shadowElevation = 2.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 5.dp)
+    ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            CardCornerVectorAccent(
+                tint = brand.primary,
+                modifier = Modifier.matchParentSize()
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 13.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .background(brand.softTint, CircleShape)
+                        .border(1.5.dp, brand.borderTint, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = initial,
+                        color = brand.primary,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Text(
+                    text = displayName,
+                    color = Color(0xFF0F172A),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun ActiveProfileBanner(
     student: StudentProfile,
     isTeacherOrAdmin: Boolean = false,

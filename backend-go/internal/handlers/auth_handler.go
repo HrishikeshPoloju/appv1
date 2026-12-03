@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"regexp"
 	"strings"
@@ -786,23 +787,51 @@ func (h *AuthHandler) SelectiveCleanup(w http.ResponseWriter, r *http.Request) {
 
 func (h *AuthHandler) GetSchoolOSIntelligence(w http.ResponseWriter, r *http.Request) {
 	schoolID := getSchoolIDFromRequest(r)
-	var studentCount, doubtsCount, referralsCount int
-	_ = h.db.Pool.QueryRow(r.Context(), `SELECT COUNT(*) FROM users WHERE school_id = $1 AND role = 'STUDENT'`, schoolID).Scan(&studentCount)
+	dateStr := strings.TrimSpace(r.URL.Query().Get("date"))
+	if dateStr == "" {
+		dateStr = time.Now().Format("2006-01-02")
+	}
+
+	var totalStudents, absentToday, doubtsCount, referralsCount int
+	_ = h.db.Pool.QueryRow(r.Context(), `
+		SELECT COUNT(*)
+		FROM users
+		WHERE school_id = $1
+		  AND role = 'STUDENT'
+		  AND COALESCE(verification_status, 'VERIFIED') <> 'BLOCKED'
+	`, schoolID).Scan(&totalStudents)
+	_ = h.db.Pool.QueryRow(r.Context(), `
+		SELECT COUNT(DISTINCT student_id)
+		FROM attendance_records
+		WHERE school_id = $1
+		  AND date = $2::date
+		  AND LOWER(status) = 'absent'
+	`, schoolID, dateStr).Scan(&absentToday)
 	_ = h.db.Pool.QueryRow(r.Context(), `SELECT COUNT(*) FROM discussions WHERE school_id = $1`, schoolID).Scan(&doubtsCount)
 	_ = h.db.Pool.QueryRow(r.Context(), `SELECT COUNT(*) FROM referral_leads WHERE school_id = $1`, schoolID).Scan(&referralsCount)
 
+	if absentToday > totalStudents {
+		absentToday = totalStudents
+	}
+	presentToday := totalStudents - absentToday
+	if presentToday < 0 {
+		presentToday = 0
+	}
+	attendancePct := 0.0
+	if totalStudents > 0 {
+		attendancePct = math.Round(((float64(totalStudents-absentToday)/float64(totalStudents))*100.0)*10) / 10
+	}
+
 	data := map[string]interface{}{
-		"active_students":      studentCount,
-		"attendance_today_pct": 94.6,
-		"pending_doubts_count": doubtsCount,
-		"admissions_referrals": referralsCount,
-		"financial_roi": map[string]interface{}{
-			"sms_cost_saved_inr":        18500,
-			"printing_paper_saved_inr":  42000,
-			"organic_referral_gain_inr": 96000,
-			"cloud_cost_inr":            0,
-		},
-		"last_sync": time.Now().Format(time.RFC3339),
+		"active_students":       totalStudents,
+		"total_campus_students": totalStudents,
+		"absent_today_count":    absentToday,
+		"present_today_count":   presentToday,
+		"attendance_today_pct":  attendancePct,
+		"attendance_date":       dateStr,
+		"pending_doubts_count":  doubtsCount,
+		"admissions_referrals":  referralsCount,
+		"last_sync":             time.Now().Format(time.RFC3339),
 	}
 
 	sendJSON(w, http.StatusOK, models.ApiResponse{
