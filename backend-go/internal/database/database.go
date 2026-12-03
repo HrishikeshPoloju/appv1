@@ -2,10 +2,12 @@ package database
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 
@@ -214,8 +216,10 @@ func (db *DB) InitSchema(ctx context.Context) error {
 		school_id uuid NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
 		name text NOT NULL,
 		section text,
+		subjects jsonb NOT NULL DEFAULT '[]'::jsonb,
 		UNIQUE (school_id, name, section)
 	);
+	ALTER TABLE classes ADD COLUMN IF NOT EXISTS subjects jsonb NOT NULL DEFAULT '[]'::jsonb;
 
 	CREATE TABLE IF NOT EXISTS users (
 		id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -430,6 +434,9 @@ func (db *DB) InitSchema(ctx context.Context) error {
 	ALTER TABLE users ADD COLUMN IF NOT EXISTS employee_id text DEFAULT '';
 	ALTER TABLE users ADD COLUMN IF NOT EXISTS department text DEFAULT '';
 	ALTER TABLE users ADD COLUMN IF NOT EXISTS designation text DEFAULT '';
+
+	-- Persist Admin/Teacher report card approval state in Cloud SQL
+	ALTER TABLE exam_marks ADD COLUMN IF NOT EXISTS is_approved boolean NOT NULL DEFAULT false;
 
 	INSERT INTO schools (id, name, slug, school_code, tagline, primary_color, accent_color, student_access_code, teacher_access_code, admin_access_code)
 	VALUES ('00000000-0000-0000-0000-000000000001', 'Genesis School Beeramguda', 'genesis-high-school', 'GENESIS', 'Official Student & Parent Portal', '#1E40AF', '#38BDF8', 'GEN-STU-2026', 'GEN-TCH-2026', 'GEN-ADM-2026')
@@ -659,6 +666,108 @@ func (db *DB) InitSchema(ctx context.Context) error {
 		return fmt.Errorf("failed to initialize schema: %w", err)
 	}
 
+	// Ensure every section of a class within each school shares its class_subjects rows & classes.subjects JSONB column
+	db.backfillClassSubjectsAcrossSections(ctx)
+
 	slog.Info("database schema initialized and verified")
 	return nil
+}
+
+var nonAlnumClassRe = regexp.MustCompile(`[^a-z0-9]`)
+
+func canonicalClassSectionID(className, section string) string {
+	cleanClass := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(className, "Class ")))
+	cleanClass = nonAlnumClassRe.ReplaceAllString(cleanClass, "")
+	cleanSec := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(section, "Section ")))
+	cleanSec = nonAlnumClassRe.ReplaceAllString(cleanSec, "")
+	return fmt.Sprintf("class-%s%s", cleanClass, cleanSec)
+}
+
+func (db *DB) backfillClassSubjectsAcrossSections(ctx context.Context) {
+	type classRow struct {
+		schoolID string
+		name     string
+		section  string
+		classID  string
+	}
+	rows, err := db.Pool.Query(ctx, `SELECT school_id::text, name, COALESCE(section, 'A') FROM classes`)
+	if err != nil {
+		return
+	}
+	type schoolClassKey struct {
+		schoolID  string
+		className string
+	}
+	groups := make(map[schoolClassKey][]classRow)
+	classIDToKey := make(map[string]schoolClassKey) // "schoolID|classID" -> key
+	for rows.Next() {
+		var r classRow
+		if rows.Scan(&r.schoolID, &r.name, &r.section) == nil {
+			r.classID = canonicalClassSectionID(r.name, r.section)
+			k := schoolClassKey{schoolID: r.schoolID, className: strings.ToLower(strings.TrimSpace(r.name))}
+			groups[k] = append(groups[k], r)
+			classIDToKey[r.schoolID+"|"+strings.ToLower(r.classID)] = k
+		}
+	}
+	rows.Close()
+
+	type subjEntry struct {
+		name     string
+		maxMarks float64
+	}
+	subRows, err := db.Pool.Query(ctx, `
+		SELECT school_id::text, class_id, subject_name, default_max_marks
+		FROM class_subjects
+		ORDER BY created_at ASC, subject_name ASC
+	`)
+	if err != nil {
+		return
+	}
+	groupSubjects := make(map[schoolClassKey][]subjEntry)
+	seen := make(map[schoolClassKey]map[string]bool)
+	for subRows.Next() {
+		var schoolID, cid, sName string
+		var maxM float64
+		if subRows.Scan(&schoolID, &cid, &sName, &maxM) == nil {
+			k, ok := classIDToKey[schoolID+"|"+strings.ToLower(strings.TrimSpace(cid))]
+			if !ok {
+				continue
+			}
+			if seen[k] == nil {
+				seen[k] = make(map[string]bool)
+			}
+			lowerSub := strings.ToLower(strings.TrimSpace(sName))
+			if lowerSub == "" || seen[k][lowerSub] {
+				continue
+			}
+			seen[k][lowerSub] = true
+			groupSubjects[k] = append(groupSubjects[k], subjEntry{name: strings.TrimSpace(sName), maxMarks: maxM})
+		}
+	}
+	subRows.Close()
+
+	for k, subs := range groupSubjects {
+		if len(subs) == 0 {
+			continue
+		}
+		sections := groups[k]
+		names := make([]string, 0, len(subs))
+		for _, sub := range subs {
+			names = append(names, sub.name)
+			for _, sec := range sections {
+				_, _ = db.Pool.Exec(ctx, `
+					INSERT INTO class_subjects (school_id, class_id, subject_name, default_max_marks)
+					VALUES ($1::uuid, $2, $3, $4)
+					ON CONFLICT (school_id, class_id, subject_name) DO NOTHING
+				`, k.schoolID, sec.classID, sub.name, sub.maxMarks)
+			}
+		}
+		if rawJSON, jErr := json.Marshal(names); jErr == nil && len(sections) > 0 {
+			_, _ = db.Pool.Exec(ctx, `
+				UPDATE classes
+				SET subjects = $1::jsonb
+				WHERE school_id = $2::uuid AND LOWER(name) = LOWER($3)
+			`, string(rawJSON), k.schoolID, sections[0].name)
+		}
+	}
 }

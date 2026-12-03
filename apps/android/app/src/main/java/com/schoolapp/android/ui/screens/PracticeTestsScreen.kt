@@ -3,6 +3,7 @@ package com.schoolapp.android.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.widget.Toast
@@ -199,24 +200,224 @@ internal val DefaultClassChoices = (1..10).map { "Class $it" }.reversed()
 
 internal fun clearTransientChatGptShareFiles(context: Context) {
     runCatching {
-        java.io.File(context.cacheDir, "chatgpt_transient_share.jpg").delete()
+        context.cacheDir.listFiles()?.forEach { file ->
+            if (file.name.startsWith("chatgpt_transient_share")) {
+                file.delete()
+            }
+        }
     }
 }
 
 internal fun createTransientShareUri(context: Context, bitmap: Bitmap): Uri? {
-    return try {
-        val file = java.io.File(context.cacheDir, "chatgpt_transient_share.jpg")
-        java.io.FileOutputStream(file).use { stream ->
-            bitmap.compress(Bitmap.CompressFormat.JPEG, 90, stream)
+    return createTransientShareUris(context, listOf(bitmap)).firstOrNull()
+}
+
+internal fun createTransientShareUris(context: Context, bitmaps: List<Bitmap>): List<Uri> {
+    clearTransientChatGptShareFiles(context)
+    val result = mutableListOf<Uri>()
+    bitmaps.forEachIndexed { idx, bitmap ->
+        runCatching {
+            val file = java.io.File(context.cacheDir, "chatgpt_transient_share_$idx.jpg")
+            java.io.FileOutputStream(file).use { stream ->
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 90, stream)
+            }
+            file.deleteOnExit()
+            val uri = androidx.core.content.FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                file
+            )
+            result.add(uri)
         }
-        file.deleteOnExit()
-        androidx.core.content.FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            file
-        )
-    } catch (_: Exception) {
-        null
+    }
+    return result
+}
+
+internal fun openChatGptWithImages(
+    context: Context,
+    prompt: String?,
+    imageUris: List<Uri>
+) {
+    val cleanUris = imageUris.distinct()
+    if (cleanUris.size == 1) {
+        val singleUri = cleanUris.first()
+        try {
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "image/*"
+                putExtra(Intent.EXTRA_STREAM, singleUri)
+                if (!prompt.isNullOrBlank()) putExtra(Intent.EXTRA_TEXT, prompt)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                setPackage("com.openai.chatgpt")
+            }
+            context.startActivity(shareIntent)
+            return
+        } catch (_: Exception) {
+            try {
+                val chooser = Intent.createChooser(
+                    Intent(Intent.ACTION_SEND).apply {
+                        type = "image/*"
+                        putExtra(Intent.EXTRA_STREAM, singleUri)
+                        if (!prompt.isNullOrBlank()) putExtra(Intent.EXTRA_TEXT, prompt)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    },
+                    "Send Photo to ChatGPT"
+                )
+                context.startActivity(chooser)
+                return
+            } catch (_: Exception) {}
+        }
+    } else if (cleanUris.size > 1) {
+        val uriList = ArrayList(cleanUris)
+        try {
+            val shareIntent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                type = "image/*"
+                putParcelableArrayListExtra(Intent.EXTRA_STREAM, uriList)
+                if (!prompt.isNullOrBlank()) putExtra(Intent.EXTRA_TEXT, prompt)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                setPackage("com.openai.chatgpt")
+            }
+            context.startActivity(shareIntent)
+            return
+        } catch (_: Exception) {
+            try {
+                val chooser = Intent.createChooser(
+                    Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                        type = "image/*"
+                        putParcelableArrayListExtra(Intent.EXTRA_STREAM, uriList)
+                        if (!prompt.isNullOrBlank()) putExtra(Intent.EXTRA_TEXT, prompt)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    },
+                    "Send ${cleanUris.size} Photos to ChatGPT"
+                )
+                context.startActivity(chooser)
+                return
+            } catch (_: Exception) {}
+        }
+    }
+
+    val url = if (prompt.isNullOrBlank()) {
+        "https://chatgpt.com/"
+    } else {
+        "https://chatgpt.com/?q=" + java.net.URLEncoder.encode(prompt, "UTF-8")
+    }
+    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+}
+
+@Composable
+internal fun MultiPhotoPreviewStrip(
+    imageUris: List<Uri>,
+    capturedBitmaps: List<Bitmap> = emptyList(),
+    subtitle: String = "Tap Camera or Gallery to add more",
+    accentColor: Color = GenesisColors.Primary,
+    onRemoveUri: (Uri) -> Unit,
+    onRemoveBitmap: (Int) -> Unit = {},
+    onClearAll: () -> Unit
+) {
+    val totalCount = imageUris.size + capturedBitmaps.size
+    if (totalCount == 0) return
+
+    Surface(
+        color = Color(0xFFF8FAFC),
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, GenesisColors.Border),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (totalCount == 1) "1 Photo Attached" else "$totalCount Photos Attached",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = accentColor
+                    )
+                    Text(
+                        text = subtitle,
+                        fontSize = 10.sp,
+                        color = GenesisColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                TextButton(
+                    onClick = onClearAll,
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                    modifier = Modifier.height(28.dp)
+                ) {
+                    Text("Clear All", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = GenesisColors.Emergency)
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                capturedBitmaps.forEachIndexed { idx, bmp ->
+                    Box(modifier = Modifier.size(68.dp)) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = "Captured photo ${idx + 1}",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(10.dp))
+                                .border(1.dp, GenesisColors.Border, RoundedCornerShape(10.dp))
+                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(3.dp)
+                                .size(20.dp)
+                                .background(Color(0xCCDC2626), CircleShape)
+                                .clickable { onRemoveBitmap(idx) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Remove photo",
+                                tint = Color.White,
+                                modifier = Modifier.size(12.dp)
+                            )
+                        }
+                    }
+                }
+                imageUris.forEachIndexed { idx, uri ->
+                    Box(modifier = Modifier.size(68.dp)) {
+                        AsyncImage(
+                            model = uri,
+                            contentDescription = "Selected photo ${idx + 1}",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(10.dp))
+                                .border(1.dp, GenesisColors.Border, RoundedCornerShape(10.dp))
+                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(3.dp)
+                                .size(20.dp)
+                                .background(Color(0xCCDC2626), CircleShape)
+                                .clickable { onRemoveUri(uri) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Remove photo",
+                                tint = Color.White,
+                                modifier = Modifier.size(12.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -446,9 +647,9 @@ fun PracticeTestsScreen(
     var selectedQuestionType by remember { mutableStateOf(PracticeQuestionTypeOptions[0]) } // MCQs default
     var questionTypeExpanded by remember { mutableStateOf(false) }
 
-    // Optional Photo Attachment
-    var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
-    var capturedBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    // Optional Multiple Photo Attachments (Zero persistent storage)
+    var selectedImageUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var capturedBitmaps by remember { mutableStateOf<List<Bitmap>>(emptyList()) }
 
     // Prompt preview toggle
     var showPromptPreview by remember { mutableStateOf(false) }
@@ -458,13 +659,13 @@ fun PracticeTestsScreen(
     }
 
     val galleryLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            // Pass system content URI directly — do not store any copy on disk
-            selectedImageUri = uri
-            capturedBitmap = null
-            Toast.makeText(context, "Textbook/question photo selected", Toast.LENGTH_SHORT).show()
+        contract = ActivityResultContracts.GetMultipleContents()
+    ) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) {
+            // Pass system content URIs directly — do not store any copy on disk
+            selectedImageUris = (selectedImageUris + uris).distinct()
+            val msg = if (uris.size == 1) "1 textbook/question photo added" else "${uris.size} textbook/question photos added"
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -473,13 +674,12 @@ fun PracticeTestsScreen(
     ) { bitmap: Bitmap? ->
         if (bitmap != null) {
             // Keep only in memory until ChatGPT redirect — never persist to disk
-            capturedBitmap = bitmap
-            selectedImageUri = null
-            Toast.makeText(context, "Photo captured!", Toast.LENGTH_SHORT).show()
+            capturedBitmaps = capturedBitmaps + bitmap
+            Toast.makeText(context, "Photo added (${selectedImageUris.size + capturedBitmaps.size} total)", Toast.LENGTH_SHORT).show()
         }
     }
 
-    val hasPhoto = selectedImageUri != null || capturedBitmap != null
+    val hasPhoto = selectedImageUris.isNotEmpty() || capturedBitmaps.isNotEmpty()
 
     val currentPrompt = remember(
         targetClassName,
@@ -511,12 +711,12 @@ fun PracticeTestsScreen(
     ) {
         val finalSubject = overrideSubject ?: selectedSubject
         val finalTopic = (overrideTopic ?: chapterInput).trim()
-        val effectiveUri = selectedImageUri ?: capturedBitmap?.let { createTransientShareUri(context, it) }
+        val allShareUris = selectedImageUris + createTransientShareUris(context, capturedBitmaps)
 
-        if (finalTopic.isBlank() && effectiveUri == null) {
+        if (finalTopic.isBlank() && allShareUris.isEmpty()) {
             Toast.makeText(
                 context,
-                "Please enter a chapter/concept, pick a quick topic, or attach a photo",
+                "Please enter a chapter/concept, pick a quick topic, or attach photo(s)",
                 Toast.LENGTH_SHORT
             ).show()
             return
@@ -531,19 +731,19 @@ fun PracticeTestsScreen(
             difficulty = selectedDifficulty,
             questionType = selectedQuestionType,
             formatMode = selectedFormat,
-            hasPhoto = effectiveUri != null
+            hasPhoto = allShareUris.isNotEmpty()
         )
 
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("ChatGPT Practice Test Prompt", prompt))
 
-        val toastMsg = if (effectiveUri != null) {
-            "Opening ChatGPT with photo (prompt copied — paste if needed)"
-        } else {
-            "Opening ChatGPT ($effectiveQuestionCount Qs • ${selectedFormat.shortLabel})..."
+        val toastMsg = when {
+            allShareUris.size > 1 -> "Opening ChatGPT with ${allShareUris.size} photos (prompt copied — paste if needed)"
+            allShareUris.size == 1 -> "Opening ChatGPT with photo (prompt copied — paste if needed)"
+            else -> "Opening ChatGPT ($effectiveQuestionCount Qs • ${selectedFormat.shortLabel})..."
         }
         Toast.makeText(context, toastMsg, Toast.LENGTH_SHORT).show()
-        onOpenChatGPT(prompt, effectiveUri)
+        openChatGptWithImages(context, prompt, allShareUris)
     }
 
     Column(
@@ -1053,66 +1253,20 @@ fun PracticeTestsScreen(
                             }
 
                             if (hasPhoto) {
-                                Surface(
-                                    color = Color(0xFFF0FDF4),
-                                    shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(1.dp, GenesisColors.Success.copy(alpha = 0.5f)),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(10.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        if (capturedBitmap != null) {
-                                            Image(
-                                                bitmap = capturedBitmap!!.asImageBitmap(),
-                                                contentDescription = "Attached page",
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier
-                                                    .size(48.dp)
-                                                    .clip(RoundedCornerShape(8.dp))
-                                                    .border(1.dp, GenesisColors.Border, RoundedCornerShape(8.dp))
-                                            )
-                                        } else if (selectedImageUri != null) {
-                                            AsyncImage(
-                                                model = selectedImageUri,
-                                                contentDescription = "Attached page",
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier
-                                                    .size(48.dp)
-                                                    .clip(RoundedCornerShape(8.dp))
-                                                    .border(1.dp, GenesisColors.Border, RoundedCornerShape(8.dp))
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.width(10.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "Textbook photo attached",
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = GenesisColors.Success
-                                            )
-                                            Text(
-                                                text = "Questions will be created using this page too",
-                                                fontSize = 11.sp,
-                                                color = GenesisColors.TextSecondary
-                                            )
-                                        }
-                                        IconButton(
-                                            onClick = {
-                                                selectedImageUri = null
-                                                capturedBitmap = null
-                                            }
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Close,
-                                                contentDescription = "Remove photo",
-                                                tint = GenesisColors.Emergency,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
+                                MultiPhotoPreviewStrip(
+                                    imageUris = selectedImageUris,
+                                    capturedBitmaps = capturedBitmaps,
+                                    subtitle = "Questions will be created using all attached pages",
+                                    accentColor = GenesisColors.Success,
+                                    onRemoveUri = { uri -> selectedImageUris = selectedImageUris - uri },
+                                    onRemoveBitmap = { idx ->
+                                        capturedBitmaps = capturedBitmaps.filterIndexed { i, _ -> i != idx }
+                                    },
+                                    onClearAll = {
+                                        selectedImageUris = emptyList()
+                                        capturedBitmaps = emptyList()
                                     }
-                                }
+                                )
                             }
                         }
                     }

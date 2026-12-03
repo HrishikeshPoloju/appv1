@@ -92,10 +92,10 @@ fun TeacherMarksAutomationScreen(
 
     var showGradeScaleDialog by remember { mutableStateOf(false) }
 
-    // --- Photo-to-Marks via ChatGPT Redirect (Zero API cost, Zero photo storage) ---
+    // --- Photo-to-Marks via ChatGPT Redirect (Zero API cost, Zero photo storage, Multi-Page Support) ---
     var showPhotoAutoFillDialog by remember { mutableStateOf(false) }
-    var selectedMarksPhotoUri by remember { mutableStateOf<Uri?>(null) }
-    var capturedMarksBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var selectedMarksPhotoUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var capturedMarksBitmaps by remember { mutableStateOf<List<Bitmap>>(emptyList()) }
     var pastedChatGptReply by remember { mutableStateOf("") }
 
     DisposableEffect(Unit) {
@@ -103,12 +103,12 @@ fun TeacherMarksAutomationScreen(
     }
 
     val marksGalleryLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            selectedMarksPhotoUri = uri
-            capturedMarksBitmap = null
-            Toast.makeText(context, "Marks sheet photo selected", Toast.LENGTH_SHORT).show()
+        contract = ActivityResultContracts.GetMultipleContents()
+    ) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) {
+            selectedMarksPhotoUris = (selectedMarksPhotoUris + uris).distinct()
+            val msg = if (uris.size == 1) "1 marks sheet photo added" else "${uris.size} marks sheet photos added"
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -116,16 +116,23 @@ fun TeacherMarksAutomationScreen(
         contract = ActivityResultContracts.TakePicturePreview()
     ) { bitmap: Bitmap? ->
         if (bitmap != null) {
-            capturedMarksBitmap = bitmap
-            selectedMarksPhotoUri = null
-            Toast.makeText(context, "Marks sheet photo captured", Toast.LENGTH_SHORT).show()
+            capturedMarksBitmaps = capturedMarksBitmaps + bitmap
+            Toast.makeText(context, "Marks sheet photo added (${selectedMarksPhotoUris.size + capturedMarksBitmaps.size} total)", Toast.LENGTH_SHORT).show()
         }
     }
 
     val classSubjects = classSubjectsMap[selectedClass.id]
         ?: DiscussionRepository.getSubjectsForClass(selectedClass.id)
-    var selectedSubject by remember(selectedClass.id, classSubjects) {
+    var selectedSubject by remember(selectedClass.id) {
         mutableStateOf(classSubjects.firstOrNull() ?: "Mathematics")
+    }
+    LaunchedEffect(selectedClass.id) {
+        DiscussionRepository.fetchClassSubjectsFromBackend(selectedClass.id, coroutineScope, forceRefresh = true)
+    }
+    LaunchedEffect(selectedClass.id, classSubjects) {
+        if (classSubjects.isNotEmpty() && classSubjects.none { it.equals(selectedSubject, ignoreCase = true) }) {
+            selectedSubject = classSubjects.first()
+        }
     }
     var maxMarksInput by remember(selectedExam) {
         mutableStateOf(if (selectedExam.startsWith("Unit Test")) "25" else "100")
@@ -160,7 +167,8 @@ fun TeacherMarksAutomationScreen(
     // --- Clean 2-Step Photo Marks Auto-Fill Dialog (ChatGPT Redirect + Paste) ---
     if (showPhotoAutoFillDialog) {
         val maxInt = maxMarksInput.toIntOrNull()?.coerceAtLeast(1) ?: 100
-        val hasPhoto = selectedMarksPhotoUri != null || capturedMarksBitmap != null
+        val totalMarksPhotos = selectedMarksPhotoUris.size + capturedMarksBitmaps.size
+        val hasPhoto = totalMarksPhotos > 0
         val extractionPrompt = remember(selectedClass.name, selectedExam, selectedSubject, maxInt, classRoster) {
             buildChatGptMarksExtractionPrompt(
                 className = selectedClass.name,
@@ -304,80 +312,34 @@ fun TeacherMarksAutomationScreen(
                             }
 
                             if (hasPhoto) {
-                                Surface(
-                                    color = Color.White,
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, GenesisColors.Border),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        if (capturedMarksBitmap != null) {
-                                            Image(
-                                                bitmap = capturedMarksBitmap!!.asImageBitmap(),
-                                                contentDescription = "Marks photo preview",
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier
-                                                    .size(48.dp)
-                                                    .clip(RoundedCornerShape(8.dp))
-                                            )
-                                        } else if (selectedMarksPhotoUri != null) {
-                                            AsyncImage(
-                                                model = selectedMarksPhotoUri,
-                                                contentDescription = "Marks photo preview",
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier
-                                                    .size(48.dp)
-                                                    .clip(RoundedCornerShape(8.dp))
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.width(10.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "Marks sheet ready",
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = GenesisColors.TextPrimary
-                                            )
-                                            Text(
-                                                text = "Never uploaded or saved on server",
-                                                fontSize = 11.sp,
-                                                color = GenesisColors.TextSecondary
-                                            )
-                                        }
-                                        IconButton(
-                                            onClick = {
-                                                selectedMarksPhotoUri = null
-                                                capturedMarksBitmap = null
-                                            },
-                                            modifier = Modifier.size(28.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Close,
-                                                contentDescription = "Remove photo",
-                                                tint = GenesisColors.TextSecondary,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
+                                MultiPhotoPreviewStrip(
+                                    imageUris = selectedMarksPhotoUris,
+                                    capturedBitmaps = capturedMarksBitmaps,
+                                    subtitle = "Never uploaded or saved on server",
+                                    accentColor = GenesisColors.Primary,
+                                    onRemoveUri = { uri -> selectedMarksPhotoUris = selectedMarksPhotoUris - uri },
+                                    onRemoveBitmap = { idx ->
+                                        capturedMarksBitmaps = capturedMarksBitmaps.filterIndexed { i, _ -> i != idx }
+                                    },
+                                    onClearAll = {
+                                        selectedMarksPhotoUris = emptyList()
+                                        capturedMarksBitmaps = emptyList()
                                     }
-                                }
+                                )
                             }
 
                             Button(
                                 onClick = {
                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                     clipboard.setPrimaryClip(ClipData.newPlainText("Marks Extraction Prompt", extractionPrompt))
-                                    val shareUri = selectedMarksPhotoUri
-                                        ?: capturedMarksBitmap?.let { createTransientShareUri(context, it) }
-                                    val msg = if (shareUri != null) {
-                                        "Opening ChatGPT with photo (prompt copied — paste if needed)"
-                                    } else {
-                                        "Prompt copied & opening ChatGPT — attach your marks photo there"
+                                    val shareUris = selectedMarksPhotoUris + createTransientShareUris(context, capturedMarksBitmaps)
+                                    val msg = when {
+                                        shareUris.size > 1 -> "Opening ChatGPT with ${shareUris.size} photos (prompt copied — paste if needed)"
+                                        shareUris.size == 1 -> "Opening ChatGPT with photo (prompt copied — paste if needed)"
+                                        else -> "Prompt copied & opening ChatGPT — attach your marks photo(s) there"
                                     }
                                     Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-                                    onOpenChatGPT(extractionPrompt, shareUri)
+                                    openChatGptWithImages(context, extractionPrompt, shareUris)
                                 },
                                 shape = RoundedCornerShape(10.dp),
                                 colors = ButtonDefaults.buttonColors(
@@ -396,7 +358,11 @@ fun TeacherMarksAutomationScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = if (hasPhoto) "Open ChatGPT with Photo" else "Open ChatGPT (Attach There)",
+                                    text = when {
+                                        totalMarksPhotos > 1 -> "Open ChatGPT with $totalMarksPhotos Photos"
+                                        totalMarksPhotos == 1 -> "Open ChatGPT with Photo"
+                                        else -> "Open ChatGPT (Attach There)"
+                                    },
                                     color = Color.White,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp
@@ -694,7 +660,7 @@ fun TeacherMarksAutomationScreen(
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Adding to ${selectedClass.name}",
+                        text = "Adding to all sections of ${selectedClass.className.ifBlank { selectedClass.name }}",
                         fontSize = 12.sp,
                         color = GenesisColors.Primary,
                         fontWeight = FontWeight.SemiBold
@@ -750,14 +716,24 @@ fun TeacherMarksAutomationScreen(
                             onClick = {
                                 val clean = newSubjectNameInput.trim()
                                 if (clean.isNotBlank()) {
-                                    DiscussionRepository.addSubjectToClass(
+                                    val accepted = DiscussionRepository.addSubjectToClass(
                                         classId = selectedClass.id,
                                         subjectName = clean,
-                                        maxMarks = newSubjectMaxMarksInput.toIntOrNull() ?: 100
-                                    )
-                                    selectedSubject = clean
-                                    Toast.makeText(context, "Added $clean to ${selectedClass.name}", Toast.LENGTH_SHORT).show()
-                                    showCreateSubjectDialog = false
+                                        maxMarks = newSubjectMaxMarksInput.toIntOrNull() ?: 100,
+                                        scope = coroutineScope
+                                    ) { ok, msg ->
+                                        Toast.makeText(
+                                            context,
+                                            msg,
+                                            if (ok) Toast.LENGTH_SHORT else Toast.LENGTH_LONG
+                                        ).show()
+                                    }
+                                    if (accepted) {
+                                        selectedSubject = clean
+                                        showCreateSubjectDialog = false
+                                    } else {
+                                        Toast.makeText(context, "$clean already exists for this class", Toast.LENGTH_SHORT).show()
+                                    }
                                 }
                             },
                             enabled = newSubjectNameInput.isNotBlank(),

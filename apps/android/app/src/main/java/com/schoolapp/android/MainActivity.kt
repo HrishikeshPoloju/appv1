@@ -137,6 +137,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (DiscussionRepository.isStudentLoggedIn.value) {
+            DiscussionRepository.flushOfflineWriteQueue()
             DiscussionRepository.fetchNoticesFromBackend()
         }
     }
@@ -145,7 +146,8 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (DiscussionRepository.isStudentLoggedIn.value) {
-            DiscussionRepository.fetchNoticesFromBackend()
+            DiscussionRepository.flushOfflineWriteQueue()
+            DiscussionRepository.fetchNoticesFromBackend(forceRefresh = true)
         }
     }
 

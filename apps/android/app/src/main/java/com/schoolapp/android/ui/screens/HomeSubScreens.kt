@@ -2215,18 +2215,23 @@ fun NoticeDetailsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            notice.imageUrl?.takeIf { it.isNotBlank() }?.let { imgUrl ->
-                val resolvedUrl = DiscussionRepository.resolveRenderableMediaUrl(imgUrl) ?: imgUrl
+            val allNoticeImages = remember(notice.imageUrl, notice.imageUrls) {
+                (listOfNotNull(notice.imageUrl?.takeIf { it.isNotBlank() }) + notice.imageUrls)
+                    .mapNotNull { DiscussionRepository.resolveRenderableMediaUrl(it) ?: it.takeIf { s -> s.isNotBlank() } }
+                    .distinct()
+            }
+            if (allNoticeImages.isNotEmpty()) {
+                val primaryUrl = allNoticeImages.first()
                 Card(
                     shape = RoundedCornerShape(16.dp),
                     border = BorderStroke(1.dp, GenesisColors.Border),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { expandedImageUrl = resolvedUrl }
+                        .clickable { expandedImageUrl = primaryUrl }
                 ) {
                     Box(modifier = Modifier.fillMaxWidth()) {
                         AsyncImage(
-                            model = resolvedUrl,
+                            model = primaryUrl,
                             contentDescription = notice.title,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
@@ -2252,10 +2257,35 @@ fun NoticeDetailsScreen(
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Text(
-                                    text = "Tap to expand",
+                                    text = if (allNoticeImages.size > 1) "Tap to expand (1/${allNoticeImages.size})" else "Tap to expand",
                                     color = Color.White,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                }
+                if (allNoticeImages.size > 1) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        allNoticeImages.forEachIndexed { idx, imgUrl ->
+                            Card(
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, GenesisColors.Border),
+                                modifier = Modifier
+                                    .size(96.dp)
+                                    .clickable { expandedImageUrl = imgUrl }
+                            ) {
+                                AsyncImage(
+                                    model = imgUrl,
+                                    contentDescription = "Notice photo ${idx + 1}",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
                                 )
                             }
                         }
@@ -2351,7 +2381,7 @@ fun PublishNoticeScreen(
         title: String,
         content: String,
         category: String,
-        imageUri: String?,
+        imageUris: List<String>,
         targetAudience: String,
         startsAtIso: String?,
         expiresAtIso: String?
@@ -2395,18 +2425,17 @@ fun PublishNoticeScreen(
         }
     }
 
-    // Real Camera & Gallery Notice Image Upload state
-    var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
-    var capturedBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    // Real Camera & Gallery Multi-Image Notice Upload state
+    var selectedImageUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
 
     val galleryLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            val cached = copyUriToCacheFile(context, uri) ?: uri
-            selectedImageUri = cached
-            capturedBitmap = null
-            Toast.makeText(context, "Notice image selected from Gallery", Toast.LENGTH_SHORT).show()
+        contract = ActivityResultContracts.GetMultipleContents()
+    ) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) {
+            val cached = uris.map { uri -> copyUriToCacheFile(context, uri) ?: uri }
+            selectedImageUris = (selectedImageUris + cached).distinct()
+            val msg = if (cached.size == 1) "1 notice image added" else "${cached.size} notice images added"
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -2414,9 +2443,11 @@ fun PublishNoticeScreen(
         contract = ActivityResultContracts.TakePicturePreview()
     ) { bitmap: Bitmap? ->
         if (bitmap != null) {
-            capturedBitmap = bitmap
-            selectedImageUri = saveBitmapToCache(context, bitmap)
-            Toast.makeText(context, "Notice photo captured from Camera", Toast.LENGTH_SHORT).show()
+            val saved = saveBitmapToCache(context, bitmap)
+            if (saved != null) {
+                selectedImageUris = selectedImageUris + saved
+                Toast.makeText(context, "Notice photo added (${selectedImageUris.size} total)", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
@@ -2622,54 +2653,18 @@ fun PublishNoticeScreen(
                                 .padding(14.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            if (selectedImageUri != null || capturedBitmap != null) {
-                                Box(modifier = Modifier.fillMaxWidth()) {
-                                    capturedBitmap?.let { bmp ->
-                                        Image(
-                                            bitmap = bmp.asImageBitmap(),
-                                            contentDescription = "Notice Banner",
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(150.dp)
-                                                .clip(RoundedCornerShape(10.dp))
-                                        )
-                                    } ?: AsyncImage(
-                                        model = selectedImageUri,
-                                        contentDescription = "Notice Banner",
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(150.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                    )
-                                    Surface(
-                                        color = Color(0xFF0F172A).copy(alpha = 0.72f),
-                                        shape = CircleShape,
-                                        modifier = Modifier
-                                            .align(Alignment.TopEnd)
-                                            .padding(8.dp)
-                                            .size(30.dp)
-                                            .clickable {
-                                                selectedImageUri = null
-                                                capturedBitmap = null
-                                            }
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(Icons.Rounded.Close, contentDescription = "Remove Image", tint = Color.White, modifier = Modifier.size(16.dp))
-                                        }
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = GenesisColors.Success, modifier = Modifier.size(15.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Photo attached and ready to publish", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = GenesisColors.Success)
-                                }
+                            if (selectedImageUris.isNotEmpty()) {
+                                MultiPhotoPreviewStrip(
+                                    imageUris = selectedImageUris,
+                                    subtitle = "All attached photos will publish with this notice",
+                                    accentColor = GenesisColors.Success,
+                                    onRemoveUri = { uri -> selectedImageUris = selectedImageUris - uri },
+                                    onClearAll = { selectedImageUris = emptyList() }
+                                )
                             } else {
                                 Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null, tint = GenesisColors.Teal, modifier = Modifier.size(28.dp))
                                 Spacer(modifier = Modifier.height(6.dp))
-                                Text("Attach a poster, circular photo, or event banner", fontSize = 12.sp, color = GenesisColors.TextSecondary)
+                                Text("Attach poster(s), circular photos, or event banners", fontSize = 12.sp, color = GenesisColors.TextSecondary)
                             }
 
                             Spacer(modifier = Modifier.height(12.dp))
@@ -3182,7 +3177,7 @@ fun PublishNoticeScreen(
                             title.trim(),
                             description.trim(),
                             selectedCategory,
-                            selectedImageUri?.toString(),
+                            selectedImageUris.map { it.toString() },
                             resolvedAudience,
                             effectiveStartIso,
                             effectiveEndIso

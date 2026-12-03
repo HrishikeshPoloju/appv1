@@ -112,6 +112,10 @@ func (h *ReferralHandler) SubmitSibling(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *ReferralHandler) ListSiblings(w http.ResponseWriter, r *http.Request) {
+	if !isStaffRequest(r) {
+		sendJSON(w, http.StatusForbidden, models.ApiResponse{Success: false, Error: "Only School Admin or Teachers can view sibling admissions leads"})
+		return
+	}
 	schoolID := getSchoolIDFromRequest(r)
 	rows, err := h.db.Pool.Query(r.Context(), `
 		SELECT id::text, student_id, student_name, class_name, parent_name, parent_phone, COALESCE(parent_email, ''), has_siblings, siblings, COALESCE(status, 'PENDING'), created_at
@@ -157,6 +161,11 @@ func (h *ReferralHandler) ListSiblings(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *ReferralHandler) UpdateSiblingStatus(w http.ResponseWriter, r *http.Request) {
+	if !isAdminRequest(r) {
+		sendJSON(w, http.StatusForbidden, models.ApiResponse{Success: false, Error: "Only School Admin can update sibling admission status"})
+		return
+	}
+	schoolID := getSchoolIDFromRequest(r)
 	sibID := chi.URLParam(r, "siblingId")
 	var req struct {
 		Status string `json:"status"`
@@ -166,8 +175,8 @@ func (h *ReferralHandler) UpdateSiblingStatus(w http.ResponseWriter, r *http.Req
 	_, _ = h.db.Pool.Exec(r.Context(), `
 		UPDATE siblings_submissions
 		SET status = $1
-		WHERE id::text = $2
-	`, req.Status, sibID)
+		WHERE id::text = $2 AND school_id = $3
+	`, req.Status, sibID, schoolID)
 
 	sendJSON(w, http.StatusOK, models.ApiResponse{
 		Success: true,

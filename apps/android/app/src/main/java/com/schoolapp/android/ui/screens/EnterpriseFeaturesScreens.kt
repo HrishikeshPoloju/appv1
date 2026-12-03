@@ -1847,10 +1847,15 @@ fun AssignmentsAndProjectsScreen(onBack: () -> Unit) {
     val homeworkList by DiscussionRepository.homeworkList.collectAsState()
     val selectedClass by DiscussionRepository.selectedClass.collectAsState()
     val availableClasses by DiscussionRepository.availableClassesFlow.collectAsState()
+    val classSubjectsMap by DiscussionRepository.classSubjectsMap.collectAsState()
 
     var selectedTab by remember { mutableStateOf("All") } // "All", "Assignments", "Projects"
     var classDropdownExpanded by remember { mutableStateOf(false) }
     var currentClassFilter by remember { mutableStateOf(selectedClass.id) }
+
+    LaunchedEffect(currentClassFilter) {
+        DiscussionRepository.fetchClassSubjectsFromBackend(currentClassFilter, forceRefresh = true)
+    }
 
     // Dialog states
     var showAddDialog by remember { mutableStateOf(false) }
@@ -2479,6 +2484,36 @@ fun AssignmentsAndProjectsScreen(onBack: () -> Unit) {
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(modifier = Modifier.height(8.dp))
+                    val assignmentClassSubjects = classSubjectsMap[currentClassFilter]
+                        ?.takeIf { it.isNotEmpty() }
+                        ?: DiscussionRepository.getSubjectsForClass(currentClassFilter)
+                    if (assignmentClassSubjects.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            assignmentClassSubjects.forEach { subj ->
+                                val isPicked = subject.equals(subj, ignoreCase = true)
+                                Surface(
+                                    color = if (isPicked) GenesisColors.Primary else Color(0xFFF1F5F9),
+                                    shape = RoundedCornerShape(999.dp),
+                                    border = BorderStroke(1.dp, if (isPicked) GenesisColors.Primary else GenesisColors.Border),
+                                    modifier = Modifier.clickable { subject = subj }
+                                ) {
+                                    Text(
+                                        text = subj,
+                                        fontSize = 11.sp,
+                                        fontWeight = if (isPicked) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isPicked) Color.White else GenesisColors.TextPrimary,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
                     OutlinedTextField(
                         value = subject,
                         onValueChange = { subject = it },

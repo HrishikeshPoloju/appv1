@@ -254,6 +254,10 @@ func (c *CleanupService) StartBackgroundLoop(ctx context.Context) {
 
 // HandleCleanupEndpoint exposes POST /api/v1/maintenance/cleanup for Cloud Scheduler or Admin trigger.
 func (c *CleanupService) HandleCleanupEndpoint(w http.ResponseWriter, r *http.Request) {
+	if !isAdminRequest(r) {
+		sendJSON(w, http.StatusForbidden, models.ApiResponse{Success: false, Error: "Only School Admin can run retention cleanup"})
+		return
+	}
 	report := c.RunFullRetentionCleanup(r.Context())
 	sendJSON(w, http.StatusOK, models.ApiResponse{
 		Success: true,

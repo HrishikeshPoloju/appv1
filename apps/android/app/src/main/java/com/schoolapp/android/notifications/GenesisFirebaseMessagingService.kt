@@ -143,7 +143,7 @@ class GenesisFirebaseMessagingService : FirebaseMessagingService() {
         }
 
         // Immediately refresh Latest Notices in the app so the notice appears live
-        DiscussionRepository.fetchNoticesFromBackend()
+        DiscussionRepository.fetchNoticesFromBackend(forceRefresh = true)
 
         val title = message.notification?.title
             ?: message.data["title"]

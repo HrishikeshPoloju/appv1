@@ -109,6 +109,7 @@ fun HomeScreen(
     val currentRole by DiscussionRepository.currentRole.collectAsState()
     val linkedStudents by DiscussionRepository.linkedStudents.collectAsState()
     val activeStudent by DiscussionRepository.activeStudent.collectAsState()
+    val activeSchool by DiscussionRepository.activeSchool.collectAsState()
     val selectedClass by DiscussionRepository.selectedClass.collectAsState()
     val notices by DiscussionRepository.homeNotices.collectAsState()
     val isSiblingsFormSubmitted by DiscussionRepository.isSiblingsFormSubmitted.collectAsState()
@@ -371,7 +372,6 @@ fun HomeScreen(
     }
 
     // Refresh Home notices whenever returning to Home Feed or changing school/student/class; trigger other feature APIs only when clicked
-    val activeSchool by DiscussionRepository.activeSchool.collectAsState()
     LaunchedEffect(subRoute, activeSchool.id, selectedClass.id, activeStudent.id, currentRole) {
         when (subRoute) {
             HomeSubRoute.FEED -> {
@@ -380,13 +380,17 @@ fun HomeScreen(
             HomeSubRoute.REPORT_CARD -> {
                 val targetClass = if (currentRole == AppRole.TEACHER || currentRole == AppRole.ADMIN) selectedClass.id else activeStudent.classId
                 DiscussionRepository.fetchClassExamsFromBackend(targetClass, coroutineScope)
-                DiscussionRepository.fetchClassSubjectsFromBackend(targetClass, coroutineScope)
+                DiscussionRepository.fetchClassSubjectsFromBackend(targetClass, coroutineScope, forceRefresh = true)
                 DiscussionRepository.fetchStudentExamResultsFromBackend(activeStudent.id, coroutineScope)
             }
             HomeSubRoute.MARKS_AUTOMATION -> {
-                DiscussionRepository.fetchClassSubjectsFromBackend(selectedClass.id, coroutineScope)
+                DiscussionRepository.fetchClassSubjectsFromBackend(selectedClass.id, coroutineScope, forceRefresh = true)
                 DiscussionRepository.fetchClassExamsFromBackend(selectedClass.id, coroutineScope)
                 DiscussionRepository.fetchClassRosterFromBackend(selectedClass.id, coroutineScope)
+            }
+            HomeSubRoute.ONLINE_QUIZ, HomeSubRoute.MISTAKE_ANALYSIS, HomeSubRoute.AI_ASSISTANT -> {
+                val targetClass = if (currentRole == AppRole.TEACHER || currentRole == AppRole.ADMIN) selectedClass.id else activeStudent.classId
+                DiscussionRepository.fetchClassSubjectsFromBackend(targetClass, coroutineScope, forceRefresh = true)
             }
             HomeSubRoute.ATTENDANCE -> {
                 if (currentRole == AppRole.TEACHER || currentRole == AppRole.ADMIN) {
@@ -410,6 +414,16 @@ fun HomeScreen(
             }
             HomeSubRoute.SCHOOL_INTELLIGENCE -> {
                 DiscussionRepository.fetchSchoolIntelligenceFromBackend(coroutineScope)
+                DiscussionRepository.fetchStaffHrFromBackend(coroutineScope)
+            }
+            HomeSubRoute.STAFF_HR, HomeSubRoute.STAFF_TRANSPORT -> {
+                DiscussionRepository.fetchStaffHrFromBackend(coroutineScope)
+            }
+            HomeSubRoute.CALENDAR -> {
+                DiscussionRepository.fetchHolidaysFromBackend(coroutineScope)
+            }
+            HomeSubRoute.SUBSTITUTION_HUB -> {
+                DiscussionRepository.fetchSubstitutionsFromBackend(coroutineScope)
             }
             else -> {}
         }
@@ -441,13 +455,14 @@ fun HomeScreen(
         HomeSubRoute.PUBLISH_NOTICE -> {
             PublishNoticeScreen(
                 onBack = { subRoute = HomeSubRoute.FEED },
-                onPublish = { title, content, cat, imageUri, targetAudience, startsAtIso, expiresAtIso ->
+                onPublish = { title, content, cat, imageUris, targetAudience, startsAtIso, expiresAtIso ->
                     DiscussionRepository.postAdminNotice(
                         title = title,
                         content = content,
                         category = cat,
                         author = if (currentRole == AppRole.ADMIN) "Principal's Office" else "Class Teacher",
-                        imageUri = imageUri,
+                        imageUri = imageUris.firstOrNull(),
+                        imageUris = imageUris,
                         targetAudience = targetAudience,
                         startsAtIso = startsAtIso,
                         expiresAtIso = expiresAtIso,
@@ -727,7 +742,7 @@ fun HomeScreen(
                     )
                 }
 
-                // 3. Horizontal Linked-Student Profile Selector (Parent mode)
+                // 3. Horizontal Linked-Student Profile Selector (Parent mode only)
                 if (currentRole == AppRole.PARENT) {
                     item {
                         LinkedStudentSelectorRow(
@@ -739,40 +754,6 @@ fun HomeScreen(
                             },
                             onAddStudentClick = { subRoute = HomeSubRoute.ADD_STUDENT }
                         )
-                    }
-                } else if (currentRole == AppRole.ADMIN) {
-                    item {
-                        Surface(
-                            color = Color(0xFFF3E8FF),
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, Color(0xFFD8B4FE)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 4.dp)
-                                .clickable { showChangeClassDialog = true }
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "Student Record: ${activeStudent.fullName} (${activeStudent.classTitle})",
-                                    color = GenesisColors.ClassroomPurple,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Text(
-                                    text = "Edit Student",
-                                    color = GenesisColors.ClassroomPurple,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
                     }
                 }
 
@@ -876,15 +857,38 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "Latest Notices",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = GenesisColors.TextPrimary
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Latest Notices",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = GenesisColors.TextPrimary
+                        )
+                        val pendingOffline by DiscussionRepository.pendingOfflineSyncCount.collectAsState()
+                        if (pendingOffline > 0) {
+                            Surface(
+                                color = Color(0xFFFEF3C7),
+                                shape = RoundedCornerShape(999.dp),
+                                border = BorderStroke(1.dp, Color(0xFFF59E0B)),
+                                modifier = Modifier.clickable {
+                                    DiscussionRepository.flushOfflineWriteQueue(coroutineScope)
+                                    Toast.makeText(context, "Syncing $pendingOffline offline change(s)...", Toast.LENGTH_SHORT).show()
+                                }
+                            ) {
+                                Text(
+                                    text = "Syncing $pendingOffline...",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFFB45309),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                    }
                     IconButton(
                         onClick = {
-                            DiscussionRepository.fetchNoticesFromBackend(coroutineScope)
+                            DiscussionRepository.flushOfflineWriteQueue(coroutineScope)
+                            DiscussionRepository.fetchNoticesFromBackend(coroutineScope, forceRefresh = true)
                             Toast.makeText(context, "Refreshing notices...", Toast.LENGTH_SHORT).show()
                         },
                         modifier = Modifier.size(34.dp)
@@ -1523,7 +1527,7 @@ fun MyClassScreen(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = selectedClass.name,
+                        text = "${selectedClass.className.ifBlank { selectedClass.name }} (All Sections)",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = GenesisColors.Primary
@@ -1545,10 +1549,15 @@ fun MyClassScreen(
                             onClick = {
                                 val clean = newSubjectInput.trim()
                                 if (clean.isNotBlank()) {
-                                    val added = DiscussionRepository.addSubjectToClass(selectedClass.id, clean)
+                                    val added = DiscussionRepository.addSubjectToClass(
+                                        classId = selectedClass.id,
+                                        subjectName = clean,
+                                        scope = coroutineScope
+                                    ) { ok, msg ->
+                                        Toast.makeText(context, msg, if (ok) Toast.LENGTH_SHORT else Toast.LENGTH_LONG).show()
+                                    }
                                     if (added) {
                                         newSubjectInput = ""
-                                        Toast.makeText(context, "Added $clean to ${selectedClass.name}", Toast.LENGTH_SHORT).show()
                                     } else {
                                         Toast.makeText(context, "$clean is already in this class", Toast.LENGTH_SHORT).show()
                                     }
@@ -1646,12 +1655,12 @@ fun MyClassScreen(
         }
     }
 
-    // Load Notes & Doubts strictly for the logged-in student's class & section when My Class opens
+    // Load Notes, Doubts & Live Class Subjects strictly for the student's/teacher's class & section
     LaunchedEffect(selectedClass.id) {
         val targetClass = if (currentRole == AppRole.TEACHER || currentRole == AppRole.ADMIN) selectedClass.id else activeStudent.classId
         DiscussionRepository.fetchDiscussionsFromBackend(targetClass, coroutineScope)
         DiscussionRepository.fetchNotesFromBackend(targetClass, coroutineScope)
-        DiscussionRepository.fetchClassSubjectsFromBackend(targetClass, coroutineScope)
+        DiscussionRepository.fetchClassSubjectsFromBackend(targetClass, coroutineScope, forceRefresh = true)
     }
 
     when (subRoute) {
@@ -1659,13 +1668,14 @@ fun MyClassScreen(
             AskDoubtScreen(
                 availableSubjects = activeClassSubjects,
                 onBack = { subRoute = MyClassSubRoute.MAIN },
-                onPostToClass = { subj, title, details, hasImg, imgUri ->
+                onPostToClass = { subj, title, details, hasImg, imgUris ->
                     DiscussionRepository.postDoubt(
                         subject = subj,
                         title = title,
                         content = details,
                         hasImage = hasImg,
-                        imageUri = imgUri,
+                        imageUri = imgUris.firstOrNull(),
+                        extraImageUris = imgUris.drop(1),
                         authorName = activeStudent.fullName,
                         authorRole = currentRole.name,
                         classId = selectedClass.id,
@@ -1674,9 +1684,9 @@ fun MyClassScreen(
                     Toast.makeText(context, "Doubt posted to ${selectedClass.name}!", Toast.LENGTH_SHORT).show()
                     subRoute = MyClassSubRoute.MAIN
                 },
-                onAskAI = { prompt, imageUri ->
+                onAskAI = { prompt, imageUris ->
                     subRoute = MyClassSubRoute.MAIN
-                    onOpenChatGPT(prompt, imageUri)
+                    openChatGptWithImages(context, prompt, imageUris)
                 }
             )
         }
@@ -2171,8 +2181,7 @@ private fun ClassroomDoubtCard(
 ) {
     var expanded by remember { mutableStateOf(doubt.id == "disc-1") }
     var replyText by remember { mutableStateOf("") }
-    var replyImageUri by remember { mutableStateOf<Uri?>(null) }
-    var replyCapturedBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var replyImageUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var previewModalUri by remember { mutableStateOf<String?>(null) }
     var showEditDoubtDialog by remember { mutableStateOf(false) }
     var showDeleteDoubtConfirm by remember { mutableStateOf(false) }
@@ -2187,13 +2196,13 @@ private fun ClassroomDoubtCard(
         currentRole == AppRole.ADMIN
 
     val replyGalleryLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            val cached = copyUriToCacheFile(context, uri) ?: uri
-            replyImageUri = cached
-            replyCapturedBitmap = null
-            Toast.makeText(context, "Solution image selected from Gallery", Toast.LENGTH_SHORT).show()
+        contract = ActivityResultContracts.GetMultipleContents()
+    ) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) {
+            val cached = uris.map { uri -> copyUriToCacheFile(context, uri) ?: uri }
+            replyImageUris = (replyImageUris + cached).distinct()
+            val msg = if (cached.size == 1) "1 solution image added" else "${cached.size} solution images added"
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -2201,9 +2210,11 @@ private fun ClassroomDoubtCard(
         contract = ActivityResultContracts.TakePicturePreview()
     ) { bitmap: Bitmap? ->
         if (bitmap != null) {
-            replyCapturedBitmap = bitmap
-            replyImageUri = saveBitmapToCache(context, bitmap)
-            Toast.makeText(context, "Solution photo captured!", Toast.LENGTH_SHORT).show()
+            val saved = saveBitmapToCache(context, bitmap)
+            if (saved != null) {
+                replyImageUris = replyImageUris + saved
+                Toast.makeText(context, "Solution photo added (${replyImageUris.size} total)", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
@@ -2234,11 +2245,17 @@ private fun ClassroomDoubtCard(
                 ) {
                     Text("Edit Posted Doubt", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = GenesisColors.TextPrimary)
                     Spacer(modifier = Modifier.height(10.dp))
+                    val editSubjectsMap by DiscussionRepository.classSubjectsMap.collectAsState()
+                    val editSubjects = remember(editSubjectsMap, doubt.classId, doubt.subject) {
+                        val base = editSubjectsMap[doubt.classId]?.takeIf { it.isNotEmpty() }
+                            ?: DiscussionRepository.allSchoolSubjects
+                        (listOf(doubt.subject) + base).filter { it.isNotBlank() }.distinctBy { it.lowercase() }
+                    }
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        DiscussionRepository.allSchoolSubjects.forEach { s ->
+                        editSubjects.forEach { s ->
                             SubjectChip(label = s, selected = editSubj == s, onClick = { editSubj = s })
                         }
                     }
@@ -2637,68 +2654,16 @@ private fun ClassroomDoubtCard(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Selected Solution Image Preview (before sending reply)
-                if (replyCapturedBitmap != null || replyImageUri != null) {
-                    Surface(
-                        color = Color(0xFFF0FDF4),
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, Color(0xFFBBF7D0)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (replyCapturedBitmap != null) {
-                                Image(
-                                    bitmap = replyCapturedBitmap!!.asImageBitmap(),
-                                    contentDescription = "Solution Preview",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(54.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                )
-                            } else if (replyImageUri != null) {
-                                AsyncImage(
-                                    model = replyImageUri,
-                                    contentDescription = "Solution Preview",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(54.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Solution Image Attached",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = GenesisColors.Success
-                                )
-                                Text(
-                                    text = "Ready to post with your reply",
-                                    fontSize = 11.sp,
-                                    color = GenesisColors.TextSecondary
-                                )
-                            }
-                            IconButton(
-                                onClick = {
-                                    replyImageUri = null
-                                    replyCapturedBitmap = null
-                                }
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = "Remove Solution Image",
-                                    tint = GenesisColors.Emergency
-                                )
-                            }
-                        }
+                // Selected Solution Images Preview (before sending reply)
+                if (replyImageUris.isNotEmpty()) {
+                    Box(modifier = Modifier.padding(bottom = 8.dp)) {
+                        MultiPhotoPreviewStrip(
+                            imageUris = replyImageUris,
+                            subtitle = "Ready to post with your reply",
+                            accentColor = GenesisColors.Success,
+                            onRemoveUri = { uri -> replyImageUris = replyImageUris - uri },
+                            onClearAll = { replyImageUris = emptyList() }
+                        )
                     }
                 }
 
@@ -2756,16 +2721,21 @@ private fun ClassroomDoubtCard(
                         shape = RoundedCornerShape(999.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    val canSendReply = replyText.isNotBlank() || replyImageUri != null || replyCapturedBitmap != null
+                    val canSendReply = replyText.isNotBlank() || replyImageUris.isNotEmpty()
                     IconButton(
                         onClick = {
                             if (canSendReply) {
-                                val finalUriStr = replyImageUri?.toString()
-                                    ?: replyCapturedBitmap?.let { saveBitmapToCache(context, it)?.toString() }
-                                onReplySubmit(replyText, finalUriStr)
+                                val urisToSend = replyImageUris.map { it.toString() }
+                                if (urisToSend.isEmpty()) {
+                                    onReplySubmit(replyText, null)
+                                } else {
+                                    onReplySubmit(replyText, urisToSend.first())
+                                    urisToSend.drop(1).forEachIndexed { idx, extraUri ->
+                                        onReplySubmit("Solution photo ${idx + 2}/${urisToSend.size}", extraUri)
+                                    }
+                                }
                                 replyText = ""
-                                replyImageUri = null
-                                replyCapturedBitmap = null
+                                replyImageUris = emptyList()
                             }
                         },
                         enabled = canSendReply,
@@ -3210,8 +3180,8 @@ private fun HomeworkDeadlineCard(
 private fun AskDoubtScreen(
     availableSubjects: List<String> = DiscussionRepository.allSchoolSubjects,
     onBack: () -> Unit,
-    onPostToClass: (subject: String, title: String, details: String, hasImage: Boolean, imageUri: String?) -> Unit,
-    onAskAI: (String, Uri?) -> Unit
+    onPostToClass: (subject: String, title: String, details: String, hasImage: Boolean, imageUris: List<String>) -> Unit,
+    onAskAI: (String, List<Uri>) -> Unit
 ) {
     BackHandler { onBack() }
     var selectedSubject by remember(availableSubjects) {
@@ -3219,18 +3189,17 @@ private fun AskDoubtScreen(
     }
     var title by remember { mutableStateOf("") }
     var details by remember { mutableStateOf("") }
-    var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
-    var capturedBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var selectedImageUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
     val context = LocalContext.current
 
     val galleryLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            val cached = copyUriToCacheFile(context, uri) ?: uri
-            selectedImageUri = cached
-            capturedBitmap = null
-            Toast.makeText(context, "Question image selected from Gallery", Toast.LENGTH_SHORT).show()
+        contract = ActivityResultContracts.GetMultipleContents()
+    ) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) {
+            val cached = uris.map { uri -> copyUriToCacheFile(context, uri) ?: uri }
+            selectedImageUris = (selectedImageUris + cached).distinct()
+            val msg = if (cached.size == 1) "1 question image added" else "${cached.size} question images added"
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -3238,13 +3207,15 @@ private fun AskDoubtScreen(
         contract = ActivityResultContracts.TakePicturePreview()
     ) { bitmap: Bitmap? ->
         if (bitmap != null) {
-            capturedBitmap = bitmap
-            selectedImageUri = saveBitmapToCache(context, bitmap)
-            Toast.makeText(context, "Question photo captured from Camera!", Toast.LENGTH_SHORT).show()
+            val saved = saveBitmapToCache(context, bitmap)
+            if (saved != null) {
+                selectedImageUris = selectedImageUris + saved
+                Toast.makeText(context, "Question photo added (${selectedImageUris.size} total)", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
-    val hasAttachedImg = selectedImageUri != null || capturedBitmap != null
+    val hasAttachedImg = selectedImageUris.isNotEmpty()
 
     Column(
         modifier = Modifier
@@ -3350,65 +3321,13 @@ private fun AskDoubtScreen(
 
             if (hasAttachedImg) {
                 Spacer(modifier = Modifier.height(12.dp))
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, GenesisColors.Success),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (capturedBitmap != null) {
-                            Image(
-                                bitmap = capturedBitmap!!.asImageBitmap(),
-                                contentDescription = "Captured Doubt Photo",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(64.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                            )
-                        } else if (selectedImageUri != null) {
-                            AsyncImage(
-                                model = selectedImageUri,
-                                contentDescription = "Selected Doubt Image",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(64.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "✓ Question Image Attached",
-                                fontSize = 13.sp,
-                                color = GenesisColors.Success,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "Students & teachers in your section will see this photo",
-                                fontSize = 11.sp,
-                                color = GenesisColors.TextSecondary
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                selectedImageUri = null
-                                capturedBitmap = null
-                            }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Remove Image",
-                                tint = GenesisColors.Emergency
-                            )
-                        }
-                    }
-                }
+                MultiPhotoPreviewStrip(
+                    imageUris = selectedImageUris,
+                    subtitle = "Students & teachers in your section will see all attached photos",
+                    accentColor = GenesisColors.Success,
+                    onRemoveUri = { uri -> selectedImageUris = selectedImageUris - uri },
+                    onClearAll = { selectedImageUris = emptyList() }
+                )
             }
 
             Spacer(modifier = Modifier.height(28.dp))
@@ -3422,10 +3341,9 @@ private fun AskDoubtScreen(
                 Button(
                     onClick = {
                         if (canSubmitDoubt) {
-                            val finalUriStr = selectedImageUri?.toString()
-                                ?: capturedBitmap?.let { saveBitmapToCache(context, it)?.toString() }
-                            val finalDetails = details.ifBlank { "Please check the attached question image." }
-                            onPostToClass(selectedSubject, title, finalDetails, hasAttachedImg, finalUriStr)
+                            val finalUris = selectedImageUris.map { it.toString() }
+                            val finalDetails = details.ifBlank { "Please check the attached question image(s)." }
+                            onPostToClass(selectedSubject, title, finalDetails, hasAttachedImg, finalUris)
                         }
                     },
                     enabled = canSubmitDoubt,
@@ -3446,7 +3364,6 @@ private fun AskDoubtScreen(
                         } else {
                             selectedCls.className.ifBlank { selectedCls.name.substringBefore("–").trim() }
                         }
-                        val finalUri = selectedImageUri ?: capturedBitmap?.let { saveBitmapToCache(context, it) }
                         val doubtBody = listOf(title.trim(), details.trim())
                             .filter { it.isNotBlank() }
                             .joinToString(" — ")
@@ -3455,9 +3372,9 @@ private fun AskDoubtScreen(
                             subject = selectedSubject,
                             topic = title.trim(),
                             doubt = doubtBody,
-                            hasPhoto = finalUri != null
+                            hasPhoto = selectedImageUris.isNotEmpty()
                         )
-                        onAskAI(prompt, finalUri)
+                        onAskAI(prompt, selectedImageUris)
                     },
                     modifier = Modifier.weight(1f).height(50.dp),
                     shape = RoundedCornerShape(12.dp),
@@ -4050,6 +3967,7 @@ fun FormsScreen(
     }
     var staffHrInitialTab by remember { mutableIntStateOf(0) }
     val activeStudent by DiscussionRepository.activeStudent.collectAsState()
+    val activeSchool by DiscussionRepository.activeSchool.collectAsState()
     val selectedClass by DiscussionRepository.selectedClass.collectAsState()
     val currentRole by DiscussionRepository.currentRole.collectAsState()
     val currentStaffId by DiscussionRepository.currentStaffId.collectAsState()
@@ -4077,15 +3995,27 @@ fun FormsScreen(
     }
 
     // Trigger feature-specific APIs only when a Forms/Operations sub-screen is clicked
-    LaunchedEffect(subRoute, selectedClass.id) {
+    LaunchedEffect(subRoute, selectedClass.id, activeSchool.id) {
         when (subRoute) {
             FormsSubRoute.MARKS_AUTOMATION -> {
                 DiscussionRepository.fetchClassSubjectsFromBackend(selectedClass.id)
                 DiscussionRepository.fetchClassExamsFromBackend(selectedClass.id)
                 DiscussionRepository.fetchClassRosterFromBackend(selectedClass.id)
             }
-            FormsSubRoute.STUDENT_CONTROL, FormsSubRoute.ROLL_CALL -> {
+            FormsSubRoute.STUDENT_CONTROL, FormsSubRoute.ROLL_CALL, FormsSubRoute.CLASS_MANAGER -> {
                 DiscussionRepository.fetchClassRosterFromBackend(selectedClass.id)
+            }
+            FormsSubRoute.STAFF_HR -> {
+                DiscussionRepository.fetchStaffHrFromBackend()
+            }
+            FormsSubRoute.CALENDAR -> {
+                DiscussionRepository.fetchHolidaysFromBackend()
+            }
+            FormsSubRoute.SUBSTITUTION_HUB -> {
+                DiscussionRepository.fetchSubstitutionsFromBackend()
+            }
+            FormsSubRoute.ADMIN_SIBLINGS -> {
+                DiscussionRepository.fetchSiblingsFromBackend()
             }
             else -> {}
         }
@@ -4198,16 +4128,20 @@ fun FormsScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = if (currentRole == AppRole.TEACHER) "Teacher & Staff Hub" else "School Services",
+                                    text = when (currentRole) {
+                                        AppRole.ADMIN -> "Principal & Admin Hub"
+                                        AppRole.TEACHER -> "Teacher & Staff Hub"
+                                        else -> "School Services"
+                                    },
                                     fontSize = 18.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = Color.White
                                 )
                                 Text(
-                                    text = if (currentRole == AppRole.TEACHER) {
-                                        "${meStaff?.name ?: "Faculty Member"} • ${meStaff?.designation ?: selectedClass.name}"
-                                    } else {
-                                        "${activeStudent.fullName} • ${activeStudent.classTitle}"
+                                    text = when (currentRole) {
+                                        AppRole.ADMIN -> "${activeSchool.name} • ${selectedClass.name}"
+                                        AppRole.TEACHER -> "${meStaff?.name ?: "Faculty Member"} • ${meStaff?.designation ?: selectedClass.name}"
+                                        else -> "${activeStudent.fullName} • ${activeStudent.classTitle}"
                                     },
                                     fontSize = 12.sp,
                                     color = brand.skyAccent
@@ -4215,7 +4149,7 @@ fun FormsScreen(
                             }
                             Image(
                                 painter = painterResource(
-                                    if (currentRole == AppRole.TEACHER) R.drawable.ic_hub_digital_id else R.drawable.avatar_student_3d
+                                    if (currentRole == AppRole.TEACHER || currentRole == AppRole.ADMIN) R.drawable.ic_hub_digital_id else R.drawable.avatar_student_3d
                                 ),
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
@@ -4315,50 +4249,90 @@ fun FormsScreen(
                                 onClick = { subRoute = FormsSubRoute.ADMIN_REVIEW }
                             )
                         }
-                    } else {
-                        if (currentRole == AppRole.ADMIN) {
-                            item {
-                                ServiceMenuCard(
-                                    title = "Sibling Admissions Leads",
-                                    subtitle = "Track other-school sibling records & admission offers",
-                                    icon = Icons.Rounded.FamilyRestroom,
-                                    useSimpleVectorIcon = true,
-                                    onClick = { subRoute = FormsSubRoute.ADMIN_SIBLINGS }
-                                )
-                                ServiceMenuCard(
-                                    title = "Staff & HR Management",
-                                    subtitle = "Staff profiles, attendance register & leave approvals",
-                                    icon = Icons.Rounded.Badge,
-                                    useSimpleVectorIcon = true,
-                                    isSecondaryAccent = true,
-                                    onClick = {
-                                        staffHrInitialTab = 0
-                                        subRoute = FormsSubRoute.STAFF_HR
-                                    }
-                                )
-                                ServiceMenuCard(
-                                    title = "Staff Leave Applications",
-                                    subtitle = "Approve or reject pending staff leave requests",
-                                    icon = Icons.Rounded.EventBusy,
-                                    useSimpleVectorIcon = true,
-                                    isSecondaryAccent = true,
-                                    onClick = {
-                                        staffHrInitialTab = 2
-                                        subRoute = FormsSubRoute.STAFF_HR
-                                    }
-                                )
-                                ServiceMenuCard(
-                                    title = "Staff Request Approvals",
-                                    subtitle = "Review and approve school service requests",
-                                    icon = Icons.Rounded.FactCheck,
-                                    useSimpleVectorIcon = true,
-                                    isSecondaryAccent = true,
-                                    onClick = { subRoute = FormsSubRoute.ADMIN_REVIEW }
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                            }
+                    } else if (currentRole == AppRole.ADMIN) {
+                        item {
+                            ServiceMenuCard(
+                                title = "Classes, Promotion & Section Data Cleanup",
+                                subtitle = "Create classes/sections, promote students & manage old section data",
+                                icon = Icons.Rounded.DomainAdd,
+                                useSimpleVectorIcon = true,
+                                onClick = { subRoute = FormsSubRoute.CLASS_MANAGER }
+                            )
+                            ServiceMenuCard(
+                                title = "Student Data Control (Verify / Block / Edit)",
+                                subtitle = "Verify class logins, edit student roster or call parent",
+                                icon = Icons.Rounded.VerifiedUser,
+                                useSimpleVectorIcon = true,
+                                onClick = { subRoute = FormsSubRoute.STUDENT_CONTROL }
+                            )
+                            ServiceMenuCard(
+                                title = "Marks & Auto Report Card Engine",
+                                subtitle = "Review subject marks, approve & publish class report cards",
+                                icon = Icons.Rounded.Grade,
+                                useSimpleVectorIcon = true,
+                                onClick = { subRoute = FormsSubRoute.MARKS_AUTOMATION }
+                            )
+                            ServiceMenuCard(
+                                title = "Staff & HR Management",
+                                subtitle = "Staff profiles, attendance register & leave approvals",
+                                icon = Icons.Rounded.Badge,
+                                useSimpleVectorIcon = true,
+                                isSecondaryAccent = true,
+                                onClick = {
+                                    staffHrInitialTab = 0
+                                    subRoute = FormsSubRoute.STAFF_HR
+                                }
+                            )
+                            ServiceMenuCard(
+                                title = "Staff Leave Applications",
+                                subtitle = "Approve or reject pending staff leave requests",
+                                icon = Icons.Rounded.EventBusy,
+                                useSimpleVectorIcon = true,
+                                isSecondaryAccent = true,
+                                onClick = {
+                                    staffHrInitialTab = 2
+                                    subRoute = FormsSubRoute.STAFF_HR
+                                }
+                            )
+                            ServiceMenuCard(
+                                title = "Teacher Substitution Hub",
+                                subtitle = "Assign free substitute teachers for absent staff periods",
+                                icon = Icons.Rounded.SwapHoriz,
+                                useSimpleVectorIcon = true,
+                                isSecondaryAccent = true,
+                                onClick = { subRoute = FormsSubRoute.SUBSTITUTION_HUB }
+                            )
+                            ServiceMenuCard(
+                                title = "Holiday Calendar Publisher",
+                                subtitle = "Declare Total School, Class-specific or Section-specific holidays",
+                                icon = Icons.Rounded.CalendarMonth,
+                                useSimpleVectorIcon = true,
+                                isSecondaryAccent = true,
+                                onClick = { subRoute = FormsSubRoute.CALENDAR }
+                            )
+                            ServiceMenuCard(
+                                title = "Sibling Admissions Leads",
+                                subtitle = "Track other-school sibling records & admission offers",
+                                icon = Icons.Rounded.FamilyRestroom,
+                                useSimpleVectorIcon = true,
+                                onClick = { subRoute = FormsSubRoute.ADMIN_SIBLINGS }
+                            )
+                            ServiceMenuCard(
+                                title = "Staff Request Approvals",
+                                subtitle = "Review and approve school service requests",
+                                icon = Icons.Rounded.FactCheck,
+                                useSimpleVectorIcon = true,
+                                isSecondaryAccent = true,
+                                onClick = { subRoute = FormsSubRoute.ADMIN_REVIEW }
+                            )
+                            ServiceMenuCard(
+                                title = "Fee Structure",
+                                subtitle = "View term-wise school fee breakdown",
+                                icon = Icons.Default.CurrencyRupee,
+                                onClick = { subRoute = FormsSubRoute.FEES }
+                            )
                         }
-
+                    } else {
                         item {
                             ServiceMenuCard(
                                 title = "Fee Structure",

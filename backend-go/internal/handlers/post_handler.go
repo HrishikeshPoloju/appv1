@@ -113,6 +113,7 @@ func (h *PostHandler) ListPosts(w http.ResponseWriter, r *http.Request) {
 	query := `
 		SELECT p.id, p.school_id, p.author_id, COALESCE(u.full_name, 'School Admin'), p.title, p.content, p.category,
 		       p.target_type, COALESCE(p.target_audience, 'Entire School'), COALESCE(p.image_url, ''),
+		       COALESCE(p.attachments, '[]'::jsonb),
 		       p.starts_at, COALESCE(p.expires_at, p.created_at + INTERVAL '24 hours') AS effective_expires_at,
 		       p.is_pinned, p.created_at
 		FROM posts p
@@ -138,11 +139,13 @@ func (h *PostHandler) ListPosts(w http.ResponseWriter, r *http.Request) {
 	posts := make([]models.Post, 0)
 	for rows.Next() {
 		var p models.Post
+		var attachmentsRaw []byte
 		if err := rows.Scan(
 			&p.ID, &p.SchoolID, &p.AuthorID, &p.AuthorName, &p.Title, &p.Content, &p.Category,
-			&p.TargetType, &p.TargetAudience, &p.ImageURL,
+			&p.TargetType, &p.TargetAudience, &p.ImageURL, &attachmentsRaw,
 			&p.StartsAt, &p.ExpiresAt, &p.IsPinned, &p.CreatedAt,
 		); err == nil {
+			p.Attachments = extractJSONURLList(attachmentsRaw)
 			p.Status = computeNoticeStatus(p.StartsAt, p.ExpiresAt, now)
 			// Never return expired notices to any role
 			if p.Status == "EXPIRED" {

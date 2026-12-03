@@ -222,6 +222,11 @@ func (h *AuthHandler) GetClassStudents(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *AuthHandler) UpdateStudentVerification(w http.ResponseWriter, r *http.Request) {
+	if !isStaffRequest(r) {
+		sendJSON(w, http.StatusForbidden, models.ApiResponse{Success: false, Error: "Only School Admin or Teachers can update student verification"})
+		return
+	}
+	schoolID := getSchoolIDFromRequest(r)
 	studentID := chi.URLParam(r, "studentId")
 	var req struct {
 		Status             string `json:"status"`
@@ -242,9 +247,9 @@ func (h *AuthHandler) UpdateStudentVerification(w http.ResponseWriter, r *http.R
 	query := `
 		UPDATE users
 		SET verification_status = $1, blocked_reason = $2, verified_by = COALESCE(NULLIF($3, ''), verified_by), updated_at = now()
-		WHERE id::text = $4 OR student_code = $4
+		WHERE school_id = $5 AND (id::text = $4 OR student_code = $4)
 	`
-	_, _ = h.db.Pool.Exec(r.Context(), query, status, req.BlockedReason, req.VerifiedBy, studentID)
+	_, _ = h.db.Pool.Exec(r.Context(), query, status, req.BlockedReason, req.VerifiedBy, studentID, schoolID)
 
 	sendJSON(w, http.StatusOK, models.ApiResponse{
 		Success: true,
@@ -253,13 +258,18 @@ func (h *AuthHandler) UpdateStudentVerification(w http.ResponseWriter, r *http.R
 }
 
 func (h *AuthHandler) VerifyAllClass(w http.ResponseWriter, r *http.Request) {
+	if !isStaffRequest(r) {
+		sendJSON(w, http.StatusForbidden, models.ApiResponse{Success: false, Error: "Only School Admin or Teachers can verify class students"})
+		return
+	}
+	schoolID := getSchoolIDFromRequest(r)
 	classID := chi.URLParam(r, "classId")
 	query := `
 		UPDATE users
 		SET verification_status = 'VERIFIED', updated_at = now()
-		WHERE class_id = $1 AND role = 'STUDENT'
+		WHERE school_id = $2 AND class_id = $1 AND role = 'STUDENT'
 	`
-	_, _ = h.db.Pool.Exec(r.Context(), query, classID)
+	_, _ = h.db.Pool.Exec(r.Context(), query, classID, schoolID)
 
 	sendJSON(w, http.StatusOK, models.ApiResponse{
 		Success: true,
@@ -300,6 +310,11 @@ func (h *AuthHandler) UpdateStudentProfile(w http.ResponseWriter, r *http.Reques
 }
 
 func (h *AuthHandler) UpdateStudentClassSection(w http.ResponseWriter, r *http.Request) {
+	if !isStaffRequest(r) {
+		sendJSON(w, http.StatusForbidden, models.ApiResponse{Success: false, Error: "Only School Admin or Teachers can update student roster records"})
+		return
+	}
+	schoolID := getSchoolIDFromRequest(r)
 	studentID := chi.URLParam(r, "studentId")
 	var req struct {
 		FullName    string `json:"full_name"`
@@ -327,11 +342,11 @@ func (h *AuthHandler) UpdateStudentClassSection(w http.ResponseWriter, r *http.R
 		    parent_email = COALESCE(NULLIF($7, ''), parent_email),
 		    address = COALESCE(NULLIF($8, ''), address),
 		    updated_at = now()
-		WHERE id::text = $9 OR student_code = $9
+		WHERE school_id = $10 AND (id::text = $9 OR student_code = $9)
 	`
 	_, _ = h.db.Pool.Exec(r.Context(), query,
 		req.FullName, req.RollNo, classID, req.ClassName, req.Section,
-		req.ParentPhone, req.ParentEmail, req.Address, studentID,
+		req.ParentPhone, req.ParentEmail, req.Address, studentID, schoolID,
 	)
 
 	sendJSON(w, http.StatusOK, models.ApiResponse{
@@ -357,6 +372,20 @@ func isAdminRequest(r *http.Request) bool {
 	return role == "ADMIN"
 }
 
+func isStaffRequest(r *http.Request) bool {
+	if isAdminRequest(r) {
+		return true
+	}
+	if user := middleware.GetUserFromContext(r.Context()); user != nil && user.Role == models.RoleTeacher {
+		return true
+	}
+	role := strings.ToUpper(strings.TrimSpace(r.Header.Get("x-user-role")))
+	if role == "" {
+		role = strings.ToUpper(strings.TrimSpace(r.Header.Get("x-role")))
+	}
+	return role == "TEACHER"
+}
+
 func (h *AuthHandler) ListClasses(w http.ResponseWriter, r *http.Request) {
 	schoolID := strings.TrimSpace(r.Header.Get("x-school-id"))
 	if schoolID == "" {
@@ -372,7 +401,7 @@ func (h *AuthHandler) ListClasses(w http.ResponseWriter, r *http.Request) {
 	}
 
 	rows, err := h.db.Pool.Query(r.Context(), `
-		SELECT c.id::text, c.name, COALESCE(c.section, 'A'),
+		SELECT c.id::text, c.name, COALESCE(c.section, 'A'), COALESCE(c.subjects, '[]'::jsonb),
 		       (SELECT COUNT(*) FROM users u WHERE u.school_id = c.school_id AND u.role = 'STUDENT' AND LOWER(u.class_name) = LOWER(c.name) AND LOWER(COALESCE(u.section, 'A')) = LOWER(COALESCE(c.section, 'A')))
 		FROM classes c
 		WHERE c.school_id = $1
@@ -387,15 +416,22 @@ func (h *AuthHandler) ListClasses(w http.ResponseWriter, r *http.Request) {
 		defer rows.Close()
 		for rows.Next() {
 			var id, name, section string
+			var subjectsRaw []byte
 			var studentCount int
-			if scanErr := rows.Scan(&id, &name, &section, &studentCount); scanErr == nil {
+			if scanErr := rows.Scan(&id, &name, &section, &subjectsRaw, &studentCount); scanErr == nil {
 				classID := BuildCanonicalClassID(name, section)
+				var subjects []string
+				_ = json.Unmarshal(subjectsRaw, &subjects)
+				if subjects == nil {
+					subjects = []string{}
+				}
 				list = append(list, map[string]interface{}{
 					"id":           classID,
 					"db_uuid":      id,
 					"name":         fmt.Sprintf("%s – Section %s", name, section),
 					"class_name":   name,
 					"section":      section,
+					"subjects":     subjects,
 					"studentCount": studentCount,
 				})
 			}
@@ -456,26 +492,41 @@ func (h *AuthHandler) CreateClass(w http.ResponseWriter, r *http.Request) {
 	}
 
 	subjects := req.Subjects
+	_, siblingSectionIDs := resolveClassSectionsForSchool(r.Context(), h.db, schoolID, classID)
 	if len(subjects) == 0 {
-		subjects = []string{"Telugu", "Hindi", "English", "Mathematics", "Physics", "Chemistry", "Biology", "Social Studies"}
+		// Inherit existing subjects configured for other sections of this class in this school
+		existing := syncClassSubjectsColumn(r.Context(), h.db, schoolID, "", siblingSectionIDs)
+		if len(existing) > 0 {
+			subjects = existing
+		} else {
+			subjects = []string{"Telugu", "Hindi", "English", "Mathematics", "Physics", "Chemistry", "Biology", "Social Studies"}
+		}
 	}
 	for _, sub := range subjects {
-		_, _ = h.db.Pool.Exec(r.Context(), `
-			INSERT INTO class_subjects (school_id, class_id, subject_name, default_max_marks)
-			VALUES ($1, $2, $3, 100.0)
-			ON CONFLICT (school_id, class_id, subject_name) DO NOTHING
-		`, schoolID, classID, sub)
+		cleanSub := strings.TrimSpace(sub)
+		if cleanSub == "" {
+			continue
+		}
+		for _, secID := range siblingSectionIDs {
+			_, _ = h.db.Pool.Exec(r.Context(), `
+				INSERT INTO class_subjects (school_id, class_id, subject_name, default_max_marks)
+				VALUES ($1::uuid, $2, $3, 100.0)
+				ON CONFLICT (school_id, class_id, subject_name) DO NOTHING
+			`, schoolID, secID, cleanSub)
+		}
 	}
+	syncedSubjects := syncClassSubjectsColumn(r.Context(), h.db, schoolID, className, siblingSectionIDs)
 
 	sendJSON(w, http.StatusCreated, models.ApiResponse{
 		Success: true,
-		Message: fmt.Sprintf("Created %s – Section %s with %d subjects in database", className, section, len(subjects)),
+		Message: fmt.Sprintf("Created %s – Section %s with %d subjects in database", className, section, len(syncedSubjects)),
 		Data: map[string]interface{}{
 			"id":           classID,
 			"db_uuid":      dbUUID,
 			"class_name":   className,
 			"section":      section,
 			"name":         fmt.Sprintf("%s – Section %s", className, section),
+			"subjects":     syncedSubjects,
 			"studentCount": 0,
 		},
 	})
@@ -629,6 +680,10 @@ func (h *AuthHandler) DeleteClass(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *AuthHandler) PromoteClass(w http.ResponseWriter, r *http.Request) {
+	if !isAdminRequest(r) {
+		sendJSON(w, http.StatusForbidden, models.ApiResponse{Success: false, Error: "Only School Admin can promote classes"})
+		return
+	}
 	fromClassID := chi.URLParam(r, "classId")
 	schoolID := getSchoolIDFromRequest(r)
 	var req struct {
@@ -659,6 +714,10 @@ func (h *AuthHandler) PromoteClass(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *AuthHandler) SelectiveCleanup(w http.ResponseWriter, r *http.Request) {
+	if !isAdminRequest(r) {
+		sendJSON(w, http.StatusForbidden, models.ApiResponse{Success: false, Error: "Only School Admin can run selective section cleanup"})
+		return
+	}
 	classID := chi.URLParam(r, "classId")
 	schoolID := getSchoolIDFromRequest(r)
 	var req struct {

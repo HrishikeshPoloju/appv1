@@ -74,6 +74,10 @@ func (h *TeacherHandler) ListStaff(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *TeacherHandler) UpsertStaff(w http.ResponseWriter, r *http.Request) {
+	if !isStaffRequest(r) {
+		sendJSON(w, http.StatusForbidden, models.ApiResponse{Success: false, Error: "Only School Admin or Staff can add or update staff profiles"})
+		return
+	}
 	schoolID := getSchoolIDFromRequest(r)
 	var req struct {
 		ID              string `json:"id"`
@@ -346,6 +350,10 @@ func (h *TeacherHandler) StaffCheckOut(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *TeacherHandler) AdminMarkStaffAttendance(w http.ResponseWriter, r *http.Request) {
+	if !isAdminRequest(r) {
+		sendJSON(w, http.StatusForbidden, models.ApiResponse{Success: false, Error: "Only School Admin can override staff attendance"})
+		return
+	}
 	schoolID := getSchoolIDFromRequest(r)
 	var req struct {
 		StaffID   string `json:"staff_id"`
@@ -498,6 +506,10 @@ func (h *TeacherHandler) ApplyStaffLeave(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *TeacherHandler) UpdateStaffLeaveStatus(w http.ResponseWriter, r *http.Request) {
+	if !isAdminRequest(r) {
+		sendJSON(w, http.StatusForbidden, models.ApiResponse{Success: false, Error: "Only School Admin can approve or reject staff leaves"})
+		return
+	}
 	schoolID := getSchoolIDFromRequest(r)
 	leaveID := chi.URLParam(r, "leaveId")
 	var req struct {
@@ -629,6 +641,10 @@ func (h *TeacherHandler) SubmitStudentLeave(w http.ResponseWriter, r *http.Reque
 }
 
 func (h *TeacherHandler) UpdateStudentLeaveStatus(w http.ResponseWriter, r *http.Request) {
+	if !isStaffRequest(r) {
+		sendJSON(w, http.StatusForbidden, models.ApiResponse{Success: false, Error: "Only School Admin or Teachers can update student leave status"})
+		return
+	}
 	schoolID := getSchoolIDFromRequest(r)
 	leaveID := chi.URLParam(r, "leaveId")
 	var req struct {
@@ -748,6 +764,10 @@ func (h *TeacherHandler) SubmitAbsenceExplanation(w http.ResponseWriter, r *http
 }
 
 func (h *TeacherHandler) ApproveAbsenceExplanation(w http.ResponseWriter, r *http.Request) {
+	if !isStaffRequest(r) {
+		sendJSON(w, http.StatusForbidden, models.ApiResponse{Success: false, Error: "Only School Admin or Teachers can approve absence explanations"})
+		return
+	}
 	schoolID := getSchoolIDFromRequest(r)
 	explID := chi.URLParam(r, "explanationId")
 	if isValidUUID(explID) {
@@ -820,6 +840,10 @@ func (h *TeacherHandler) ListSubstitutions(w http.ResponseWriter, r *http.Reques
 }
 
 func (h *TeacherHandler) CreateSubstitution(w http.ResponseWriter, r *http.Request) {
+	if !isStaffRequest(r) {
+		sendJSON(w, http.StatusForbidden, models.ApiResponse{Success: false, Error: "Only School Admin or Teachers can create substitutions"})
+		return
+	}
 	schoolID := getSchoolIDFromRequest(r)
 	var req struct {
 		AbsentTeacherName    string   `json:"absent_teacher_name"`
@@ -861,6 +885,10 @@ func (h *TeacherHandler) CreateSubstitution(w http.ResponseWriter, r *http.Reque
 }
 
 func (h *TeacherHandler) AssignSubstitute(w http.ResponseWriter, r *http.Request) {
+	if !isStaffRequest(r) {
+		sendJSON(w, http.StatusForbidden, models.ApiResponse{Success: false, Error: "Only School Admin or Teachers can assign substitutes"})
+		return
+	}
 	schoolID := getSchoolIDFromRequest(r)
 	subID := chi.URLParam(r, "subId")
 	var req struct {
@@ -933,6 +961,10 @@ func (h *TeacherHandler) ListHolidays(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *TeacherHandler) CreateHoliday(w http.ResponseWriter, r *http.Request) {
+	if !isStaffRequest(r) {
+		sendJSON(w, http.StatusForbidden, models.ApiResponse{Success: false, Error: "Only School Admin or Teachers can publish holidays"})
+		return
+	}
 	schoolID := getSchoolIDFromRequest(r)
 	var req struct {
 		Title         string `json:"title"`
@@ -979,6 +1011,10 @@ func (h *TeacherHandler) CreateHoliday(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *TeacherHandler) DeleteHoliday(w http.ResponseWriter, r *http.Request) {
+	if !isStaffRequest(r) {
+		sendJSON(w, http.StatusForbidden, models.ApiResponse{Success: false, Error: "Only School Admin or Teachers can delete holidays"})
+		return
+	}
 	schoolID := getSchoolIDFromRequest(r)
 	holidayID := chi.URLParam(r, "holidayId")
 	if isValidUUID(holidayID) {

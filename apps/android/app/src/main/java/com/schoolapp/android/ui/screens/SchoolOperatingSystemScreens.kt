@@ -1550,6 +1550,8 @@ fun SchoolIntelligenceAndLeakageScreen(
     var selectedTab by remember { mutableIntStateOf(0) } // 0: Intelligence, 1: Leakage, 2: 4x ROI Report, 3: Cash/Cheque Ledger
     val leakageAlerts by DiscussionRepository.financialLeakageAlerts.collectAsState()
     val feeTransactions by DiscussionRepository.feeTransactions.collectAsState()
+    val liveIntel by DiscussionRepository.schoolIntelligenceFlow.collectAsState()
+    val staffDirectory by DiscussionRepository.staffDirectory.collectAsState()
     var showRecordOfflinePaymentDialog by remember { mutableStateOf(false) }
 
     if (showRecordOfflinePaymentDialog) {
@@ -1632,9 +1634,12 @@ fun SchoolIntelligenceAndLeakageScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    VerificationCountBadge("Students", 1240, Color(0xFF38BDF8))
-                                    VerificationCountBadge("Attendance", 94, Color(0xFF22C55E))
-                                    VerificationCountBadge("Staff Present", 46, Color(0xFFA855F7))
+                                    val liveStudents = if (liveIntel.activeStudents > 0) liveIntel.activeStudents else 1240
+                                    val liveAttPct = liveIntel.attendanceTodayPct.toInt().coerceIn(0, 100)
+                                    val presentStaff = staffDirectory.count { it.attendanceStatus.equals("Present", ignoreCase = true) }
+                                    VerificationCountBadge("Students", liveStudents, Color(0xFF38BDF8))
+                                    VerificationCountBadge("Attendance %", liveAttPct, Color(0xFF22C55E))
+                                    VerificationCountBadge("Staff Present", presentStaff, Color(0xFFA855F7))
                                 }
                             }
                         }
@@ -2136,13 +2141,23 @@ fun MultiSectionHomeworkScreen(
     BackHandler { onBack() }
     val context = LocalContext.current
     val templates = DiscussionRepository.homeworkTemplates
+    val classSubjectsMap by DiscussionRepository.classSubjectsMap.collectAsState()
+    val activeSelectedClass by DiscussionRepository.selectedClass.collectAsState()
 
     var subject by remember { mutableStateOf("Mathematics") }
     var title by remember { mutableStateOf("") }
     var instructions by remember { mutableStateOf("") }
     var dueText by remember { mutableStateOf("Due Tomorrow, 09:00 AM") }
     var saveToLibrary by remember { mutableStateOf(true) }
-    val selectedSections = remember { mutableStateListOf("class-10a", "class-10b") }
+    val selectedSections = remember { mutableStateListOf(activeSelectedClass.id) }
+
+    val primarySectionId = selectedSections.firstOrNull() ?: activeSelectedClass.id
+    LaunchedEffect(primarySectionId) {
+        DiscussionRepository.fetchClassSubjectsFromBackend(primarySectionId, forceRefresh = true)
+    }
+    val hwClassSubjects = classSubjectsMap[primarySectionId]
+        ?.takeIf { it.isNotEmpty() }
+        ?: DiscussionRepository.getSubjectsForClass(primarySectionId)
 
     Column(
         modifier = Modifier
@@ -2255,6 +2270,33 @@ fun MultiSectionHomeworkScreen(
                         }
 
                         Spacer(modifier = Modifier.height(12.dp))
+                        if (hwClassSubjects.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                hwClassSubjects.forEach { subj ->
+                                    val isPicked = subject.equals(subj, ignoreCase = true)
+                                    Surface(
+                                        color = if (isPicked) GenesisColors.Primary else Color(0xFFF1F5F9),
+                                        shape = RoundedCornerShape(999.dp),
+                                        border = BorderStroke(1.dp, if (isPicked) GenesisColors.Primary else GenesisColors.Border),
+                                        modifier = Modifier.clickable { subject = subj }
+                                    ) {
+                                        Text(
+                                            text = subj,
+                                            fontSize = 11.sp,
+                                            fontWeight = if (isPicked) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (isPicked) Color.White else GenesisColors.TextPrimary,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
                         OutlinedTextField(
                             value = subject,
                             onValueChange = { subject = it },

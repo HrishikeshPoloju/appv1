@@ -296,8 +296,8 @@ fun MistakeAnalysisScreen(
     var mistakeNote by remember { mutableStateOf("") }
 
     // Photo capture / gallery
-    var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
-    var capturedBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var selectedImageUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var capturedBitmaps by remember { mutableStateOf<List<Bitmap>>(emptyList()) }
 
     // Customizations
     var selectedFixMode by remember { mutableStateOf(MistakeFixMode.FIX_WITH_EXAMPLE) }
@@ -312,13 +312,13 @@ fun MistakeAnalysisScreen(
     }
 
     val galleryLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            // Pass system content URI directly — do not store any copy on disk
-            selectedImageUri = uri
-            capturedBitmap = null
-            Toast.makeText(context, "Answer sheet selected from Gallery", Toast.LENGTH_SHORT).show()
+        contract = ActivityResultContracts.GetMultipleContents()
+    ) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) {
+            // Pass system content URIs directly — do not store any copy on disk
+            selectedImageUris = (selectedImageUris + uris).distinct()
+            val msg = if (uris.size == 1) "1 answer sheet photo added" else "${uris.size} answer sheet photos added"
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -327,13 +327,12 @@ fun MistakeAnalysisScreen(
     ) { bitmap: Bitmap? ->
         if (bitmap != null) {
             // Keep only in memory until ChatGPT redirect — never persist to disk
-            capturedBitmap = bitmap
-            selectedImageUri = null
-            Toast.makeText(context, "Answer sheet photo captured!", Toast.LENGTH_SHORT).show()
+            capturedBitmaps = capturedBitmaps + bitmap
+            Toast.makeText(context, "Answer sheet photo added (${selectedImageUris.size + capturedBitmaps.size} total)", Toast.LENGTH_SHORT).show()
         }
     }
 
-    val hasPhoto = selectedImageUri != null || capturedBitmap != null
+    val hasPhoto = selectedImageUris.isNotEmpty() || capturedBitmaps.isNotEmpty()
 
     val currentPrompt = remember(
         targetClassName,
@@ -365,12 +364,12 @@ fun MistakeAnalysisScreen(
     ) {
         val finalSubject = overrideSubject ?: selectedSubject
         val finalNote = (overrideNote ?: mistakeNote).trim()
-        val effectiveUri = selectedImageUri ?: capturedBitmap?.let { createTransientShareUri(context, it) }
+        val allShareUris = selectedImageUris + createTransientShareUris(context, capturedBitmaps)
 
-        if (finalNote.isBlank() && effectiveUri == null) {
+        if (finalNote.isBlank() && allShareUris.isEmpty()) {
             Toast.makeText(
                 context,
-                "Please attach an answer sheet photo, speak, or type your mistake",
+                "Please attach answer sheet photo(s), speak, or type your mistake",
                 Toast.LENGTH_SHORT
             ).show()
             return
@@ -385,19 +384,19 @@ fun MistakeAnalysisScreen(
             mistakeCategory = selectedMistakeCategory,
             fixMode = selectedFixMode,
             toneOption = selectedTone,
-            hasPhoto = effectiveUri != null
+            hasPhoto = allShareUris.isNotEmpty()
         )
 
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("ChatGPT Mistake Fix Prompt", prompt))
 
-        val toastMsg = if (effectiveUri != null) {
-            "Opening ChatGPT with sheet photo (prompt copied — paste if needed)"
-        } else {
-            "Opening ChatGPT (${selectedFixMode.shortLabel})..."
+        val toastMsg = when {
+            allShareUris.size > 1 -> "Opening ChatGPT with ${allShareUris.size} answer sheet photos (prompt copied — paste if needed)"
+            allShareUris.size == 1 -> "Opening ChatGPT with sheet photo (prompt copied — paste if needed)"
+            else -> "Opening ChatGPT (${selectedFixMode.shortLabel})..."
         }
         Toast.makeText(context, toastMsg, Toast.LENGTH_SHORT).show()
-        onOpenChatGPT(prompt, effectiveUri)
+        openChatGptWithImages(context, prompt, allShareUris)
     }
 
     Column(
@@ -802,59 +801,20 @@ fun MistakeAnalysisScreen(
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     if (hasPhoto) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            if (capturedBitmap != null) {
-                                                Image(
-                                                    bitmap = capturedBitmap!!.asImageBitmap(),
-                                                    contentDescription = "Answer sheet photo",
-                                                    contentScale = ContentScale.Crop,
-                                                    modifier = Modifier
-                                                        .size(54.dp)
-                                                        .clip(RoundedCornerShape(10.dp))
-                                                        .border(1.dp, GenesisColors.Border, RoundedCornerShape(10.dp))
-                                                )
-                                            } else if (selectedImageUri != null) {
-                                                AsyncImage(
-                                                    model = selectedImageUri,
-                                                    contentDescription = "Answer sheet photo",
-                                                    contentScale = ContentScale.Crop,
-                                                    modifier = Modifier
-                                                        .size(54.dp)
-                                                        .clip(RoundedCornerShape(10.dp))
-                                                        .border(1.dp, GenesisColors.Border, RoundedCornerShape(10.dp))
-                                                )
+                                        MultiPhotoPreviewStrip(
+                                            imageUris = selectedImageUris,
+                                            capturedBitmaps = capturedBitmaps,
+                                            subtitle = "ChatGPT will check all attached pages & explain mistakes",
+                                            accentColor = GenesisColors.Success,
+                                            onRemoveUri = { uri -> selectedImageUris = selectedImageUris - uri },
+                                            onRemoveBitmap = { idx ->
+                                                capturedBitmaps = capturedBitmaps.filterIndexed { i, _ -> i != idx }
+                                            },
+                                            onClearAll = {
+                                                selectedImageUris = emptyList()
+                                                capturedBitmaps = emptyList()
                                             }
-                                            Spacer(modifier = Modifier.width(12.dp))
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = "Answer sheet attached!",
-                                                    fontSize = 13.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = GenesisColors.Success
-                                                )
-                                                Text(
-                                                    text = "ChatGPT will check this photo and explain your mistake",
-                                                    fontSize = 11.sp,
-                                                    color = GenesisColors.TextSecondary,
-                                                    lineHeight = 15.sp
-                                                )
-                                            }
-                                            IconButton(
-                                                onClick = {
-                                                    selectedImageUri = null
-                                                    capturedBitmap = null
-                                                }
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Close,
-                                                    contentDescription = "Remove photo",
-                                                    tint = GenesisColors.Emergency
-                                                )
-                                            }
-                                        }
+                                        )
                                     } else {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Box(

@@ -134,6 +134,10 @@ func (h *SchoolHandler) ResolveSchool(w http.ResponseWriter, r *http.Request) {
 
 // POST /api/v1/schools (Create a new school + dynamic branding + unique per-role secret codes + default Class 1..10 Sections A..E)
 func (h *SchoolHandler) CreateSchool(w http.ResponseWriter, r *http.Request) {
+	if !isAdminRequest(r) {
+		sendJSON(w, http.StatusForbidden, models.ApiResponse{Success: false, Error: "Only School Admin can onboard a new school"})
+		return
+	}
 	var req struct {
 		Name              string  `json:"name"`
 		SchoolCode        string  `json:"school_code"`
@@ -240,10 +244,19 @@ func (h *SchoolHandler) CreateSchool(w http.ResponseWriter, r *http.Request) {
 
 // PUT /api/v1/schools/{schoolId} (Update school name, tagline, logo, brand colors, or rotate role access codes dynamically)
 func (h *SchoolHandler) UpdateSchoolBranding(w http.ResponseWriter, r *http.Request) {
+	if !isAdminRequest(r) {
+		sendJSON(w, http.StatusForbidden, models.ApiResponse{Success: false, Error: "Only School Admin can update school branding and secret codes"})
+		return
+	}
+	callerSchoolID := getSchoolIDFromRequest(r)
 	schoolParam := chi.URLParam(r, "schoolId")
 	existing, err := h.lookupSchool(r.Context(), schoolParam)
 	if err != nil {
 		sendJSON(w, http.StatusNotFound, models.ApiResponse{Success: false, Error: "School not found"})
+		return
+	}
+	if callerSchoolID != "" && existing.ID != callerSchoolID {
+		sendJSON(w, http.StatusForbidden, models.ApiResponse{Success: false, Error: "You can only update settings for your own school"})
 		return
 	}
 

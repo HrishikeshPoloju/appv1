@@ -87,6 +87,7 @@ func main() {
 	referralHandler := handlers.NewReferralHandler(db)
 	teacherHandler := handlers.NewTeacherHandler(db)
 	schoolHandler := handlers.NewSchoolHandler(db, authMiddleware)
+	bundleHandler := handlers.NewBundleHandler(db)
 
 	// Router setup
 	r := chi.NewRouter()
@@ -95,6 +96,7 @@ func main() {
 	r.Use(chimw.RealIP)
 	r.Use(middleware.RequestLogger)
 	r.Use(chimw.Recoverer)
+	r.Use(chimw.Compress(5, "application/json", "text/plain", "text/html"))
 	r.Use(chimw.Timeout(60 * time.Second))
 
 	// CORS configuration
@@ -131,21 +133,23 @@ func main() {
 	r.Post("/api/v1/auth/verify-role-code", schoolHandler.VerifyRoleAccessCode)
 	r.Get("/api/v1/schools", schoolHandler.ListSchools)
 	r.Get("/api/v1/schools/resolve", schoolHandler.ResolveSchool)
-	r.Post("/api/v1/schools", schoolHandler.CreateSchool)
-	r.Put("/api/v1/schools/{schoolId}", schoolHandler.UpdateSchoolBranding)
 	r.Get("/api/v1/classes", authHandler.ListClasses)
 	r.Get("/api/v1/media/view", mediaHandler.ViewFile)
 
-	// Public Referral endpoints
+	// Public Referral submission endpoints
 	r.Post("/api/v1/public/referrals/lead", referralHandler.SubmitPublicLead)
 	r.Post("/api/v1/siblings/submit", referralHandler.SubmitSibling)
 	r.Post("/api/v1/siblings", referralHandler.SubmitSibling)
-	r.Get("/api/v1/admin/siblings", referralHandler.ListSiblings)
-	r.Patch("/api/v1/admin/siblings/{siblingId}/status", referralHandler.UpdateSiblingStatus)
 
 	// Authenticated & Mobile App API routes
 	r.Group(func(api chi.Router) {
 		api.Use(authMiddleware.AuthenticateOrStudent)
+
+		// Authenticated School Onboarding / Branding & Admin Siblings CRM
+		api.Post("/api/v1/schools", schoolHandler.CreateSchool)
+		api.Put("/api/v1/schools/{schoolId}", schoolHandler.UpdateSchoolBranding)
+		api.Get("/api/v1/admin/siblings", referralHandler.ListSiblings)
+		api.Patch("/api/v1/admin/siblings/{siblingId}/status", referralHandler.UpdateSiblingStatus)
 
 		// Posts & Announcements
 		api.Get("/api/v1/posts", postHandler.ListPosts)
@@ -166,6 +170,9 @@ func main() {
 		api.Post("/api/v1/discussions/{discussionId}/replies", discussionHandler.AddReply)
 		api.Put("/api/v1/discussions/{discussionId}/replies/{replyId}", discussionHandler.UpdateReply)
 		api.Delete("/api/v1/discussions/{discussionId}/replies/{replyId}", discussionHandler.DeleteReply)
+
+		// Single-trip class bundle (replaces 6-8 separate class switch calls)
+		api.Get("/api/v1/classes/{classId}/bundle", bundleHandler.GetClassBundle)
 
 		// Academic Notes, Materials & Homework
 		api.Get("/api/v1/classes/{classId}/notes", academicHandler.ListNotes)
@@ -200,6 +207,7 @@ func main() {
 		api.Post("/api/v1/exams/{examId}/subjects", examHandler.UpsertExamSubject)
 		api.Post("/api/v1/exams/{examId}/marks", examHandler.UpsertStudentExamMarks)
 		api.Post("/api/v1/classes/{classId}/exam-marks", examHandler.UpsertStudentExamMarks)
+		api.Post("/api/v1/classes/{classId}/exam-results/approve", examHandler.ApproveExamResults)
 
 		// Attendance (Class Roll Call & Student Yearly Summary)
 		api.Post("/api/v1/attendance", attendanceHandler.RecordAttendance)

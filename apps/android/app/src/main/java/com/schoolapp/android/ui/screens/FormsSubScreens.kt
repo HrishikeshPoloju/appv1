@@ -49,24 +49,27 @@ fun LeaveApplicationScreen(
     var startDate by remember { mutableStateOf("") }
     var endDate by remember { mutableStateOf("") }
     var reason by remember { mutableStateOf("") }
-    var attachedDocName by remember { mutableStateOf<String?>(null) }
+    var attachedDocNames by remember { mutableStateOf<List<String>>(emptyList()) }
     var isSubmitted by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
 
     val docPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            var displayName = "Supporting_Document"
-            runCatching {
-                context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                        if (idx >= 0) displayName = cursor.getString(idx) ?: displayName
+        contract = ActivityResultContracts.GetMultipleContents()
+    ) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) {
+            val resolvedNames = uris.mapIndexed { idx, uri ->
+                var displayName = "Supporting_File_${idx + 1}"
+                runCatching {
+                    context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            val idxCol = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                            if (idxCol >= 0) displayName = cursor.getString(idxCol) ?: displayName
+                        }
                     }
                 }
+                displayName
             }
-            attachedDocName = displayName
+            attachedDocNames = (attachedDocNames + resolvedNames).distinct()
         }
     }
 
@@ -228,12 +231,13 @@ fun LeaveApplicationScreen(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                Text("Supporting Medical / Leave Note (Optional)", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text("Supporting Medical / Leave Notes (Optional)", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 Spacer(modifier = Modifier.height(6.dp))
+                val hasDocs = attachedDocNames.isNotEmpty()
                 Surface(
-                    color = if (attachedDocName != null) Color(0xFFDCFCE7) else Color.White,
+                    color = if (hasDocs) Color(0xFFDCFCE7) else Color.White,
                     shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, if (attachedDocName != null) GenesisColors.Success else GenesisColors.Border),
+                    border = BorderStroke(1.dp, if (hasDocs) GenesisColors.Success else GenesisColors.Border),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
@@ -245,15 +249,19 @@ fun LeaveApplicationScreen(
                         modifier = Modifier.padding(horizontal = 12.dp)
                     ) {
                         Icon(
-                            if (attachedDocName != null) Icons.Default.CheckCircle else Icons.Default.UploadFile,
+                            if (hasDocs) Icons.Default.CheckCircle else Icons.Default.UploadFile,
                             contentDescription = null,
-                            tint = if (attachedDocName != null) GenesisColors.Success else GenesisColors.Primary,
+                            tint = if (hasDocs) GenesisColors.Success else GenesisColors.Primary,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = if (attachedDocName != null) "Attached: $attachedDocName" else "Select PDF or Photo from Phone",
-                            color = if (attachedDocName != null) GenesisColors.Success else GenesisColors.Primary,
+                            text = when {
+                                attachedDocNames.size > 1 -> "Attached ${attachedDocNames.size} files (${attachedDocNames.first()} + more)"
+                                attachedDocNames.size == 1 -> "Attached: ${attachedDocNames.first()} (tap to add more)"
+                                else -> "Select PDF(s) or Photo(s) from Phone"
+                            },
+                            color = if (hasDocs) GenesisColors.Success else GenesisColors.Primary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
                         )

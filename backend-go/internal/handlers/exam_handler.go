@@ -47,34 +47,128 @@ func computeGradeAndRemark(obtained, maxMarks float64) (string, string) {
 	}
 }
 
-// GetClassSubjects returns all subjects configured for a specific class section from PostgreSQL
+// resolveClassSectionsForSchool finds the owning class name (e.g. "Class 8") and EVERY canonical
+// section class_id (e.g. ["class-8a", "class-8b", "class-8c", ...]) strictly inside the given school_id.
+func resolveClassSectionsForSchool(ctx context.Context, db *database.DB, schoolID, rawClassID string) (string, []string) {
+	normRaw := strings.ToLower(strings.TrimSpace(rawClassID))
+	type rowItem struct {
+		name    string
+		section string
+		canonID string
+	}
+	rows, err := db.Pool.Query(ctx, `
+		SELECT name, COALESCE(section, 'A')
+		FROM classes
+		WHERE school_id = $1::uuid
+		ORDER BY section ASC
+	`, schoolID)
+	if err != nil {
+		return "", []string{rawClassID}
+	}
+	defer rows.Close()
+
+	all := make([]rowItem, 0)
+	matchedClassName := ""
+	for rows.Next() {
+		var name, sec string
+		if rows.Scan(&name, &sec) == nil {
+			cid := BuildCanonicalClassID(name, sec)
+			all = append(all, rowItem{name: name, section: sec, canonID: cid})
+			if strings.EqualFold(cid, normRaw) {
+				matchedClassName = name
+			}
+		}
+	}
+
+	sectionIDs := make([]string, 0)
+	seen := make(map[string]bool)
+	if matchedClassName != "" {
+		for _, item := range all {
+			if strings.EqualFold(item.name, matchedClassName) {
+				key := strings.ToLower(item.canonID)
+				if !seen[key] {
+					seen[key] = true
+					sectionIDs = append(sectionIDs, item.canonID)
+				}
+			}
+		}
+	}
+	if !seen[normRaw] && rawClassID != "" {
+		sectionIDs = append(sectionIDs, rawClassID)
+	}
+	return matchedClassName, sectionIDs
+}
+
+// syncClassSubjectsColumn refreshes classes.subjects JSONB column for EVERY section of a class in this school.
+func syncClassSubjectsColumn(ctx context.Context, db *database.DB, schoolID, className string, sectionClassIDs []string) []string {
+	names := make([]string, 0)
+	seen := make(map[string]bool)
+
+	rows, err := db.Pool.Query(ctx, `
+		SELECT subject_name
+		FROM class_subjects
+		WHERE school_id = $1::uuid AND class_id = ANY($2)
+		ORDER BY created_at ASC, subject_name ASC
+	`, schoolID, sectionClassIDs)
+	if err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var sub string
+			if rows.Scan(&sub) == nil {
+				clean := strings.TrimSpace(sub)
+				key := strings.ToLower(clean)
+				if clean != "" && !seen[key] {
+					seen[key] = true
+					names = append(names, clean)
+				}
+			}
+		}
+	}
+
+	if className != "" {
+		if rawJSON, jErr := json.Marshal(names); jErr == nil {
+			_, _ = db.Pool.Exec(ctx, `
+				UPDATE classes
+				SET subjects = $1::jsonb
+				WHERE school_id = $2::uuid AND LOWER(name) = LOWER($3)
+			`, string(rawJSON), schoolID, className)
+		}
+	}
+	return names
+}
+
+// GetClassSubjects returns all subjects configured for a class (across its sections) from PostgreSQL, isolated by school_id
 func (h *ExamHandler) GetClassSubjects(w http.ResponseWriter, r *http.Request) {
 	classID := strings.TrimSpace(chi.URLParam(r, "classId"))
 	if classID == "" {
 		classID = "class-10a"
 	}
-	schoolID := "00000000-0000-0000-0000-000000000001"
-	if user := middleware.GetUserFromContext(r.Context()); user != nil && user.SchoolID != "" {
-		schoolID = user.SchoolID
-	}
+	schoolID := getSchoolIDFromRequest(r)
+
+	className, sectionIDs := resolveClassSectionsForSchool(r.Context(), h.db, schoolID, classID)
 
 	query := `
 		SELECT id, school_id, class_id, subject_name, default_max_marks, created_at
 		FROM class_subjects
-		WHERE school_id = $1 AND class_id = $2
+		WHERE school_id = $1::uuid AND class_id = ANY($2)
 		ORDER BY created_at ASC, subject_name ASC
 	`
-	rows, err := h.db.Pool.Query(r.Context(), query, schoolID, classID)
+	rows, err := h.db.Pool.Query(r.Context(), query, schoolID, sectionIDs)
 	subjects := make([]models.ClassSubject, 0)
 	subjectNames := make([]string, 0)
+	seen := make(map[string]bool)
 
 	if err == nil {
 		defer rows.Close()
 		for rows.Next() {
 			var s models.ClassSubject
 			if scanErr := rows.Scan(&s.ID, &s.SchoolID, &s.ClassID, &s.SubjectName, &s.DefaultMaxMarks, &s.CreatedAt); scanErr == nil {
-				subjects = append(subjects, s)
-				subjectNames = append(subjectNames, s.SubjectName)
+				key := strings.ToLower(strings.TrimSpace(s.SubjectName))
+				if key != "" && !seen[key] {
+					seen[key] = true
+					subjects = append(subjects, s)
+					subjectNames = append(subjectNames, s.SubjectName)
+				}
 			}
 		}
 	}
@@ -82,14 +176,17 @@ func (h *ExamHandler) GetClassSubjects(w http.ResponseWriter, r *http.Request) {
 	sendJSON(w, http.StatusOK, models.ApiResponse{
 		Success: true,
 		Data: map[string]interface{}{
-			"class_id":      classID,
-			"subjects":      subjects,
-			"subject_names": subjectNames,
+			"class_id":           classID,
+			"class_name":         className,
+			"affected_class_ids": sectionIDs,
+			"subjects":           subjects,
+			"subject_names":      subjectNames,
 		},
 	})
 }
 
-// AddClassSubject adds a new subject (or updates default max marks) for a specific class in PostgreSQL
+// AddClassSubject adds a new subject (or updates default max marks) for EVERY section of a class in this school
+// and keeps both class_subjects and classes.subjects JSONB column in sync in Cloud SQL.
 func (h *ExamHandler) AddClassSubject(w http.ResponseWriter, r *http.Request) {
 	classID := strings.TrimSpace(chi.URLParam(r, "classId"))
 	var req struct {
@@ -121,59 +218,85 @@ func (h *ExamHandler) AddClassSubject(w http.ResponseWriter, r *http.Request) {
 		maxMarks = 100.0
 	}
 
-	schoolID := "00000000-0000-0000-0000-000000000001"
-	if user := middleware.GetUserFromContext(r.Context()); user != nil && user.SchoolID != "" {
-		schoolID = user.SchoolID
-	}
+	schoolID := getSchoolIDFromRequest(r)
+	className, sectionIDs := resolveClassSectionsForSchool(r.Context(), h.db, schoolID, classID)
 
-	var item models.ClassSubject
-	query := `
+	var primaryItem models.ClassSubject
+	upsertQuery := `
 		INSERT INTO class_subjects (school_id, class_id, subject_name, default_max_marks)
-		VALUES ($1, $2, $3, $4)
+		VALUES ($1::uuid, $2, $3, $4)
 		ON CONFLICT (school_id, class_id, subject_name) DO UPDATE SET
 			default_max_marks = EXCLUDED.default_max_marks
 		RETURNING id, school_id, class_id, subject_name, default_max_marks, created_at
 	`
-	err := h.db.Pool.QueryRow(r.Context(), query, schoolID, classID, subjectName, maxMarks).Scan(
-		&item.ID, &item.SchoolID, &item.ClassID, &item.SubjectName, &item.DefaultMaxMarks, &item.CreatedAt,
-	)
-	if err != nil {
-		sendJSON(w, http.StatusInternalServerError, models.ApiResponse{Success: false, Error: "Failed to persist subject to database: " + err.Error()})
-		return
+	for _, secClassID := range sectionIDs {
+		var rowItem models.ClassSubject
+		err := h.db.Pool.QueryRow(r.Context(), upsertQuery, schoolID, secClassID, subjectName, maxMarks).Scan(
+			&rowItem.ID, &rowItem.SchoolID, &rowItem.ClassID, &rowItem.SubjectName, &rowItem.DefaultMaxMarks, &rowItem.CreatedAt,
+		)
+		if err != nil {
+			sendJSON(w, http.StatusInternalServerError, models.ApiResponse{Success: false, Error: "Failed to persist subject to database: " + err.Error()})
+			return
+		}
+		if strings.EqualFold(secClassID, classID) || primaryItem.ID == "" {
+			primaryItem = rowItem
+		}
 	}
 
+	updatedNames := syncClassSubjectsColumn(r.Context(), h.db, schoolID, className, sectionIDs)
+
+	targetLabel := className
+	if targetLabel == "" {
+		targetLabel = classID
+	}
 	sendJSON(w, http.StatusCreated, models.ApiResponse{
 		Success: true,
-		Message: fmt.Sprintf("Subject '%s' (Max Marks: %.0f) saved for %s", subjectName, maxMarks, classID),
-		Data:    item,
+		Message: fmt.Sprintf("Subject '%s' added to %s (%d section(s))", subjectName, targetLabel, len(sectionIDs)),
+		Data: map[string]interface{}{
+			"subject":            primaryItem,
+			"class_id":           classID,
+			"class_name":         className,
+			"affected_class_ids": sectionIDs,
+			"subject_names":      updatedNames,
+		},
 	})
 }
 
-// DeleteClassSubject removes a subject from a specific class section in PostgreSQL
+// DeleteClassSubject removes a subject from EVERY section of a class in this school and updates classes.subjects
 func (h *ExamHandler) DeleteClassSubject(w http.ResponseWriter, r *http.Request) {
 	classID := strings.TrimSpace(chi.URLParam(r, "classId"))
 	rawSubject := chi.URLParam(r, "subjectName")
 	subjectName, _ := url.QueryUnescape(rawSubject)
 	subjectName = strings.TrimSpace(subjectName)
 
-	schoolID := "00000000-0000-0000-0000-000000000001"
-	if user := middleware.GetUserFromContext(r.Context()); user != nil && user.SchoolID != "" {
-		schoolID = user.SchoolID
-	}
+	schoolID := getSchoolIDFromRequest(r)
+	className, sectionIDs := resolveClassSectionsForSchool(r.Context(), h.db, schoolID, classID)
 
 	query := `
 		DELETE FROM class_subjects
-		WHERE school_id = $1 AND class_id = $2 AND LOWER(subject_name) = LOWER($3)
+		WHERE school_id = $1::uuid AND class_id = ANY($2) AND LOWER(subject_name) = LOWER($3)
 	`
-	_, err := h.db.Pool.Exec(r.Context(), query, schoolID, classID, subjectName)
+	_, err := h.db.Pool.Exec(r.Context(), query, schoolID, sectionIDs, subjectName)
 	if err != nil {
 		sendJSON(w, http.StatusInternalServerError, models.ApiResponse{Success: false, Error: "Failed to delete subject from database"})
 		return
 	}
 
+	updatedNames := syncClassSubjectsColumn(r.Context(), h.db, schoolID, className, sectionIDs)
+
+	targetLabel := className
+	if targetLabel == "" {
+		targetLabel = classID
+	}
 	sendJSON(w, http.StatusOK, models.ApiResponse{
 		Success: true,
-		Message: fmt.Sprintf("Subject '%s' removed from %s", subjectName, classID),
+		Message: fmt.Sprintf("Subject '%s' removed from %s (%d section(s))", subjectName, targetLabel, len(sectionIDs)),
+		Data: map[string]interface{}{
+			"class_id":           classID,
+			"class_name":         className,
+			"affected_class_ids": sectionIDs,
+			"subject_names":      updatedNames,
+		},
 	})
 }
 
@@ -580,6 +703,82 @@ func (h *ExamHandler) UpsertStudentExamMarks(w http.ResponseWriter, r *http.Requ
 	})
 }
 
+// ApproveExamResults persists report card approval for a single student or an entire class exam in Cloud SQL
+func (h *ExamHandler) ApproveExamResults(w http.ResponseWriter, r *http.Request) {
+	if !isStaffRequest(r) {
+		sendJSON(w, http.StatusForbidden, models.ApiResponse{Success: false, Error: "Only School Admin or Teachers can approve report cards"})
+		return
+	}
+
+	classID := strings.TrimSpace(chi.URLParam(r, "classId"))
+	var req struct {
+		ExamID      string `json:"exam_id"`
+		ExamName    string `json:"exam_name"`
+		StudentID   string `json:"student_id"`
+		StudentName string `json:"student_name"`
+		Approved    *bool  `json:"is_approved"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		sendJSON(w, http.StatusBadRequest, models.ApiResponse{Success: false, Error: "Invalid JSON payload"})
+		return
+	}
+
+	schoolID := getSchoolIDFromRequest(r)
+	if classID == "" {
+		classID = "class-10a"
+	}
+	examKey := strings.TrimSpace(req.ExamID)
+	if examKey == "" {
+		examKey = strings.TrimSpace(req.ExamName)
+	}
+	if examKey == "" {
+		examKey = "Term 1"
+	}
+	approvedVal := true
+	if req.Approved != nil {
+		approvedVal = *req.Approved
+	}
+
+	examUUID := h.resolveOrCreateExamUUID(r.Context(), schoolID, examKey, classID)
+	studentParam := strings.TrimSpace(req.StudentID)
+	var affected int64
+	if studentParam != "" && !strings.EqualFold(studentParam, "ALL") {
+		studentUUID := h.resolveOrCreateStudentUUID(r.Context(), schoolID, classID, studentParam, req.StudentName)
+		if tag, err := h.db.Pool.Exec(r.Context(), `
+			UPDATE exam_marks
+			SET is_approved = $1, updated_at = now()
+			WHERE school_id = $2::uuid AND exam_id = $3::uuid AND student_id = $4::uuid
+		`, approvedVal, schoolID, examUUID, studentUUID); err == nil {
+			affected = tag.RowsAffected()
+		}
+	} else {
+		if tag, err := h.db.Pool.Exec(r.Context(), `
+			UPDATE exam_marks em
+			SET is_approved = $1, updated_at = now()
+			FROM users u
+			WHERE em.student_id = u.id
+			  AND em.school_id = $2::uuid
+			  AND em.exam_id = $3::uuid
+			  AND u.school_id = $2::uuid
+			  AND u.class_id = $4
+		`, approvedVal, schoolID, examUUID, classID); err == nil {
+			affected = tag.RowsAffected()
+		}
+	}
+
+	sendJSON(w, http.StatusOK, models.ApiResponse{
+		Success: true,
+		Message: "Report card approval persisted in Cloud SQL",
+		Data: map[string]interface{}{
+			"exam_id":       examUUID,
+			"class_id":      classID,
+			"student_id":    studentParam,
+			"is_approved":   approvedVal,
+			"rows_affected": affected,
+		},
+	})
+}
+
 // GetStudentResults queries live exam marks from PostgreSQL for a student and calculates percentage, rank, and grade
 func (h *ExamHandler) GetStudentResults(w http.ResponseWriter, r *http.Request) {
 	studentParam := strings.TrimSpace(chi.URLParam(r, "studentId"))
@@ -677,6 +876,12 @@ func (h *ExamHandler) GetStudentResults(w http.ResponseWriter, r *http.Request) 
 	var totalObtained, totalMax, pct float64
 	overallGrade := "N/A"
 	rank := 0
+	isApproved := false
+	_ = h.db.Pool.QueryRow(r.Context(), `
+		SELECT COALESCE(bool_or(is_approved), false)
+		FROM exam_marks
+		WHERE exam_id = $1 AND student_id = $2 AND school_id = $3::uuid
+	`, examUUID, studentUUID, schoolID).Scan(&isApproved)
 	if len(subjects) > 0 {
 		for _, s := range subjects {
 			totalObtained += s.MarksObtained
@@ -692,20 +897,21 @@ func (h *ExamHandler) GetStudentResults(w http.ResponseWriter, r *http.Request) 
 	sendJSON(w, http.StatusOK, models.ApiResponse{
 		Success: true,
 		Data: map[string]interface{}{
-			"exam_id":          examUUID,
-			"exam_name":        examTitle,
-			"student_id":       studentUUID,
-			"student_name":     studentName,
-			"class_name":       dbClassName,
-			"section":          dbSection,
-			"total_marks":      totalObtained,
-			"max_marks":        totalMax,
-			"percentage":       pct,
-			"grade":            overallGrade,
-			"rank":             rank,
-			"subjects":         subjects,
-			"results_by_exam":  resultsByExam,
-			"status_card_url":  fmt.Sprintf("https://storage.googleapis.com/genesis-school-storage/cards/%s_exam_trophy.png", studentUUID),
+			"exam_id":         examUUID,
+			"exam_name":       examTitle,
+			"student_id":      studentUUID,
+			"student_name":    studentName,
+			"class_name":      dbClassName,
+			"section":         dbSection,
+			"total_marks":     totalObtained,
+			"max_marks":       totalMax,
+			"percentage":      pct,
+			"grade":           overallGrade,
+			"rank":            rank,
+			"is_approved":     isApproved,
+			"subjects":        subjects,
+			"results_by_exam": resultsByExam,
+			"status_card_url": fmt.Sprintf("https://storage.googleapis.com/genesis-school-storage/cards/%s_exam_trophy.png", studentUUID),
 		},
 	})
 }

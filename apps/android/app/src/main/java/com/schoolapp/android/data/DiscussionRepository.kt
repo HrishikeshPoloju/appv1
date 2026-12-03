@@ -4,6 +4,9 @@ import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -12,11 +15,13 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
+import java.io.File
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
 
 enum class AppRole(val displayName: String, val badgeColor: Long) {
     PARENT("Parent", 0xFF2563EB),
@@ -287,6 +292,7 @@ data class AdminNotice(
     val attachmentName: String = "Event_Schedule_2026.pdf",
     val attachmentSize: String = "2.4 MB",
     val imageUrl: String? = null,
+    val imageUrls: List<String> = emptyList(),
     val targetAudience: String = "Entire School",
     val startsAtIso: String? = null,
     val expiresAtIso: String? = null,
@@ -436,6 +442,17 @@ data class SchoolHolidayItem(
     val createdBy: String = "Principal's Office"
 )
 
+data class SchoolIntelligenceSnapshot(
+    val activeStudents: Int = 0,
+    val attendanceTodayPct: Double = 94.6,
+    val pendingDoubtsCount: Int = 0,
+    val admissionsReferrals: Int = 0,
+    val smsCostSavedInr: Int = 18500,
+    val printingPaperSavedInr: Int = 42000,
+    val organicReferralGainInr: Int = 96000,
+    val lastSync: String = ""
+)
+
 data class AcademicCalendarEventItem(
     val id: String,
     val dateIso: String,
@@ -512,9 +529,59 @@ object DiscussionRepository {
     private const val PREFS_NAME = "genesis_student_prefs"
     private const val API_CACHE_PREFS = "genesis_school_api_cache_v1"
     private const val STATIC_CACHE_TTL_MS = 24L * 60L * 60L * 1000L // 24 hours
+    private const val FEED_CACHE_TTL_MS = 12L * 60L * 60L * 1000L   // 12 hours stale-while-revalidate
+    private const val DEFAULT_CONNECT_TIMEOUT_MS = 8000
+    private const val DEFAULT_READ_TIMEOUT_MS = 12000
     private val ioScope = CoroutineScope(Dispatchers.IO)
 
+    // In-flight request deduplication & short freshness cooldown (reduces duplicate Cloud Run calls & cost)
+    private val inFlightFetches = ConcurrentHashMap<String, Boolean>()
+    private val lastFetchMillis = ConcurrentHashMap<String, Long>()
+
+    // Client-side local offline write queue (stored 100% on phone in filesDir, replays existing POSTs on reconnect)
+    private val offlineQueueLock = Any()
+    private val _pendingOfflineSyncCount = MutableStateFlow(0)
+    val pendingOfflineSyncCount: StateFlow<Int> = _pendingOfflineSyncCount.asStateFlow()
+
+    private fun acquireFetchSlot(key: String, forceRefresh: Boolean, minCooldownMs: Long = 15_000L): Boolean {
+        val now = System.currentTimeMillis()
+        if (!forceRefresh) {
+            val prev = lastFetchMillis[key] ?: 0L
+            if (now - prev < minCooldownMs) return false
+        }
+        return inFlightFetches.putIfAbsent(key, true) == null
+    }
+
+    private fun releaseFetchSlot(key: String, succeeded: Boolean) {
+        if (succeeded) {
+            lastFetchMillis[key] = System.currentTimeMillis()
+        }
+        inFlightFetches.remove(key)
+    }
+
+    private fun apiCacheDir(): File? {
+        val ctx = appContext ?: return null
+        val dir = File(ctx.cacheDir, "api_cache")
+        if (!dir.exists()) dir.mkdirs()
+        return dir
+    }
+
+    private fun sanitizeCacheFileName(raw: String): String {
+        return raw.replace(Regex("[^a-zA-Z0-9._-]"), "_") + ".json"
+    }
+
     private fun readSchoolCache(schoolId: String, key: String, ttlMs: Long = STATIC_CACHE_TTL_MS): String? {
+        val dir = apiCacheDir() ?: return null
+        val file = File(dir, sanitizeCacheFileName("${schoolId}_$key"))
+        if (file.exists()) {
+            val age = System.currentTimeMillis() - file.lastModified()
+            if (age <= ttlMs) {
+                val content = runCatching { file.readText() }.getOrNull()
+                if (!content.isNullOrBlank()) return content
+            }
+            return null
+        }
+        // One-time seamless migration fallback from legacy SharedPreferences cache if present
         val ctx = appContext ?: return null
         val prefs = ctx.getSharedPreferences(API_CACHE_PREFS, Context.MODE_PRIVATE)
         val fullKey = "${schoolId}_$key"
@@ -524,21 +591,112 @@ object DiscussionRepository {
     }
 
     private fun writeSchoolCache(schoolId: String, key: String, payload: String) {
-        val ctx = appContext ?: return
-        val fullKey = "${schoolId}_$key"
-        ctx.getSharedPreferences(API_CACHE_PREFS, Context.MODE_PRIVATE).edit()
-            .putString(fullKey, payload)
-            .putLong("${fullKey}_ts", System.currentTimeMillis())
-            .apply()
+        val dir = apiCacheDir() ?: return
+        runCatching {
+            val file = File(dir, sanitizeCacheFileName("${schoolId}_$key"))
+            file.writeText(payload)
+        }
     }
 
     fun invalidateSchoolCache(schoolId: String = _activeSchool.value.id, keyPrefix: String = "") {
+        val rawPrefix = if (keyPrefix.isBlank()) "${schoolId}_" else "${schoolId}_$keyPrefix"
+        val sanitizedPrefix = rawPrefix.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        apiCacheDir()?.listFiles()?.forEach { f ->
+            if (f.name.startsWith(sanitizedPrefix)) {
+                runCatching { f.delete() }
+            }
+        }
+        // Clear cooldown entries matching prefix so next read fetches fresh data
+        lastFetchMillis.keys.filter { it.startsWith(rawPrefix) }.forEach { lastFetchMillis.remove(it) }
+        // Also clear any legacy SharedPreferences entries
         val ctx = appContext ?: return
         val prefs = ctx.getSharedPreferences(API_CACHE_PREFS, Context.MODE_PRIVATE)
-        val prefix = if (keyPrefix.isBlank()) "${schoolId}_" else "${schoolId}_$keyPrefix"
         val editor = prefs.edit()
-        prefs.all.keys.filter { it.startsWith(prefix) }.forEach { editor.remove(it) }
+        prefs.all.keys.filter { it.startsWith(rawPrefix) }.forEach { editor.remove(it) }
         editor.apply()
+    }
+
+    private fun offlineQueueFile(): File? {
+        val ctx = appContext ?: return null
+        return File(ctx.filesDir, "offline_write_queue.json")
+    }
+
+    private fun enqueueOfflineWrite(method: String, urlString: String, payloadJson: String, headers: Map<String, String>) {
+        synchronized(offlineQueueLock) {
+            val file = offlineQueueFile() ?: return
+            val arr = runCatching {
+                if (file.exists()) JSONArray(file.readText()) else JSONArray()
+            }.getOrDefault(JSONArray())
+            val entry = JSONObject().apply {
+                put("method", method)
+                put("url", urlString)
+                put("payload", payloadJson)
+                put("headers", JSONObject(headers))
+                put("created_at", System.currentTimeMillis())
+            }
+            arr.put(entry)
+            // Keep queue bounded to last 50 operations so phone storage stays tiny
+            val trimmed = JSONArray()
+            val startIdx = (arr.length() - 50).coerceAtLeast(0)
+            for (i in startIdx until arr.length()) {
+                trimmed.put(arr.getJSONObject(i))
+            }
+            runCatching { file.writeText(trimmed.toString()) }
+            _pendingOfflineSyncCount.value = trimmed.length()
+        }
+    }
+
+    fun flushOfflineWriteQueue(scope: CoroutineScope = ioScope) {
+        scope.launch(Dispatchers.IO) {
+            val snapshot: List<JSONObject> = synchronized(offlineQueueLock) {
+                val file = offlineQueueFile() ?: return@launch
+                if (!file.exists()) {
+                    _pendingOfflineSyncCount.value = 0
+                    return@launch
+                }
+                val arr = runCatching { JSONArray(file.readText()) }.getOrDefault(JSONArray())
+                (0 until arr.length()).mapNotNull { runCatching { arr.getJSONObject(it) }.getOrNull() }
+            }
+            if (snapshot.isEmpty()) {
+                _pendingOfflineSyncCount.value = 0
+                return@launch
+            }
+            val remaining = JSONArray()
+            for (item in snapshot) {
+                val ok = runCatching {
+                    val url = URL(item.optString("url"))
+                    val conn = openSchoolHttpConnection(url).apply {
+                        requestMethod = item.optString("method", "POST")
+                        connectTimeout = DEFAULT_CONNECT_TIMEOUT_MS
+                        readTimeout = DEFAULT_READ_TIMEOUT_MS
+                        doOutput = true
+                        setRequestProperty("Content-Type", "application/json")
+                        val hdrs = item.optJSONObject("headers")
+                        hdrs?.keys()?.forEach { k ->
+                            setRequestProperty(k, hdrs.optString(k))
+                        }
+                    }
+                    OutputStreamWriter(conn.outputStream).use { it.write(item.optString("payload")) }
+                    val code = conn.responseCode
+                    runCatching { (if (code in 200..299) conn.inputStream else conn.errorStream)?.close() }
+                    code in 200..299 || code in 400..499 // Drop permanent 4xx, retry only on 5xx/network
+                }.getOrDefault(false)
+                if (!ok) {
+                    remaining.put(item)
+                }
+            }
+            synchronized(offlineQueueLock) {
+                val file = offlineQueueFile()
+                if (file != null) {
+                    if (remaining.length() == 0) {
+                        runCatching { file.delete() }
+                    } else {
+                        runCatching { file.writeText(remaining.toString()) }
+                    }
+                }
+                _pendingOfflineSyncCount.value = remaining.length()
+            }
+        }
     }
 
     private val defaultSchoolClasses: List<SchoolClass> = (1..10).flatMap { grade ->
@@ -1503,6 +1661,9 @@ object DiscussionRepository {
     private val _siblingSubmissions = MutableStateFlow<List<SiblingSubmission>>(emptyList())
     val siblingSubmissions: StateFlow<List<SiblingSubmission>> = _siblingSubmissions.asStateFlow()
 
+    private val _schoolIntelligence = MutableStateFlow(SchoolIntelligenceSnapshot())
+    val schoolIntelligenceFlow: StateFlow<SchoolIntelligenceSnapshot> = _schoolIntelligence.asStateFlow()
+
     // Mistake Analysis
     private val initialMistakes = listOf(
         MistakeAnalysisItem(
@@ -1624,35 +1785,46 @@ object DiscussionRepository {
         _submittedClassesAttendance.value = _submittedClassesAttendance.value + (classId to timeLabel)
         val currentRoster = _rosterAttendance.value.filter { it.classId == classId }
         ioScope.launch {
+            val urlStr = "$BASE_URL/attendance"
+            val recordsArr = JSONArray()
+            currentRoster.forEach { stu ->
+                recordsArr.put(
+                    JSONObject().apply {
+                        put("student_id", stu.id)
+                        put("student_name", stu.studentName)
+                        put("roll_no", stu.rollNo)
+                        put("status", stu.status.uppercase())
+                        put("remarks", "Marked via Teacher 30s Roll Call")
+                    }
+                )
+            }
+            val payloadStr = JSONObject().apply {
+                put("class_id", classId)
+                put("records", recordsArr)
+            }.toString()
+            val hdrs = mapOf(
+                "x-user-role" to currentRole.value.name,
+                "x-school-id" to _activeSchool.value.id
+            )
+            var synced = false
             try {
-                val url = URL("$BASE_URL/attendance")
+                val url = URL(urlStr)
                 val conn = openSchoolHttpConnection(url).apply {
                     requestMethod = "POST"
-                    connectTimeout = 3000
-                    readTimeout = 3000
+                    connectTimeout = DEFAULT_CONNECT_TIMEOUT_MS
+                    readTimeout = DEFAULT_READ_TIMEOUT_MS
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json")
-                    setRequestProperty("x-user-role", "TEACHER")
+                    hdrs.forEach { (k, v) -> setRequestProperty(k, v) }
                 }
-                val recordsArr = JSONArray()
-                currentRoster.forEach { stu ->
-                    recordsArr.put(
-                        JSONObject().apply {
-                            put("student_id", stu.id)
-                            put("student_name", stu.studentName)
-                            put("roll_no", stu.rollNo)
-                            put("status", stu.status.uppercase())
-                            put("remarks", "Marked via Teacher 30s Roll Call")
-                        }
-                    )
-                }
-                val payload = JSONObject().apply {
-                    put("class_id", classId)
-                    put("records", recordsArr)
-                }
-                OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
-                conn.responseCode
+                OutputStreamWriter(conn.outputStream).use { it.write(payloadStr) }
+                val code = conn.responseCode
+                runCatching { (if (code in 200..299) conn.inputStream else conn.errorStream)?.close() }
+                synced = code in 200..299
             } catch (_: Exception) {}
+            if (!synced) {
+                enqueueOfflineWrite("POST", urlStr, payloadStr, hdrs)
+            }
         }
     }
 
@@ -2831,125 +3003,377 @@ object DiscussionRepository {
         return newStudent
     }
 
-    fun switchClass(targetClass: SchoolClass, scope: CoroutineScope) {
-        selectedClass.value = targetClass
-        ensureIsolatedSectionData(targetClass.id, targetClass.name)
-        fetchDiscussionsFromBackend(targetClass.id, scope)
-        fetchNotesFromBackend(targetClass.id, scope)
-        fetchClassSubjectsFromBackend(targetClass.id, scope)
-        fetchClassExamsFromBackend(targetClass.id, scope)
-        fetchStudentExamResultsFromBackend(activeStudent.value.id, scope)
-        fetchHomeworkFromBackend(targetClass.id, scope)
-        fetchNoticesFromBackend(scope)
-        fetchClassRosterFromBackend(targetClass.id, scope)
+    private fun applyHomeworkJson(classId: String, hwArr: JSONArray?) {
+        val remoteList = mutableListOf<HomeworkItem>()
+        if (hwArr != null) {
+            for (i in 0 until hwArr.length()) {
+                val hObj = hwArr.getJSONObject(i)
+                remoteList.add(
+                    HomeworkItem(
+                        id = hObj.optString("id"),
+                        classId = hObj.optString("class_id", classId),
+                        subject = hObj.optString("subject_name", "Academic"),
+                        title = hObj.optString("title"),
+                        dueText = hObj.optString("due_date", "Due Soon"),
+                        status = "Due Soon",
+                        instructions = hObj.optString("description")
+                    )
+                )
+            }
+        }
+        _homeworkList.value = remoteList + _homeworkList.value.filter { it.classId != classId }
     }
 
-    fun fetchHomeworkFromBackend(classId: String, scope: CoroutineScope = ioScope) {
+    private fun applyNoticesJson(postsArr: JSONArray?) {
+        val remoteNotices = mutableListOf<AdminNotice>()
+        if (postsArr != null) {
+            for (i in 0 until postsArr.length()) {
+                val pObj = postsArr.getJSONObject(i)
+                val rawImg = pObj.optString("image_url", "").takeIf { it.isNotBlank() && it != "null" }
+                val attArr = pObj.optJSONArray("attachments")
+                val parsedImages = mutableListOf<String>()
+                if (rawImg != null) {
+                    resolveRenderableMediaUrl(rawImg)?.let { parsedImages.add(it) }
+                }
+                if (attArr != null) {
+                    for (j in 0 until attArr.length()) {
+                        val u = attArr.optString(j).trim()
+                        if (u.isNotBlank() && u != "null") {
+                            resolveRenderableMediaUrl(u)?.let { resolved ->
+                                if (resolved !in parsedImages) parsedImages.add(resolved)
+                            }
+                        }
+                    }
+                }
+                val rawStart = pObj.optString("starts_at", "").takeIf { it.isNotBlank() && it != "null" }
+                val rawEnd = pObj.optString("expires_at", "").takeIf { it.isNotBlank() && it != "null" }
+                val formattedDate = runCatching {
+                    val createdIso = pObj.optString("created_at", "")
+                    if (createdIso.isNotBlank()) {
+                        java.time.Instant.parse(createdIso)
+                            .atZone(java.time.ZoneId.systemDefault())
+                            .format(java.time.format.DateTimeFormatter.ofPattern("dd MMM yyyy", java.util.Locale.ENGLISH))
+                    } else "Today"
+                }.getOrDefault("Today")
+                val candidate = AdminNotice(
+                    id = pObj.optString("id"),
+                    title = pObj.optString("title"),
+                    content = pObj.optString("content"),
+                    category = pObj.optString("category", "CIRCULAR"),
+                    author = pObj.optString("author_name", "Principal's Office"),
+                    date = formattedDate,
+                    imageUrl = parsedImages.firstOrNull(),
+                    imageUrls = parsedImages,
+                    targetAudience = pObj.optString("target_audience", "Entire School").ifBlank { "Entire School" },
+                    startsAtIso = rawStart,
+                    expiresAtIso = rawEnd,
+                    scheduleStatus = pObj.optString("status", "ACTIVE").ifBlank { "ACTIVE" }
+                )
+                if (!isNoticeExpired(candidate)) {
+                    remoteNotices.add(candidate)
+                }
+            }
+        }
+        _homeNotices.value = remoteNotices
+    }
+
+    private fun applyDiscussionsJson(classId: String, discArray: JSONArray?) {
+        val list = mutableListOf<DiscussionPost>()
+        if (discArray != null) {
+            for (i in 0 until discArray.length()) {
+                val item = discArray.getJSONObject(i)
+                val id = item.optString("id")
+                val imgUrl = resolveRenderableMediaUrl(item.optString("image_url", "").ifBlank { null })
+                val existingPost = _discussions.value.find { it.id == id }
+                list.add(
+                    DiscussionPost(
+                        id = id,
+                        classId = item.optString("class_id", classId),
+                        authorName = item.optString("author_name", "Student"),
+                        authorRole = item.optString("author_role", "STUDENT"),
+                        subject = item.optString("subject_name", "Mathematics"),
+                        title = item.optString("topic_title", ""),
+                        content = item.optString("content", ""),
+                        imageUri = imgUrl ?: existingPost?.imageUri,
+                        hasEquationCard = false,
+                        timeAgo = "Recent",
+                        repliesCount = item.optInt("replies_count", 0),
+                        replies = existingPost?.replies ?: emptyList()
+                    )
+                )
+            }
+        }
+        _discussions.value = list + _discussions.value.filter { it.classId != classId }
+    }
+
+    private fun applyNotesJson(classId: String, notesArray: JSONArray?) {
+        val list = mutableListOf<ClassNote>()
+        if (notesArray != null) {
+            for (i in 0 until notesArray.length()) {
+                val item = notesArray.getJSONObject(i)
+                list.add(
+                    ClassNote(
+                        id = item.optString("id"),
+                        classId = item.optString("class_id", classId),
+                        subject = item.optString("subject_name", "Mathematics"),
+                        title = item.optString("title", ""),
+                        chapter = item.optString("chapter_name", ""),
+                        fileUrl = resolveRenderableMediaUrl(item.optString("file_url", "")) ?: "",
+                        fileType = item.optString("file_type", "PDF"),
+                        teacherName = item.optString("teacher_name", "Teacher"),
+                        date = "Recent"
+                    )
+                )
+            }
+        }
+        _studyNotes.value = list + _studyNotes.value.filter { it.classId != classId }
+    }
+
+    /**
+     * Fetches subjects, exams, roster, homework, notes & discussions for a class in 1 single
+     * compressed HTTP round-trip (replaces 6 separate Cloud Run requests).
+     */
+    fun fetchClassBundleFromBackend(classId: String, scope: CoroutineScope = ioScope, forceRefresh: Boolean = false) {
+        val schoolId = _activeSchool.value.id
+        val fetchKey = "${schoolId}_bundle_$classId"
         scope.launch(Dispatchers.IO) {
+            // Instant phone-local cache hydration (<50ms)
+            readSchoolCache(schoolId, "bundle_$classId", FEED_CACHE_TTL_MS)?.let { cachedStr ->
+                runCatching {
+                    val data = JSONObject(cachedStr).optJSONObject("data") ?: return@runCatching
+                    applyClassBundleData(schoolId, classId, data, cachedStr, writeSubCaches = false)
+                }
+            }
+            if (!acquireFetchSlot(fetchKey, forceRefresh, minCooldownMs = 20_000L)) return@launch
+            var ok = false
             try {
-                val url = URL("$BASE_URL/classes/$classId/homework")
-                Log.i("GenesisAPI", "--> GET $url [student=${activeStudent.value.fullName}, class=$classId]")
+                val url = URL("$BASE_URL/classes/$classId/bundle")
+                Log.i("GenesisAPI", "--> GET $url [school=$schoolId, class=$classId]")
                 val conn = openSchoolHttpConnection(url).apply {
                     requestMethod = "GET"
-                    connectTimeout = 2500
-                    readTimeout = 2500
+                    connectTimeout = DEFAULT_CONNECT_TIMEOUT_MS
+                    readTimeout = DEFAULT_READ_TIMEOUT_MS
                     setRequestProperty("Accept", "application/json")
                     setRequestProperty("x-student-name", activeStudent.value.fullName)
                     setRequestProperty("x-class-id", classId)
                     setRequestProperty("x-user-role", currentRole.value.name)
                 }
-                Log.i("GenesisAPI", "<-- ${conn.responseCode} GET $url")
-                if (conn.responseCode == 200) {
+                val code = conn.responseCode
+                Log.i("GenesisAPI", "<-- $code GET $url")
+                if (code == 200) {
                     val jsonStr = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
                     val json = JSONObject(jsonStr)
                     if (json.optBoolean("success")) {
-                        val hwArr = json.getJSONObject("data").optJSONArray("homework")
-                        val remoteList = mutableListOf<HomeworkItem>()
-                        if (hwArr != null) {
-                            for (i in 0 until hwArr.length()) {
-                                val hObj = hwArr.getJSONObject(i)
-                                remoteList.add(
-                                    HomeworkItem(
-                                        id = hObj.optString("id"),
-                                        classId = hObj.optString("class_id", classId),
-                                        subject = hObj.optString("subject_name", "Academic"),
-                                        title = hObj.optString("title"),
-                                        dueText = hObj.optString("due_date", "Due Soon"),
-                                        status = "Due Soon",
-                                        instructions = hObj.optString("description")
-                                    )
-                                )
-                            }
+                        val data = json.optJSONObject("data")
+                        if (data != null) {
+                            writeSchoolCache(schoolId, "bundle_$classId", jsonStr)
+                            applyClassBundleData(schoolId, classId, data, jsonStr, writeSubCaches = true)
+                            ok = true
                         }
-                        _homeworkList.value = remoteList + _homeworkList.value.filter { it.classId != classId }
                     }
+                } else if (code == 404) {
+                    // Graceful fallback if running against an older backend before bundle deploy
+                    fetchDiscussionsFromBackend(classId, scope)
+                    fetchNotesFromBackend(classId, scope)
+                    fetchClassSubjectsFromBackend(classId, scope)
+                    fetchClassExamsFromBackend(classId, scope)
+                    fetchHomeworkFromBackend(classId, scope)
+                    fetchClassRosterFromBackend(classId, scope)
                 }
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                Log.w("GenesisAPI", "fetchClassBundleFromBackend failed for $classId: ${e.message}")
+            } finally {
+                releaseFetchSlot(fetchKey, ok)
+            }
         }
     }
 
-    fun fetchNoticesFromBackend(scope: CoroutineScope = ioScope) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                val effectiveClassId = if (currentRole.value == AppRole.TEACHER || currentRole.value == AppRole.ADMIN) {
-                    selectedClass.value.id
-                } else {
-                    activeStudent.value.classId.ifBlank { selectedClass.value.id }
+    private fun applyClassBundleData(
+        schoolId: String,
+        classId: String,
+        data: JSONObject,
+        rawJson: String,
+        writeSubCaches: Boolean
+    ) {
+        // 1. Subjects across all affected sections
+        val namesArr = data.optJSONArray("subject_names")
+        if (namesArr != null) {
+            val list = (0 until namesArr.length()).mapNotNull { namesArr.optString(it).trim().ifEmpty { null } }
+            val affectedArr = data.optJSONArray("affected_class_ids")
+            val serverTargets = if (affectedArr != null) {
+                (0 until affectedArr.length()).mapNotNull { affectedArr.optString(it).trim().ifEmpty { null } }
+            } else emptyList()
+            val allTargets = (serverTargets + siblingSectionIdsFor(classId)).distinctBy { it.lowercase() }
+            val updated = _classSubjectsMap.value.toMutableMap()
+            allTargets.forEach { secId -> updated[secId] = list }
+            _classSubjectsMap.value = updated
+        }
+        // 2. Exams
+        val examsArr = data.optJSONArray("exams")
+        if (examsArr != null) {
+            val remoteExams = mutableListOf<String>()
+            for (i in 0 until examsArr.length()) {
+                val title = examsArr.getJSONObject(i).optString("title").trim()
+                if (title.isNotEmpty() && !remoteExams.any { it.equals(title, ignoreCase = true) }) {
+                    remoteExams.add(title)
                 }
-                val url = URL("$BASE_URL/posts")
-                Log.i("GenesisAPI", "--> GET $url [school=${_activeSchool.value.id}, role=${currentRole.value.name}, class=$effectiveClassId]")
+            }
+            if (remoteExams.isNotEmpty()) {
+                _availableExams.value = remoteExams
+            }
+        }
+        // 3. Student Roster & Attendance Roster
+        val stuArr = data.optJSONArray("students")
+        if (stuArr != null) {
+            val remoteRoster = mutableListOf<SectionRosterStudent>()
+            val remoteAttRoster = mutableListOf<RosterAttendanceStudent>()
+            for (i in 0 until stuArr.length()) {
+                val sObj = stuArr.getJSONObject(i)
+                val sId = sObj.optString("id", "")
+                val sRoll = sObj.optString("roll_no", "").ifBlank { "%02d".format(i + 1) }
+                val sName = sObj.optString("full_name", "Student")
+                val sPhone = sObj.optString("parent_phone", sObj.optString("phone", ""))
+                val sClassId = sObj.optString("class_id", classId).ifBlank { classId }
+                remoteRoster.add(
+                    SectionRosterStudent(
+                        id = sId,
+                        studentCode = sObj.optString("student_code", "GEN-$sRoll"),
+                        rollNo = sRoll,
+                        fullName = sName,
+                        classId = sClassId,
+                        className = sObj.optString("class_name", "Class 10"),
+                        section = sObj.optString("section", "A"),
+                        parentPhone = sPhone,
+                        loginTimestamp = "Active Student",
+                        verificationStatus = sObj.optString("verification_status", "VERIFIED"),
+                        isCurrentDeviceStudent = sId == activeStudent.value.id || sName.equals(activeStudent.value.fullName, ignoreCase = true)
+                    )
+                )
+                remoteAttRoster.add(
+                    RosterAttendanceStudent(
+                        id = sId,
+                        rollNo = sRoll,
+                        studentName = sName,
+                        parentPhone = sPhone,
+                        status = "Present",
+                        classId = sClassId
+                    )
+                )
+            }
+            _sectionStudentRoster.value = remoteRoster + _sectionStudentRoster.value.filter { it.classId != classId }
+            _rosterAttendance.value = remoteAttRoster + _rosterAttendance.value.filter { it.classId != classId }
+        }
+        // 4. Homework, Notes & Discussions
+        applyHomeworkJson(classId, data.optJSONArray("homework"))
+        applyNotesJson(classId, data.optJSONArray("notes"))
+        applyDiscussionsJson(classId, data.optJSONArray("discussions"))
+        if (writeSubCaches) {
+            lastFetchMillis["${schoolId}_hw_$classId"] = System.currentTimeMillis()
+            lastFetchMillis["${schoolId}_notes_$classId"] = System.currentTimeMillis()
+            lastFetchMillis["${schoolId}_disc_$classId"] = System.currentTimeMillis()
+            lastFetchMillis["${schoolId}_roster_$classId"] = System.currentTimeMillis()
+        }
+    }
+
+    fun switchClass(targetClass: SchoolClass, scope: CoroutineScope) {
+        selectedClass.value = targetClass
+        ensureIsolatedSectionData(targetClass.id, targetClass.name)
+        // 1 bundled Cloud Run request instead of 6-8 separate calls (huge latency & cost savings)
+        fetchClassBundleFromBackend(targetClass.id, scope)
+        fetchNoticesFromBackend(scope)
+        if (currentRole.value == AppRole.STUDENT || currentRole.value == AppRole.PARENT) {
+            fetchStudentExamResultsFromBackend(activeStudent.value.id, scope)
+        }
+    }
+
+    fun fetchHomeworkFromBackend(classId: String, scope: CoroutineScope = ioScope, forceRefresh: Boolean = false) {
+        val schoolId = _activeSchool.value.id
+        val fetchKey = "${schoolId}_hw_$classId"
+        scope.launch(Dispatchers.IO) {
+            readSchoolCache(schoolId, "hw_$classId", FEED_CACHE_TTL_MS)?.let { cached ->
+                runCatching {
+                    val arr = JSONObject(cached).optJSONObject("data")?.optJSONArray("homework")
+                    if (arr != null) applyHomeworkJson(classId, arr)
+                }
+            }
+            if (!acquireFetchSlot(fetchKey, forceRefresh, minCooldownMs = 15_000L)) return@launch
+            var ok = false
+            try {
+                val url = URL("$BASE_URL/classes/$classId/homework")
+                Log.i("GenesisAPI", "--> GET $url [student=${activeStudent.value.fullName}, class=$classId]")
                 val conn = openSchoolHttpConnection(url).apply {
                     requestMethod = "GET"
-                    connectTimeout = 8000
-                    readTimeout = 10000
+                    connectTimeout = DEFAULT_CONNECT_TIMEOUT_MS
+                    readTimeout = DEFAULT_READ_TIMEOUT_MS
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("x-student-name", activeStudent.value.fullName)
+                    setRequestProperty("x-class-id", classId)
+                    setRequestProperty("x-user-role", currentRole.value.name)
+                }
+                val code = conn.responseCode
+                Log.i("GenesisAPI", "<-- $code GET $url")
+                if (code == 200) {
+                    val jsonStr = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
+                    val json = JSONObject(jsonStr)
+                    if (json.optBoolean("success")) {
+                        writeSchoolCache(schoolId, "hw_$classId", jsonStr)
+                        applyHomeworkJson(classId, json.getJSONObject("data").optJSONArray("homework"))
+                        ok = true
+                    }
+                }
+            } catch (_: Exception) {
+            } finally {
+                releaseFetchSlot(fetchKey, ok)
+            }
+        }
+    }
+
+    fun fetchNoticesFromBackend(scope: CoroutineScope = ioScope, forceRefresh: Boolean = false) {
+        val schoolId = _activeSchool.value.id
+        val effectiveClassId = if (currentRole.value == AppRole.TEACHER || currentRole.value == AppRole.ADMIN) {
+            selectedClass.value.id
+        } else {
+            activeStudent.value.classId.ifBlank { selectedClass.value.id }
+        }
+        val cacheKey = "notices_${currentRole.value.name}_$effectiveClassId"
+        val fetchKey = "${schoolId}_$cacheKey"
+        scope.launch(Dispatchers.IO) {
+            // Instant phone-local cache display (<50ms), then refresh live from Cloud SQL
+            readSchoolCache(schoolId, cacheKey, FEED_CACHE_TTL_MS)?.let { cached ->
+                runCatching {
+                    val postsArr = JSONObject(cached).optJSONObject("data")?.optJSONArray("posts")
+                    if (postsArr != null) applyNoticesJson(postsArr)
+                }
+            }
+            if (!acquireFetchSlot(fetchKey, forceRefresh, minCooldownMs = 15_000L)) return@launch
+            var ok = false
+            try {
+                val url = URL("$BASE_URL/posts")
+                Log.i("GenesisAPI", "--> GET $url [school=$schoolId, role=${currentRole.value.name}, class=$effectiveClassId]")
+                val conn = openSchoolHttpConnection(url).apply {
+                    requestMethod = "GET"
+                    connectTimeout = DEFAULT_CONNECT_TIMEOUT_MS
+                    readTimeout = DEFAULT_READ_TIMEOUT_MS
                     setRequestProperty("Accept", "application/json")
                     setRequestProperty("x-student-name", activeStudent.value.fullName)
                     setRequestProperty("x-class-id", effectiveClassId)
                     setRequestProperty("x-user-role", currentRole.value.name)
                 }
-                Log.i("GenesisAPI", "<-- ${conn.responseCode} GET $url")
-                if (conn.responseCode == 200) {
+                val code = conn.responseCode
+                Log.i("GenesisAPI", "<-- $code GET $url")
+                if (code == 200) {
                     val jsonStr = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
                     val json = JSONObject(jsonStr)
                     if (json.optBoolean("success")) {
-                        val postsArr = json.getJSONObject("data").optJSONArray("posts")
-                        val remoteNotices = mutableListOf<AdminNotice>()
-                        if (postsArr != null) {
-                            for (i in 0 until postsArr.length()) {
-                                val pObj = postsArr.getJSONObject(i)
-                                val rawImg = pObj.optString("image_url", "").takeIf { it.isNotBlank() && it != "null" }
-                                val rawStart = pObj.optString("starts_at", "").takeIf { it.isNotBlank() && it != "null" }
-                                val rawEnd = pObj.optString("expires_at", "").takeIf { it.isNotBlank() && it != "null" }
-                                val formattedDate = runCatching {
-                                    val createdIso = pObj.optString("created_at", "")
-                                    if (createdIso.isNotBlank()) {
-                                        java.time.Instant.parse(createdIso)
-                                            .atZone(java.time.ZoneId.systemDefault())
-                                            .format(java.time.format.DateTimeFormatter.ofPattern("dd MMM yyyy", java.util.Locale.ENGLISH))
-                                    } else "Today"
-                                }.getOrDefault("Today")
-                                val candidate = AdminNotice(
-                                    id = pObj.optString("id"),
-                                    title = pObj.optString("title"),
-                                    content = pObj.optString("content"),
-                                    category = pObj.optString("category", "CIRCULAR"),
-                                    author = pObj.optString("author_name", "Principal's Office"),
-                                    date = formattedDate,
-                                    imageUrl = resolveRenderableMediaUrl(rawImg),
-                                    targetAudience = pObj.optString("target_audience", "Entire School").ifBlank { "Entire School" },
-                                    startsAtIso = rawStart,
-                                    expiresAtIso = rawEnd,
-                                    scheduleStatus = pObj.optString("status", "ACTIVE").ifBlank { "ACTIVE" }
-                                )
-                                if (!isNoticeExpired(candidate)) {
-                                    remoteNotices.add(candidate)
-                                }
-                            }
-                        }
-                        _homeNotices.value = remoteNotices
+                        writeSchoolCache(schoolId, cacheKey, jsonStr)
+                        applyNoticesJson(json.getJSONObject("data").optJSONArray("posts"))
+                        ok = true
                     }
                 }
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+            } finally {
+                releaseFetchSlot(fetchKey, ok)
+            }
         }
     }
 
@@ -2960,8 +3384,8 @@ object DiscussionRepository {
                 Log.i("GenesisAPI", "--> GET $url [student=${activeStudent.value.fullName}, class=$classId]")
                 val conn = openSchoolHttpConnection(url).apply {
                     requestMethod = "GET"
-                    connectTimeout = 2500
-                    readTimeout = 2500
+                    connectTimeout = DEFAULT_CONNECT_TIMEOUT_MS
+                    readTimeout = DEFAULT_READ_TIMEOUT_MS
                     setRequestProperty("Accept", "application/json")
                     setRequestProperty("x-student-name", activeStudent.value.fullName)
                     setRequestProperty("x-class-id", classId)
@@ -3021,6 +3445,7 @@ object DiscussionRepository {
         val fetched = mutableListOf<SchoolClass>()
         val json = runCatching { JSONObject(body) }.getOrNull() ?: return fetched
         val arr = json.optJSONObject("data")?.optJSONArray("classes") ?: return fetched
+        val syncedSubjects = mutableMapOf<String, List<String>>()
         for (i in 0 until arr.length()) {
             val obj = arr.getJSONObject(i)
             val clsName = obj.optString("class_name", "")
@@ -3029,6 +3454,14 @@ object DiscussionRepository {
             val dbUuid = obj.optString("db_uuid", "")
             val displayName = obj.optString("name", "$clsName – Section $sec")
             val studentCount = obj.optInt("studentCount", 0)
+            val subjArr = obj.optJSONArray("subjects")
+            if (subjArr != null && subjArr.length() > 0) {
+                val subjList = (0 until subjArr.length())
+                    .mapNotNull { subjArr.optString(it).trim().ifEmpty { null } }
+                if (subjList.isNotEmpty()) {
+                    syncedSubjects[id] = subjList
+                }
+            }
             fetched.add(
                 SchoolClass(
                     id = id,
@@ -3040,13 +3473,28 @@ object DiscussionRepository {
                 )
             )
         }
+        if (syncedSubjects.isNotEmpty()) {
+            _classSubjectsMap.value = _classSubjectsMap.value + syncedSubjects
+        }
         return fetched
+    }
+
+    private fun siblingSectionIdsFor(classId: String): List<String> {
+        val all = _availableClasses.value
+        val target = all.find { it.id.equals(classId, ignoreCase = true) }
+        val siblings = if (target != null && target.className.isNotBlank()) {
+            all.filter { it.className.equals(target.className, ignoreCase = true) }.map { it.id }
+        } else {
+            emptyList()
+        }
+        return (siblings + classId).distinctBy { it.lowercase() }
     }
 
     fun fetchClassSubjectsFromBackend(classId: String, scope: CoroutineScope = ioScope, forceRefresh: Boolean = false) {
         scope.launch(Dispatchers.IO) {
             try {
                 val schoolId = _activeSchool.value.id
+                // Show cached subjects immediately for fast UI, then still refresh live from Cloud SQL
                 if (!forceRefresh) {
                     val cached = readSchoolCache(schoolId, "subjects_$classId")
                     if (cached != null) {
@@ -3054,29 +3502,34 @@ object DiscussionRepository {
                         val namesArr = json?.optJSONObject("data")?.optJSONArray("subject_names")
                         if (namesArr != null) {
                             val list = (0 until namesArr.length()).mapNotNull { namesArr.optString(it).trim().ifEmpty { null } }
-                            _classSubjectsMap.value = _classSubjectsMap.value + (classId to list)
-                            return@launch
+                            if (list.isNotEmpty()) {
+                                val targets = siblingSectionIdsFor(classId)
+                                val updated = _classSubjectsMap.value.toMutableMap()
+                                targets.forEach { secId -> updated[secId] = list }
+                                _classSubjectsMap.value = updated
+                            }
                         }
                     }
                 }
                 val url = URL("$BASE_URL/classes/$classId/subjects")
-                Log.i("GenesisAPI", "--> GET $url [student=${activeStudent.value.fullName}, class=$classId]")
+                Log.i("GenesisAPI", "--> GET $url [school=$schoolId, student=${activeStudent.value.fullName}, class=$classId]")
                 val conn = openSchoolHttpConnection(url).apply {
                     requestMethod = "GET"
-                    connectTimeout = 2500
-                    readTimeout = 2500
+                    connectTimeout = 8000
+                    readTimeout = 10000
                     setRequestProperty("Accept", "application/json")
                     setRequestProperty("x-student-name", activeStudent.value.fullName)
                     setRequestProperty("x-class-id", classId)
                     setRequestProperty("x-user-role", currentRole.value.name)
                 }
-                Log.i("GenesisAPI", "<-- ${conn.responseCode} GET $url")
-                if (conn.responseCode == 200) {
+                val code = conn.responseCode
+                Log.i("GenesisAPI", "<-- $code GET $url")
+                if (code == 200) {
                     val jsonStr = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
                     val json = JSONObject(jsonStr)
                     if (json.optBoolean("success")) {
-                        writeSchoolCache(schoolId, "subjects_$classId", jsonStr)
-                        val namesArr = json.getJSONObject("data").optJSONArray("subject_names")
+                        val dataObj = json.getJSONObject("data")
+                        val namesArr = dataObj.optJSONArray("subject_names")
                         val list = mutableListOf<String>()
                         if (namesArr != null) {
                             for (i in 0 until namesArr.length()) {
@@ -3084,10 +3537,26 @@ object DiscussionRepository {
                                 if (s.isNotEmpty()) list.add(s)
                             }
                         }
-                        _classSubjectsMap.value = _classSubjectsMap.value + (classId to list)
+                        val affectedArr = dataObj.optJSONArray("affected_class_ids")
+                        val serverTargets = mutableListOf<String>()
+                        if (affectedArr != null) {
+                            for (i in 0 until affectedArr.length()) {
+                                val cid = affectedArr.optString(i).trim()
+                                if (cid.isNotEmpty()) serverTargets.add(cid)
+                            }
+                        }
+                        val allTargets = (serverTargets + siblingSectionIdsFor(classId)).distinctBy { it.lowercase() }
+                        val updated = _classSubjectsMap.value.toMutableMap()
+                        allTargets.forEach { secId ->
+                            updated[secId] = list
+                            writeSchoolCache(schoolId, "subjects_$secId", jsonStr)
+                        }
+                        _classSubjectsMap.value = updated
                     }
                 }
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                Log.w("GenesisAPI", "fetchClassSubjectsFromBackend failed for $classId: ${e.message}")
+            }
         }
     }
 
@@ -3117,8 +3586,8 @@ object DiscussionRepository {
                 Log.i("GenesisAPI", "--> GET $url [student=${activeStudent.value.fullName}, class=$classId]")
                 val conn = openSchoolHttpConnection(url).apply {
                     requestMethod = "GET"
-                    connectTimeout = 2500
-                    readTimeout = 2500
+                    connectTimeout = DEFAULT_CONNECT_TIMEOUT_MS
+                    readTimeout = DEFAULT_READ_TIMEOUT_MS
                     setRequestProperty("Accept", "application/json")
                     setRequestProperty("x-student-name", activeStudent.value.fullName)
                     setRequestProperty("x-class-id", classId)
@@ -3169,8 +3638,8 @@ object DiscussionRepository {
                 Log.i("GenesisAPI", "--> GET $url [student=${activeStudent.value.fullName}]")
                 val conn = openSchoolHttpConnection(url).apply {
                     requestMethod = "GET"
-                    connectTimeout = 2500
-                    readTimeout = 2500
+                    connectTimeout = DEFAULT_CONNECT_TIMEOUT_MS
+                    readTimeout = DEFAULT_READ_TIMEOUT_MS
                     setRequestProperty("Accept", "application/json")
                     setRequestProperty("x-student-name", activeStudent.value.fullName)
                     setRequestProperty("x-class-id", selectedClass.value.id)
@@ -3251,8 +3720,8 @@ object DiscussionRepository {
                 Log.i("GenesisAPI", "--> GET $url")
                 val conn = openSchoolHttpConnection(url).apply {
                     requestMethod = "GET"
-                    connectTimeout = 2500
-                    readTimeout = 2500
+                    connectTimeout = DEFAULT_CONNECT_TIMEOUT_MS
+                    readTimeout = DEFAULT_READ_TIMEOUT_MS
                     setRequestProperty("Accept", "application/json")
                     setRequestProperty("x-student-name", activeStudent.value.fullName)
                     setRequestProperty("x-class-id", selectedClass.value.id)
@@ -3290,8 +3759,8 @@ object DiscussionRepository {
                 Log.i("GenesisAPI", "--> GET $url [student=${activeStudent.value.fullName}, class=${selectedClass.value.id}]")
                 val conn = openSchoolHttpConnection(url).apply {
                     requestMethod = "GET"
-                    connectTimeout = 2500
-                    readTimeout = 2500
+                    connectTimeout = DEFAULT_CONNECT_TIMEOUT_MS
+                    readTimeout = DEFAULT_READ_TIMEOUT_MS
                     setRequestProperty("Accept", "application/json")
                     setRequestProperty("x-student-name", activeStudent.value.fullName)
                     setRequestProperty("x-class-id", selectedClass.value.id)
@@ -3304,44 +3773,425 @@ object DiscussionRepository {
         }
     }
 
-    fun fetchSiblingsFromBackend(scope: CoroutineScope = ioScope) {
+    private fun applySiblingsPayload(body: String): Boolean {
+        return runCatching {
+            val data = JSONObject(body).optJSONObject("data") ?: return@runCatching false
+            val arr = data.optJSONArray("submissions") ?: return@runCatching true
+            val parsed = mutableListOf<SiblingSubmission>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val subStatus = obj.optString("status", "NEW_LEAD").ifBlank { "NEW_LEAD" }.let {
+                    if (it.equals("PENDING", ignoreCase = true)) "NEW_LEAD" else it
+                }
+                val sibArr = obj.optJSONArray("siblings")
+                val entries = mutableListOf<SiblingEntry>()
+                if (sibArr != null) {
+                    for (j in 0 until sibArr.length()) {
+                        val sObj = sibArr.optJSONObject(j) ?: continue
+                        entries.add(
+                            SiblingEntry(
+                                id = sObj.optString("id").ifBlank { "${obj.optString("id")}-sib-$j" },
+                                fullName = sObj.optString("full_name", "Sibling"),
+                                age = sObj.optInt("age", 6),
+                                currentGrade = sObj.optString("current_grade", "Class 1"),
+                                schoolType = sObj.optString("school_type", "OTHER").ifBlank { "OTHER" },
+                                schoolName = sObj.optString("school_name", ""),
+                                reasonOtherSchool = sObj.optString("reason_other_school", ""),
+                                targetAdmissionYear = sObj.optString("target_admission_year", "2026-2027").ifBlank { "2026-2027" },
+                                admissionStatus = sObj.optString("admission_status").ifBlank { subStatus }
+                            )
+                        )
+                    }
+                }
+                parsed.add(
+                    SiblingSubmission(
+                        id = obj.optString("id").ifBlank { "sub-$i" },
+                        studentId = obj.optString("student_id", ""),
+                        studentName = obj.optString("student_name", "Student"),
+                        className = obj.optString("class_name", ""),
+                        parentName = obj.optString("parent_name", ""),
+                        parentPhone = obj.optString("parent_phone", ""),
+                        parentEmail = obj.optString("parent_email", ""),
+                        hasSiblings = obj.optBoolean("has_siblings", entries.isNotEmpty()),
+                        siblings = entries,
+                        submittedAt = obj.optString("created_at", "").take(16).replace("T", " ").ifBlank { "Recently" }
+                    )
+                )
+            }
+            if (parsed.isNotEmpty()) {
+                _siblingSubmissions.value = parsed
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    fun fetchSiblingsFromBackend(scope: CoroutineScope = ioScope, forceRefresh: Boolean = false) {
+        val schoolId = _activeSchool.value.id
         scope.launch(Dispatchers.IO) {
+            if (!forceRefresh) {
+                readSchoolCache(schoolId, "admin_siblings", FEED_CACHE_TTL_MS)?.let { cached ->
+                    applySiblingsPayload(cached)
+                }
+            }
+            val fetchKey = "$schoolId:admin_siblings"
+            if (!acquireFetchSlot(fetchKey, forceRefresh, minCooldownMs = 20_000L)) return@launch
+            var ok = false
             try {
                 val url = URL("$BASE_URL/admin/siblings")
-                Log.i("GenesisAPI", "--> GET $url [student=${activeStudent.value.fullName}, class=${selectedClass.value.id}]")
+                Log.i("GenesisAPI", "--> GET $url [school=$schoolId, role=${currentRole.value.name}]")
                 val conn = openSchoolHttpConnection(url).apply {
                     requestMethod = "GET"
-                    connectTimeout = 2500
-                    readTimeout = 2500
+                    connectTimeout = DEFAULT_CONNECT_TIMEOUT_MS
+                    readTimeout = DEFAULT_READ_TIMEOUT_MS
                     setRequestProperty("Accept", "application/json")
+                    setRequestProperty("x-school-id", schoolId)
                     setRequestProperty("x-student-name", activeStudent.value.fullName)
                     setRequestProperty("x-class-id", selectedClass.value.id)
                     setRequestProperty("x-user-role", currentRole.value.name)
                 }
-                Log.i("GenesisAPI", "<-- ${conn.responseCode} GET $url")
+                val code = conn.responseCode
+                Log.i("GenesisAPI", "<-- $code GET $url")
+                if (code in 200..299) {
+                    val body = conn.inputStream.bufferedReader().use { it.readText() }
+                    if (applySiblingsPayload(body)) {
+                        writeSchoolCache(schoolId, "admin_siblings", body)
+                        ok = true
+                    }
+                }
             } catch (e: Exception) {
                 Log.w("GenesisAPI", "API Error on admin/siblings: ${e.message}")
+            } finally {
+                releaseFetchSlot(fetchKey, ok)
             }
         }
     }
 
-    fun fetchSchoolIntelligenceFromBackend(scope: CoroutineScope = ioScope) {
+    private fun applySchoolIntelligencePayload(body: String): Boolean {
+        return runCatching {
+            val data = JSONObject(body).optJSONObject("data") ?: return@runCatching false
+            val roi = data.optJSONObject("financial_roi")
+            _schoolIntelligence.value = SchoolIntelligenceSnapshot(
+                activeStudents = data.optInt("active_students", 0),
+                attendanceTodayPct = data.optDouble("attendance_today_pct", 94.6),
+                pendingDoubtsCount = data.optInt("pending_doubts_count", 0),
+                admissionsReferrals = data.optInt("admissions_referrals", 0),
+                smsCostSavedInr = roi?.optInt("sms_cost_saved_inr", 18500) ?: 18500,
+                printingPaperSavedInr = roi?.optInt("printing_paper_saved_inr", 42000) ?: 42000,
+                organicReferralGainInr = roi?.optInt("organic_referral_gain_inr", 96000) ?: 96000,
+                lastSync = data.optString("last_sync", "")
+            )
+            true
+        }.getOrDefault(false)
+    }
+
+    fun fetchSchoolIntelligenceFromBackend(scope: CoroutineScope = ioScope, forceRefresh: Boolean = false) {
+        val schoolId = _activeSchool.value.id
         scope.launch(Dispatchers.IO) {
+            if (!forceRefresh) {
+                readSchoolCache(schoolId, "school_intelligence", FEED_CACHE_TTL_MS)?.let { cached ->
+                    applySchoolIntelligencePayload(cached)
+                }
+            }
+            val fetchKey = "$schoolId:school_intelligence"
+            if (!acquireFetchSlot(fetchKey, forceRefresh, minCooldownMs = 20_000L)) return@launch
+            var ok = false
             try {
                 val url = URL("$BASE_URL/school-os/intelligence")
-                Log.i("GenesisAPI", "--> GET $url [student=${activeStudent.value.fullName}, class=${selectedClass.value.id}]")
+                Log.i("GenesisAPI", "--> GET $url [school=$schoolId]")
                 val conn = openSchoolHttpConnection(url).apply {
                     requestMethod = "GET"
-                    connectTimeout = 2500
-                    readTimeout = 2500
+                    connectTimeout = DEFAULT_CONNECT_TIMEOUT_MS
+                    readTimeout = DEFAULT_READ_TIMEOUT_MS
                     setRequestProperty("Accept", "application/json")
+                    setRequestProperty("x-school-id", schoolId)
                     setRequestProperty("x-student-name", activeStudent.value.fullName)
                     setRequestProperty("x-class-id", selectedClass.value.id)
                     setRequestProperty("x-user-role", currentRole.value.name)
                 }
-                Log.i("GenesisAPI", "<-- ${conn.responseCode} GET $url")
+                val code = conn.responseCode
+                Log.i("GenesisAPI", "<-- $code GET $url")
+                if (code in 200..299) {
+                    val body = conn.inputStream.bufferedReader().use { it.readText() }
+                    if (applySchoolIntelligencePayload(body)) {
+                        writeSchoolCache(schoolId, "school_intelligence", body)
+                        ok = true
+                    }
+                }
             } catch (e: Exception) {
                 Log.w("GenesisAPI", "API Error on school-os/intelligence: ${e.message}")
+            } finally {
+                releaseFetchSlot(fetchKey, ok)
+            }
+        }
+    }
+
+    private fun applyStaffDirectoryPayload(body: String): Boolean {
+        return runCatching {
+            val arr = JSONObject(body).optJSONObject("data")?.optJSONArray("staff") ?: return@runCatching false
+            if (arr.length() == 0) return@runCatching true
+            val parsed = mutableListOf<StaffMemberRecord>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                parsed.add(
+                    StaffMemberRecord(
+                        id = obj.optString("id").ifBlank { "stf-db-$i" },
+                        name = obj.optString("full_name", "Staff Member"),
+                        designation = obj.optString("role_title", "Teacher"),
+                        department = obj.optString("department", "Academics"),
+                        attendanceStatus = obj.optString("attendance_status", "Not Checked In").ifBlank { "Not Checked In" },
+                        classesAssigned = obj.optString("classes_assigned", ""),
+                        workloadPeriodsPerWeek = 24,
+                        employeeId = obj.optString("staff_code", ""),
+                        phone = obj.optString("phone", ""),
+                        email = obj.optString("email", ""),
+                        qualification = obj.optString("qualification", ""),
+                        subjects = obj.optString("subjects", ""),
+                        staffType = obj.optString("staff_type", "Teaching").ifBlank { "Teaching" }
+                    )
+                )
+            }
+            if (parsed.isNotEmpty()) _staffDirectory.value = parsed
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun applyStaffAttendancePayload(body: String): Boolean {
+        return runCatching {
+            val arr = JSONObject(body).optJSONObject("data")?.optJSONArray("records") ?: return@runCatching false
+            if (arr.length() == 0) return@runCatching true
+            val parsed = mutableListOf<StaffAttendanceDay>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val dist = obj.optInt("distance_meters", 0)
+                parsed.add(
+                    StaffAttendanceDay(
+                        id = obj.optString("id").ifBlank { "sa-db-$i" },
+                        staffId = obj.optString("staff_id", ""),
+                        dateLabel = obj.optString("date_label").ifBlank { obj.optString("date", "Today") },
+                        checkIn = obj.optString("check_in").ifBlank { null },
+                        checkOut = obj.optString("check_out").ifBlank { null },
+                        status = obj.optString("status", "Present"),
+                        distanceMeters = if (dist > 0) dist else null,
+                        verificationMethod = obj.optString("verification_method", "")
+                    )
+                )
+            }
+            if (parsed.isNotEmpty()) _staffAttendance.value = parsed
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun applyStaffLeavesPayload(body: String): Boolean {
+        return runCatching {
+            val arr = JSONObject(body).optJSONObject("data")?.optJSONArray("leaves") ?: return@runCatching false
+            if (arr.length() == 0) return@runCatching true
+            val parsed = mutableListOf<StaffLeaveRequest>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                parsed.add(
+                    StaffLeaveRequest(
+                        id = obj.optString("id").ifBlank { "slv-db-$i" },
+                        staffId = obj.optString("staff_id", ""),
+                        staffName = obj.optString("staff_name", "Staff"),
+                        leaveType = obj.optString("leave_type", "Casual Leave"),
+                        fromDate = obj.optString("from_date", ""),
+                        toDate = obj.optString("to_date", ""),
+                        days = obj.optInt("days", 1).coerceAtLeast(1),
+                        reason = obj.optString("reason", ""),
+                        status = obj.optString("status", "Pending"),
+                        appliedOn = obj.optString("applied_on", "Today").ifBlank { "Today" },
+                        reviewedBy = obj.optString("reviewed_by", ""),
+                        substituteRequested = obj.optBoolean("substitute_requested", false)
+                    )
+                )
+            }
+            if (parsed.isNotEmpty()) _staffLeaveRequests.value = parsed
+            true
+        }.getOrDefault(false)
+    }
+
+    fun fetchStaffHrFromBackend(scope: CoroutineScope = ioScope, forceRefresh: Boolean = false) {
+        val schoolId = _activeSchool.value.id
+        scope.launch(Dispatchers.IO) {
+            if (!forceRefresh) {
+                readSchoolCache(schoolId, "staff_directory", FEED_CACHE_TTL_MS)?.let { applyStaffDirectoryPayload(it) }
+                readSchoolCache(schoolId, "staff_attendance", FEED_CACHE_TTL_MS)?.let { applyStaffAttendancePayload(it) }
+                readSchoolCache(schoolId, "staff_leaves", FEED_CACHE_TTL_MS)?.let { applyStaffLeavesPayload(it) }
+            }
+            val fetchKey = "$schoolId:staff_hr"
+            if (!acquireFetchSlot(fetchKey, forceRefresh, minCooldownMs = 20_000L)) return@launch
+            var ok = false
+            try {
+                suspend fun fetchGet(endpoint: String): String? = runCatching {
+                    val conn = openSchoolHttpConnection(URL("$BASE_URL/$endpoint")).apply {
+                        requestMethod = "GET"
+                        connectTimeout = DEFAULT_CONNECT_TIMEOUT_MS
+                        readTimeout = DEFAULT_READ_TIMEOUT_MS
+                        setRequestProperty("Accept", "application/json")
+                        setRequestProperty("x-school-id", schoolId)
+                        setRequestProperty("x-user-role", currentRole.value.name)
+                    }
+                    if (conn.responseCode in 200..299) conn.inputStream.bufferedReader().use { it.readText() } else null
+                }.getOrNull()
+
+                val dirDeferred = async { fetchGet("staff") }
+                val attDeferred = async { fetchGet("staff/attendance") }
+                val lvDeferred = async { fetchGet("staff/leaves") }
+
+                val dirBody = dirDeferred.await()
+                val attBody = attDeferred.await()
+                val lvBody = lvDeferred.await()
+
+                if (dirBody != null && applyStaffDirectoryPayload(dirBody)) {
+                    writeSchoolCache(schoolId, "staff_directory", dirBody)
+                    ok = true
+                }
+                if (attBody != null && applyStaffAttendancePayload(attBody)) {
+                    writeSchoolCache(schoolId, "staff_attendance", attBody)
+                    ok = true
+                }
+                if (lvBody != null && applyStaffLeavesPayload(lvBody)) {
+                    writeSchoolCache(schoolId, "staff_leaves", lvBody)
+                    ok = true
+                }
+            } catch (e: Exception) {
+                Log.w("GenesisAPI", "API Error on staff HR sync: ${e.message}")
+            } finally {
+                releaseFetchSlot(fetchKey, ok)
+            }
+        }
+    }
+
+    private fun applyHolidaysPayload(body: String): Boolean {
+        return runCatching {
+            val arr = JSONObject(body).optJSONObject("data")?.optJSONArray("holidays") ?: return@runCatching false
+            if (arr.length() == 0) return@runCatching true
+            val parsed = mutableListOf<SchoolHolidayItem>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val rawScope = obj.optString("scope_type", "SCHOOL").uppercase()
+                val scopeType = when {
+                    rawScope.contains("SECTION") -> HolidayScopeType.SECTION_SPECIFIC
+                    rawScope.contains("CLASS") -> HolidayScopeType.CLASS_SPECIFIC
+                    else -> HolidayScopeType.TOTAL_SCHOOL
+                }
+                val tClass = obj.optString("target_class", "").let { if (it.equals("ALL", true)) "" else it }
+                val tSec = obj.optString("target_section", "").let { if (it.equals("ALL", true)) "" else it }
+                val label = when (scopeType) {
+                    HolidayScopeType.TOTAL_SCHOOL -> "Total School"
+                    HolidayScopeType.CLASS_SPECIFIC -> if (tClass.isNotBlank()) tClass else "Class Holiday"
+                    HolidayScopeType.SECTION_SPECIFIC -> if (tSec.isNotBlank()) tSec else tClass.ifBlank { "Section Holiday" }
+                }
+                parsed.add(
+                    SchoolHolidayItem(
+                        id = obj.optString("id").ifBlank { "hol-db-$i" },
+                        dateIso = obj.optString("date_iso", ""),
+                        title = obj.optString("title", "School Holiday"),
+                        scopeType = scopeType,
+                        targetClassName = tClass,
+                        targetClassId = tSec,
+                        targetLabel = label,
+                        createdBy = obj.optString("created_by", "Principal's Office").ifBlank { "Principal's Office" }
+                    )
+                )
+            }
+            if (parsed.isNotEmpty()) _schoolHolidays.value = parsed.sortedBy { it.dateIso }
+            true
+        }.getOrDefault(false)
+    }
+
+    fun fetchHolidaysFromBackend(scope: CoroutineScope = ioScope, forceRefresh: Boolean = false) {
+        val schoolId = _activeSchool.value.id
+        scope.launch(Dispatchers.IO) {
+            if (!forceRefresh) {
+                readSchoolCache(schoolId, "holidays", FEED_CACHE_TTL_MS)?.let { applyHolidaysPayload(it) }
+            }
+            val fetchKey = "$schoolId:holidays"
+            if (!acquireFetchSlot(fetchKey, forceRefresh, minCooldownMs = 20_000L)) return@launch
+            var ok = false
+            try {
+                val conn = openSchoolHttpConnection(URL("$BASE_URL/holidays")).apply {
+                    requestMethod = "GET"
+                    connectTimeout = DEFAULT_CONNECT_TIMEOUT_MS
+                    readTimeout = DEFAULT_READ_TIMEOUT_MS
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("x-school-id", schoolId)
+                    setRequestProperty("x-user-role", currentRole.value.name)
+                }
+                if (conn.responseCode in 200..299) {
+                    val body = conn.inputStream.bufferedReader().use { it.readText() }
+                    if (applyHolidaysPayload(body)) {
+                        writeSchoolCache(schoolId, "holidays", body)
+                        ok = true
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w("GenesisAPI", "API Error on holidays: ${e.message}")
+            } finally {
+                releaseFetchSlot(fetchKey, ok)
+            }
+        }
+    }
+
+    private fun applySubstitutionsPayload(body: String): Boolean {
+        return runCatching {
+            val arr = JSONObject(body).optJSONObject("data")?.optJSONArray("substitutions") ?: return@runCatching false
+            if (arr.length() == 0) return@runCatching true
+            val parsed = mutableListOf<TeacherSubstitutionItem>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val sugArr = obj.optJSONArray("suggested_substitutes")
+                val suggestions = if (sugArr != null) {
+                    (0 until sugArr.length()).mapNotNull { sugArr.optString(it).takeIf { s -> s.isNotBlank() } }
+                } else emptyList()
+                parsed.add(
+                    TeacherSubstitutionItem(
+                        id = obj.optString("id").ifBlank { "sub-db-$i" },
+                        absentTeacherName = obj.optString("absent_teacher_name", "Teacher"),
+                        leaveReason = obj.optString("leave_reason", "On Leave"),
+                        periodSlot = obj.optString("period_slot", "Period 1"),
+                        classSectionName = obj.optString("class_section_name", "Class 10 – Section A"),
+                        subject = obj.optString("subject", "General"),
+                        suggestedSubstitutes = suggestions,
+                        assignedSubstitute = obj.optString("assigned_substitute").ifBlank { null },
+                        status = obj.optString("status", "Action Needed").ifBlank { "Action Needed" }
+                    )
+                )
+            }
+            if (parsed.isNotEmpty()) _teacherSubstitutions.value = parsed
+            true
+        }.getOrDefault(false)
+    }
+
+    fun fetchSubstitutionsFromBackend(scope: CoroutineScope = ioScope, forceRefresh: Boolean = false) {
+        val schoolId = _activeSchool.value.id
+        scope.launch(Dispatchers.IO) {
+            if (!forceRefresh) {
+                readSchoolCache(schoolId, "substitutions", FEED_CACHE_TTL_MS)?.let { applySubstitutionsPayload(it) }
+            }
+            val fetchKey = "$schoolId:substitutions"
+            if (!acquireFetchSlot(fetchKey, forceRefresh, minCooldownMs = 20_000L)) return@launch
+            var ok = false
+            try {
+                val conn = openSchoolHttpConnection(URL("$BASE_URL/teacher/substitutions")).apply {
+                    requestMethod = "GET"
+                    connectTimeout = DEFAULT_CONNECT_TIMEOUT_MS
+                    readTimeout = DEFAULT_READ_TIMEOUT_MS
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("x-school-id", schoolId)
+                    setRequestProperty("x-user-role", currentRole.value.name)
+                }
+                if (conn.responseCode in 200..299) {
+                    val body = conn.inputStream.bufferedReader().use { it.readText() }
+                    if (applySubstitutionsPayload(body)) {
+                        writeSchoolCache(schoolId, "substitutions", body)
+                        ok = true
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w("GenesisAPI", "API Error on teacher/substitutions: ${e.message}")
+            } finally {
+                releaseFetchSlot(fetchKey, ok)
             }
         }
     }
@@ -3469,8 +4319,8 @@ object DiscussionRepository {
                 val url = URL("$BASE_URL/auth/student-profile")
                 val conn = openSchoolHttpConnection(url).apply {
                     requestMethod = "PUT"
-                    connectTimeout = 2500
-                    readTimeout = 2500
+                    connectTimeout = DEFAULT_CONNECT_TIMEOUT_MS
+                    readTimeout = DEFAULT_READ_TIMEOUT_MS
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json")
                     setRequestProperty("x-student-name", updated.fullName)
@@ -3748,8 +4598,8 @@ object DiscussionRepository {
                 val url = URL("$BASE_URL/classes/$classId/verify-all")
                 val conn = openSchoolHttpConnection(url).apply {
                     requestMethod = "POST"
-                    connectTimeout = 2500
-                    readTimeout = 2500
+                    connectTimeout = DEFAULT_CONNECT_TIMEOUT_MS
+                    readTimeout = DEFAULT_READ_TIMEOUT_MS
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json")
                     setRequestProperty("x-user-role", "TEACHER")
@@ -3813,8 +4663,8 @@ object DiscussionRepository {
                 val url = URL("$BASE_URL/students/$studentId/verification")
                 val conn = openSchoolHttpConnection(url).apply {
                     requestMethod = "PATCH"
-                    connectTimeout = 2500
-                    readTimeout = 2500
+                    connectTimeout = DEFAULT_CONNECT_TIMEOUT_MS
+                    readTimeout = DEFAULT_READ_TIMEOUT_MS
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json")
                     setRequestProperty("x-user-role", "TEACHER")
@@ -4082,11 +4932,47 @@ object DiscussionRepository {
     }
 
     fun updateSiblingAdmissionStatus(siblingId: String, newStatus: String) {
+        val matchingSubmissionId = _siblingSubmissions.value.find { sub ->
+            sub.id == siblingId || sub.siblings.any { it.id == siblingId }
+        }?.id ?: siblingId
+
         _siblingSubmissions.value = _siblingSubmissions.value.map { sub ->
             val updatedSiblings = sub.siblings.map { sib ->
-                if (sib.id == siblingId) sib.copy(admissionStatus = newStatus) else sib
+                if (sib.id == siblingId || sub.id == siblingId) sib.copy(admissionStatus = newStatus) else sib
             }
             sub.copy(siblings = updatedSiblings)
+        }
+        val schoolId = _activeSchool.value.id
+        invalidateSchoolCache(schoolId, "admin_siblings")
+
+        ioScope.launch {
+            val urlStr = "$BASE_URL/admin/siblings/$matchingSubmissionId/status"
+            val payloadStr = JSONObject().apply { put("status", newStatus) }.toString()
+            val hdrs = mapOf(
+                "x-school-id" to schoolId,
+                "x-user-role" to currentRole.value.name
+            )
+            var synced = false
+            try {
+                val conn = openSchoolHttpConnection(URL(urlStr)).apply {
+                    requestMethod = "PATCH"
+                    connectTimeout = DEFAULT_CONNECT_TIMEOUT_MS
+                    readTimeout = DEFAULT_READ_TIMEOUT_MS
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("Accept", "application/json")
+                    hdrs.forEach { (k, v) -> setRequestProperty(k, v) }
+                }
+                OutputStreamWriter(conn.outputStream).use { it.write(payloadStr) }
+                val code = conn.responseCode
+                runCatching { (if (code in 200..299) conn.inputStream else conn.errorStream)?.close() }
+                synced = code in 200..299
+            } catch (e: Exception) {
+                Log.w("GenesisAPI", "PATCH sibling status failed: ${e.message}")
+            }
+            if (!synced) {
+                enqueueOfflineWrite("PATCH", urlStr, payloadStr, hdrs)
+            }
         }
     }
 
@@ -4099,14 +4985,33 @@ object DiscussionRepository {
     // CLASS-WISE SUBJECTS & SINGLE-ENTRY EXAM MARKS (MODULE 5)
     // ========================================================================
 
-    fun addSubjectToClass(classId: String, subjectName: String, maxMarks: Int = 100): Boolean {
+    fun addSubjectToClass(
+        classId: String,
+        subjectName: String,
+        maxMarks: Int = 100,
+        scope: CoroutineScope = ioScope,
+        onResult: (Boolean, String) -> Unit = { _, _ -> }
+    ): Boolean {
         val cleanSubject = subjectName.trim()
         if (cleanSubject.isBlank()) return false
         val currentList = getSubjectsForClass(classId)
         if (currentList.any { it.equals(cleanSubject, ignoreCase = true) }) return false
 
-        val updatedList = currentList + cleanSubject
-        _classSubjectsMap.value = _classSubjectsMap.value + (classId to updatedList)
+        val schoolId = _activeSchool.value.id
+        val previousMap = _classSubjectsMap.value
+        val siblingIds = siblingSectionIdsFor(classId)
+        val optimisticMap = previousMap.toMutableMap()
+        siblingIds.forEach { secId ->
+            val secList = optimisticMap[secId] ?: currentList
+            if (secList.none { it.equals(cleanSubject, ignoreCase = true) }) {
+                optimisticMap[secId] = secList + cleanSubject
+            }
+        }
+        _classSubjectsMap.value = optimisticMap
+
+        // Clear stale cached subject/class lists immediately for this school
+        invalidateSchoolCache(schoolId, "subjects_")
+        invalidateSchoolCache(schoolId, "classes")
 
         _examResultsByExam.value = _examResultsByExam.value.mapValues { (examName, list) ->
             if (list.any { it.subject.equals(cleanSubject, ignoreCase = true) }) {
@@ -4129,17 +5034,20 @@ object DiscussionRepository {
             _examResultsFlow.value = _examResultsFlow.value + newResult
         }
 
-        // Persist newly added class subject and default max marks to PostgreSQL via Go backend
-        ioScope.launch {
+        // Persist newly added subject to Cloud SQL across ALL sections of this class (isolated by school_id)
+        scope.launch(Dispatchers.IO) {
             try {
                 val url = URL("$BASE_URL/classes/$classId/subjects")
+                Log.i("GenesisAPI", "--> POST $url [school=$schoolId, subject=$cleanSubject]")
                 val conn = openSchoolHttpConnection(url).apply {
                     requestMethod = "POST"
-                    connectTimeout = 3000
-                    readTimeout = 3000
+                    connectTimeout = 8000
+                    readTimeout = 10000
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json")
-                    setRequestProperty("x-user-role", "TEACHER")
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("x-school-id", schoolId)
+                    setRequestProperty("x-user-role", currentRole.value.name)
                 }
                 val payload = JSONObject().apply {
                     put("class_id", classId)
@@ -4147,36 +5055,113 @@ object DiscussionRepository {
                     put("default_max_marks", maxMarks.coerceAtLeast(1))
                 }
                 OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
-                conn.responseCode
-            } catch (_: Exception) {}
+                val code = conn.responseCode
+                val body = runCatching {
+                    (if (code in 200..299) conn.inputStream else conn.errorStream)
+                        ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                }.getOrDefault("")
+                Log.i("GenesisAPI", "<-- $code POST $url body=$body")
+
+                val json = runCatching { JSONObject(body) }.getOrNull()
+                if (code in 200..299 && json != null && json.optBoolean("success", true)) {
+                    val dataObj = json.optJSONObject("data")
+                    val namesArr = dataObj?.optJSONArray("subject_names")
+                    val serverSubjects = if (namesArr != null) {
+                        (0 until namesArr.length()).mapNotNull { namesArr.optString(it).trim().ifEmpty { null } }
+                    } else emptyList()
+                    val affectedArr = dataObj?.optJSONArray("affected_class_ids")
+                    val affectedIds = if (affectedArr != null) {
+                        (0 until affectedArr.length()).mapNotNull { affectedArr.optString(it).trim().ifEmpty { null } }
+                    } else emptyList()
+
+                    val finalTargets = (affectedIds + siblingIds).distinctBy { it.lowercase() }
+                    if (serverSubjects.isNotEmpty()) {
+                        val syncedMap = _classSubjectsMap.value.toMutableMap()
+                        finalTargets.forEach { secId -> syncedMap[secId] = serverSubjects }
+                        _classSubjectsMap.value = syncedMap
+                    }
+                    // Refresh fresh classes & subjects cache from server
+                    fetchClassSubjectsFromBackend(classId, scope, forceRefresh = true)
+                    val msg = json.optString("message").ifBlank { "Added $cleanSubject across all sections" }
+                    withContext(Dispatchers.Main) { onResult(true, msg) }
+                } else {
+                    _classSubjectsMap.value = previousMap
+                    val err = json?.optString("error").orEmpty().ifBlank { "Failed to save subject (HTTP $code)" }
+                    withContext(Dispatchers.Main) { onResult(false, err) }
+                }
+            } catch (e: Exception) {
+                Log.e("GenesisAPI", "addSubjectToClass failed: ${e.message}")
+                _classSubjectsMap.value = previousMap
+                withContext(Dispatchers.Main) {
+                    onResult(false, "Network error while saving subject. Please check connection.")
+                }
+            }
         }
         return true
     }
 
-    fun removeSubjectFromClass(classId: String, subjectName: String): Boolean {
+    fun removeSubjectFromClass(
+        classId: String,
+        subjectName: String,
+        scope: CoroutineScope = ioScope,
+        onResult: (Boolean, String) -> Unit = { _, _ -> }
+    ): Boolean {
         val currentList = getSubjectsForClass(classId)
         val updatedList = currentList.filterNot { it.equals(subjectName, ignoreCase = true) }
         if (updatedList.size == currentList.size) return false
 
-        _classSubjectsMap.value = _classSubjectsMap.value + (classId to updatedList)
+        val schoolId = _activeSchool.value.id
+        val previousMap = _classSubjectsMap.value
+        val siblingIds = siblingSectionIdsFor(classId)
+        val optimisticMap = previousMap.toMutableMap()
+        siblingIds.forEach { secId ->
+            val secList = optimisticMap[secId] ?: currentList
+            optimisticMap[secId] = secList.filterNot { it.equals(subjectName, ignoreCase = true) }
+        }
+        _classSubjectsMap.value = optimisticMap
+        invalidateSchoolCache(schoolId, "subjects_")
+        invalidateSchoolCache(schoolId, "classes")
+
         _examResultsByExam.value = _examResultsByExam.value.mapValues { (_, list) ->
             list.filterNot { it.subject.equals(subjectName, ignoreCase = true) }
         }
         _examResultsFlow.value = _examResultsFlow.value.filterNot { it.subject.equals(subjectName, ignoreCase = true) }
 
-        // Delete subject from PostgreSQL class_subjects via Go backend
-        ioScope.launch {
+        // Delete subject from Cloud SQL across ALL sections of this class via Go backend
+        scope.launch(Dispatchers.IO) {
             try {
                 val encodedSubject = URLEncoder.encode(subjectName.trim(), "UTF-8")
                 val url = URL("$BASE_URL/classes/$classId/subjects/$encodedSubject")
                 val conn = openSchoolHttpConnection(url).apply {
                     requestMethod = "DELETE"
-                    connectTimeout = 3000
-                    readTimeout = 3000
-                    setRequestProperty("x-user-role", "TEACHER")
+                    connectTimeout = 8000
+                    readTimeout = 10000
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("x-school-id", schoolId)
+                    setRequestProperty("x-user-role", currentRole.value.name)
                 }
-                conn.responseCode
-            } catch (_: Exception) {}
+                val code = conn.responseCode
+                val body = runCatching {
+                    (if (code in 200..299) conn.inputStream else conn.errorStream)
+                        ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                }.getOrDefault("")
+                Log.i("GenesisAPI", "<-- $code DELETE $url body=$body")
+                val json = runCatching { JSONObject(body) }.getOrNull()
+                if (code in 200..299) {
+                    fetchClassSubjectsFromBackend(classId, scope, forceRefresh = true)
+                    val msg = json?.optString("message").orEmpty().ifBlank { "Removed $subjectName from all sections" }
+                    withContext(Dispatchers.Main) { onResult(true, msg) }
+                } else {
+                    _classSubjectsMap.value = previousMap
+                    val err = json?.optString("error").orEmpty().ifBlank { "Failed to remove subject (HTTP $code)" }
+                    withContext(Dispatchers.Main) { onResult(false, err) }
+                }
+            } catch (e: Exception) {
+                _classSubjectsMap.value = previousMap
+                withContext(Dispatchers.Main) {
+                    onResult(false, "Network error while removing subject.")
+                }
+            }
         }
         return true
     }
@@ -4333,47 +5318,97 @@ object DiscussionRepository {
         _studentExamSheets.value = currentSheets
         incrementAutomationRuleCounter("auto-marks-grade")
 
-        // Sync batch marks and subject maxMarks to PostgreSQL via Go backend
+        // Sync batch marks and subject maxMarks to PostgreSQL via Go backend (with local phone offline queue fallback)
         ioScope.launch {
+            val urlStr = "$BASE_URL/classes/$classId/exam-marks"
+            val recordsArr = JSONArray()
+            classRoster.forEach { stu ->
+                val rawMark = marksByStudentId[stu.id] ?: return@forEach
+                val safeObt = rawMark.coerceIn(0, safeMax)
+                recordsArr.put(
+                    JSONObject().apply {
+                        put("student_id", stu.id)
+                        put("student_name", stu.fullName)
+                        put("subject_name", subject)
+                        put("marks_obtained", safeObt)
+                        put("max_marks", safeMax)
+                    }
+                )
+            }
+            val payloadStr = JSONObject().apply {
+                put("exam_name", examName)
+                put("class_id", classId)
+                put("subject_name", subject)
+                put("max_marks", safeMax)
+                put("records", recordsArr)
+            }.toString()
+            val hdrs = mapOf(
+                "x-user-role" to currentRole.value.name,
+                "x-school-id" to _activeSchool.value.id
+            )
+            var synced = false
             try {
-                val url = URL("$BASE_URL/classes/$classId/exam-marks")
+                val url = URL(urlStr)
                 val conn = openSchoolHttpConnection(url).apply {
                     requestMethod = "POST"
-                    connectTimeout = 3000
-                    readTimeout = 3000
+                    connectTimeout = DEFAULT_CONNECT_TIMEOUT_MS
+                    readTimeout = DEFAULT_READ_TIMEOUT_MS
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json")
-                    setRequestProperty("x-user-role", "TEACHER")
+                    hdrs.forEach { (k, v) -> setRequestProperty(k, v) }
                 }
-                val recordsArr = JSONArray()
-                classRoster.forEach { stu ->
-                    val rawMark = marksByStudentId[stu.id] ?: return@forEach
-                    val safeObt = rawMark.coerceIn(0, safeMax)
-                    recordsArr.put(
-                        JSONObject().apply {
-                            put("student_id", stu.id)
-                            put("student_name", stu.fullName)
-                            put("subject_name", subject)
-                            put("marks_obtained", safeObt)
-                            put("max_marks", safeMax)
-                        }
-                    )
-                }
-                val payload = JSONObject().apply {
-                    put("exam_name", examName)
-                    put("class_id", classId)
-                    put("subject_name", subject)
-                    put("max_marks", safeMax)
-                    put("records", recordsArr)
-                }
-                OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
-                conn.responseCode
+                OutputStreamWriter(conn.outputStream).use { it.write(payloadStr) }
+                val code = conn.responseCode
+                runCatching { (if (code in 200..299) conn.inputStream else conn.errorStream)?.close() }
+                synced = code in 200..299
             } catch (_: Exception) {}
+            if (!synced) {
+                enqueueOfflineWrite("POST", urlStr, payloadStr, hdrs)
+            }
         }
         return updatedCount
     }
 
+    private fun persistExamApprovalToBackend(classId: String, examName: String, studentId: String = "ALL", studentName: String = "") {
+        val schoolId = _activeSchool.value.id
+        ioScope.launch {
+            val urlStr = "$BASE_URL/classes/$classId/exam-results/approve"
+            val payloadStr = JSONObject().apply {
+                put("exam_name", examName)
+                put("student_id", studentId)
+                if (studentName.isNotBlank()) put("student_name", studentName)
+                put("is_approved", true)
+            }.toString()
+            val hdrs = mapOf(
+                "x-school-id" to schoolId,
+                "x-user-role" to currentRole.value.name
+            )
+            var synced = false
+            try {
+                val conn = openSchoolHttpConnection(URL(urlStr)).apply {
+                    requestMethod = "POST"
+                    connectTimeout = DEFAULT_CONNECT_TIMEOUT_MS
+                    readTimeout = DEFAULT_READ_TIMEOUT_MS
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("Accept", "application/json")
+                    hdrs.forEach { (k, v) -> setRequestProperty(k, v) }
+                }
+                OutputStreamWriter(conn.outputStream).use { it.write(payloadStr) }
+                val code = conn.responseCode
+                runCatching { (if (code in 200..299) conn.inputStream else conn.errorStream)?.close() }
+                synced = code in 200..299
+            } catch (e: Exception) {
+                Log.w("GenesisAPI", "POST exam-results/approve failed: ${e.message}")
+            }
+            if (!synced) {
+                enqueueOfflineWrite("POST", urlStr, payloadStr, hdrs)
+            }
+        }
+    }
+
     fun approveStudentExamResult(sheetId: String, approverName: String = "Class Teacher") {
+        val targetSheet = _studentExamSheets.value.find { it.id == sheetId }
         _studentExamSheets.value = _studentExamSheets.value.map { sheet ->
             if (sheet.id == sheetId) {
                 sheet.copy(
@@ -4382,6 +5417,14 @@ object DiscussionRepository {
                     approvedAt = "Published Just Now"
                 )
             } else sheet
+        }
+        if (targetSheet != null) {
+            persistExamApprovalToBackend(
+                classId = targetSheet.classId,
+                examName = targetSheet.examName,
+                studentId = targetSheet.studentId,
+                studentName = targetSheet.studentName
+            )
         }
     }
 
@@ -4397,6 +5440,7 @@ object DiscussionRepository {
                 )
             } else sheet
         }
+        persistExamApprovalToBackend(classId = classId, examName = examName, studentId = "ALL")
         return count
     }
 
@@ -4479,8 +5523,8 @@ object DiscussionRepository {
                 val url = URL("$BASE_URL/students/$studentId/class-section")
                 val conn = openSchoolHttpConnection(url).apply {
                     requestMethod = "PATCH"
-                    connectTimeout = 2500
-                    readTimeout = 2500
+                    connectTimeout = DEFAULT_CONNECT_TIMEOUT_MS
+                    readTimeout = DEFAULT_READ_TIMEOUT_MS
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json")
                     setRequestProperty("x-user-role", "TEACHER")
@@ -4540,8 +5584,8 @@ object DiscussionRepository {
                 val url = URL("$BASE_URL/auth/student-login")
                 val conn = openSchoolHttpConnection(url).apply {
                     requestMethod = "POST"
-                    connectTimeout = 2500
-                    readTimeout = 2500
+                    connectTimeout = DEFAULT_CONNECT_TIMEOUT_MS
+                    readTimeout = DEFAULT_READ_TIMEOUT_MS
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json")
                     setRequestProperty("x-user-role", "TEACHER")
@@ -5529,8 +6573,8 @@ object DiscussionRepository {
                 val url = URL("$BASE_URL/classes/$fromClassId/promote")
                 val conn = openSchoolHttpConnection(url).apply {
                     requestMethod = "POST"
-                    connectTimeout = 2500
-                    readTimeout = 2500
+                    connectTimeout = DEFAULT_CONNECT_TIMEOUT_MS
+                    readTimeout = DEFAULT_READ_TIMEOUT_MS
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json")
                     setRequestProperty("x-user-role", currentRole.value.name)
@@ -5592,8 +6636,8 @@ object DiscussionRepository {
                 val url = URL("$BASE_URL/classes/$classId/selective-cleanup")
                 val conn = openSchoolHttpConnection(url).apply {
                     requestMethod = "POST"
-                    connectTimeout = 2500
-                    readTimeout = 2500
+                    connectTimeout = DEFAULT_CONNECT_TIMEOUT_MS
+                    readTimeout = DEFAULT_READ_TIMEOUT_MS
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json")
                     setRequestProperty("x-user-role", currentRole.value.name)
@@ -5639,8 +6683,8 @@ object DiscussionRepository {
                 val url = URL("$BASE_URL/discussions/$discussionId")
                 val conn = openSchoolHttpConnection(url).apply {
                     requestMethod = "PUT"
-                    connectTimeout = 2500
-                    readTimeout = 2500
+                    connectTimeout = DEFAULT_CONNECT_TIMEOUT_MS
+                    readTimeout = DEFAULT_READ_TIMEOUT_MS
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json")
                 }
@@ -5663,8 +6707,8 @@ object DiscussionRepository {
                 val url = URL("$BASE_URL/discussions/$discussionId")
                 val conn = openSchoolHttpConnection(url).apply {
                     requestMethod = "DELETE"
-                    connectTimeout = 2500
-                    readTimeout = 2500
+                    connectTimeout = DEFAULT_CONNECT_TIMEOUT_MS
+                    readTimeout = DEFAULT_READ_TIMEOUT_MS
                 }
                 conn.responseCode
             } catch (_: Exception) {}
@@ -5692,8 +6736,8 @@ object DiscussionRepository {
                 val url = URL("$BASE_URL/discussions/$discussionId/replies/$replyId")
                 val conn = openSchoolHttpConnection(url).apply {
                     requestMethod = "PUT"
-                    connectTimeout = 2500
-                    readTimeout = 2500
+                    connectTimeout = DEFAULT_CONNECT_TIMEOUT_MS
+                    readTimeout = DEFAULT_READ_TIMEOUT_MS
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json")
                 }
@@ -5726,115 +6770,95 @@ object DiscussionRepository {
                 val url = URL("$BASE_URL/discussions/$discussionId/replies/$replyId")
                 val conn = openSchoolHttpConnection(url).apply {
                     requestMethod = "DELETE"
-                    connectTimeout = 2500
-                    readTimeout = 2500
+                    connectTimeout = DEFAULT_CONNECT_TIMEOUT_MS
+                    readTimeout = DEFAULT_READ_TIMEOUT_MS
                 }
                 conn.responseCode
             } catch (_: Exception) {}
         }
     }
 
-    fun fetchDiscussionsFromBackend(classId: String = "class-10a", scope: CoroutineScope) {
+    fun fetchDiscussionsFromBackend(classId: String = "class-10a", scope: CoroutineScope, forceRefresh: Boolean = false) {
+        val schoolId = _activeSchool.value.id
+        val fetchKey = "${schoolId}_disc_$classId"
         scope.launch(Dispatchers.IO) {
+            readSchoolCache(schoolId, "disc_$classId", FEED_CACHE_TTL_MS)?.let { cached ->
+                runCatching {
+                    val arr = JSONObject(cached).optJSONObject("data")?.optJSONArray("discussions")
+                    if (arr != null) applyDiscussionsJson(classId, arr)
+                }
+            }
+            if (!acquireFetchSlot(fetchKey, forceRefresh, minCooldownMs = 15_000L)) return@launch
+            var ok = false
             try {
                 val url = URL("$BASE_URL/classes/$classId/discussions?limit=20")
                 Log.i("GenesisAPI", "--> GET $url [student=${activeStudent.value.fullName}, class=$classId]")
                 val conn = openSchoolHttpConnection(url).apply {
                     requestMethod = "GET"
-                    connectTimeout = 2500
-                    readTimeout = 2500
+                    connectTimeout = DEFAULT_CONNECT_TIMEOUT_MS
+                    readTimeout = DEFAULT_READ_TIMEOUT_MS
                     setRequestProperty("Accept", "application/json")
                     setRequestProperty("x-student-name", activeStudent.value.fullName)
                     setRequestProperty("x-class-id", classId)
                     setRequestProperty("x-user-role", currentRole.value.name)
                 }
-                Log.i("GenesisAPI", "<-- ${conn.responseCode} GET $url")
-
-                if (conn.responseCode == 200) {
+                val code = conn.responseCode
+                Log.i("GenesisAPI", "<-- $code GET $url")
+                if (code == 200) {
                     val jsonStr = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
                     val json = JSONObject(jsonStr)
                     if (json.optBoolean("success")) {
-                        val discArray = json.getJSONObject("data").optJSONArray("discussions")
-                        val list = mutableListOf<DiscussionPost>()
-                        if (discArray != null) {
-                            for (i in 0 until discArray.length()) {
-                                val item = discArray.getJSONObject(i)
-                                val id = item.optString("id")
-                                val imgUrl = resolveRenderableMediaUrl(item.optString("image_url", "").ifBlank { null })
-                                val existingPost = _discussions.value.find { it.id == id }
-                                list.add(
-                                    DiscussionPost(
-                                        id = id,
-                                        classId = item.optString("class_id", classId),
-                                        authorName = item.optString("author_name", "Student"),
-                                        authorRole = item.optString("author_role", "STUDENT"),
-                                        subject = item.optString("subject_name", "Mathematics"),
-                                        title = item.optString("topic_title", ""),
-                                        content = item.optString("content", ""),
-                                        imageUri = imgUrl ?: existingPost?.imageUri,
-                                        hasEquationCard = false,
-                                        timeAgo = "Recent",
-                                        repliesCount = item.optInt("replies_count", 0),
-                                        replies = existingPost?.replies ?: emptyList()
-                                    )
-                                )
-                            }
-                        }
-                        withContext(Dispatchers.Main) {
-                            _discussions.value = list + _discussions.value.filter { it.classId != classId }
-                        }
+                        writeSchoolCache(schoolId, "disc_$classId", jsonStr)
+                        applyDiscussionsJson(classId, json.getJSONObject("data").optJSONArray("discussions"))
+                        ok = true
                     }
                 }
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+            } finally {
+                releaseFetchSlot(fetchKey, ok)
+            }
         }
     }
 
-    fun fetchNotesFromBackend(classId: String = "class-10a", scope: CoroutineScope) {
+    fun fetchNotesFromBackend(classId: String = "class-10a", scope: CoroutineScope, forceRefresh: Boolean = false) {
+        val schoolId = _activeSchool.value.id
+        val fetchKey = "${schoolId}_notes_$classId"
         scope.launch(Dispatchers.IO) {
+            readSchoolCache(schoolId, "notes_$classId", FEED_CACHE_TTL_MS)?.let { cached ->
+                runCatching {
+                    val arr = JSONObject(cached).optJSONObject("data")?.optJSONArray("notes")
+                    if (arr != null) applyNotesJson(classId, arr)
+                }
+            }
+            if (!acquireFetchSlot(fetchKey, forceRefresh, minCooldownMs = 15_000L)) return@launch
+            var ok = false
             try {
                 val url = URL("$BASE_URL/classes/$classId/notes")
                 Log.i("GenesisAPI", "--> GET $url [student=${activeStudent.value.fullName}, class=$classId]")
                 val conn = openSchoolHttpConnection(url).apply {
                     requestMethod = "GET"
-                    connectTimeout = 2500
-                    readTimeout = 2500
+                    connectTimeout = DEFAULT_CONNECT_TIMEOUT_MS
+                    readTimeout = DEFAULT_READ_TIMEOUT_MS
                     setRequestProperty("Accept", "application/json")
                     setRequestProperty("x-student-name", activeStudent.value.fullName)
                     setRequestProperty("x-class-id", classId)
                     setRequestProperty("x-user-role", currentRole.value.name)
                 }
-                Log.i("GenesisAPI", "<-- ${conn.responseCode} GET $url")
-
-                if (conn.responseCode == 200) {
+                val code = conn.responseCode
+                Log.i("GenesisAPI", "<-- $code GET $url")
+                if (code == 200) {
                     val jsonStr = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
                     val json = JSONObject(jsonStr)
                     if (json.optBoolean("success")) {
-                        val notesArray = json.getJSONObject("data").optJSONArray("notes")
-                        val list = mutableListOf<ClassNote>()
-                        if (notesArray != null) {
-                            for (i in 0 until notesArray.length()) {
-                                val item = notesArray.getJSONObject(i)
-                                list.add(
-                                    ClassNote(
-                                        id = item.optString("id"),
-                                        classId = item.optString("class_id", classId),
-                                        subject = item.optString("subject_name", "Mathematics"),
-                                        title = item.optString("title", ""),
-                                        chapter = item.optString("chapter_name", ""),
-                                        fileUrl = resolveRenderableMediaUrl(item.optString("file_url", "")) ?: "",
-                                        fileType = item.optString("file_type", "PDF"),
-                                        teacherName = item.optString("teacher_name", "Teacher"),
-                                        date = "Recent"
-                                    )
-                                )
-                            }
-                        }
-                        withContext(Dispatchers.Main) {
-                            _studyNotes.value = list + _studyNotes.value.filter { it.classId != classId }
-                        }
+                        writeSchoolCache(schoolId, "notes_$classId", jsonStr)
+                        applyNotesJson(classId, json.getJSONObject("data").optJSONArray("notes"))
+                        ok = true
                     }
                 }
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+            } finally {
+                releaseFetchSlot(fetchKey, ok)
+            }
         }
     }
 
@@ -6006,11 +7030,13 @@ object DiscussionRepository {
         category: String = "CIRCULAR",
         author: String = "Principal's Office",
         imageUri: String? = null,
+        imageUris: List<String> = emptyList(),
         targetAudience: String = "Entire School",
         startsAtIso: String? = null,
         expiresAtIso: String? = null,
         scope: CoroutineScope
     ) {
+        val allLocalImages = (listOfNotNull(imageUri?.takeIf { it.isNotBlank() }) + imageUris.filter { it.isNotBlank() }).distinct()
         val nowInstant = java.time.Instant.now()
         val parsedStart = startsAtIso?.takeIf { it.isNotBlank() }?.let { runCatching { java.time.Instant.parse(it) }.getOrNull() }
         val baseStart = if (parsedStart != null && parsedStart.isAfter(nowInstant)) parsedStart else nowInstant
@@ -6035,7 +7061,8 @@ object DiscussionRepository {
             category = category.uppercase(),
             author = author,
             date = if (computedStatus == "SCHEDULED") "Scheduled" else "Just now",
-            imageUrl = imageUri,
+            imageUrl = allLocalImages.firstOrNull(),
+            imageUrls = allLocalImages,
             targetAudience = targetAudience,
             startsAtIso = startsAtIso,
             expiresAtIso = resolvedExpiresAtIso,
@@ -6045,8 +7072,15 @@ object DiscussionRepository {
 
         scope.launch(Dispatchers.IO) {
             try {
-                // Upload local camera/gallery image to private GCS bucket first so it persists in Cloud SQL
-                val uploadedImageUrl = uploadLocalUriToCloudStorage(imageUri, "notices", "all") ?: ""
+                // Upload all attached notice photos in parallel to GCS (same cloud cost, ~3-4x faster)
+                val uploadedUrls = coroutineScope {
+                    allLocalImages.map { localUri ->
+                        async(Dispatchers.IO) {
+                            uploadLocalUriToCloudStorage(localUri, "notices", "all")?.takeIf { it.isNotBlank() }
+                        }
+                    }.awaitAll().filterNotNull()
+                }
+                val primaryUploadedUrl = uploadedUrls.firstOrNull().orEmpty()
 
                 val url = URL("$BASE_URL/posts")
                 val conn = openSchoolHttpConnection(url).apply {
@@ -6071,7 +7105,12 @@ object DiscussionRepository {
                     put("author_name", author)
                     put("target_type", computedTargetType)
                     put("target_audience", targetAudience)
-                    if (uploadedImageUrl.isNotBlank()) put("image_url", uploadedImageUrl)
+                    if (primaryUploadedUrl.isNotBlank()) put("image_url", primaryUploadedUrl)
+                    if (uploadedUrls.isNotEmpty()) {
+                        val arr = org.json.JSONArray()
+                        uploadedUrls.forEach { arr.put(it) }
+                        put("attachments", arr)
+                    }
                     if (!startsAtIso.isNullOrBlank()) put("starts_at", startsAtIso)
                     put("expires_at", resolvedExpiresAtIso)
                 }
@@ -6089,7 +7128,8 @@ object DiscussionRepository {
                             if (item.id == tempId) item.copy(id = serverPostId) else item
                         }
                     }
-                    fetchNoticesFromBackend(scope)
+                    invalidateSchoolCache(_activeSchool.value.id, "notices_")
+                    fetchNoticesFromBackend(scope, forceRefresh = true)
                 }
             } catch (_: Exception) {}
         }
@@ -6133,7 +7173,8 @@ object DiscussionRepository {
                 val ok = code in 200..299 && (json == null || json.optBoolean("success", true))
 
                 if (ok) {
-                    fetchNoticesFromBackend(scope)
+                    invalidateSchoolCache(_activeSchool.value.id, "notices_")
+                    fetchNoticesFromBackend(scope, forceRefresh = true)
                     withContext(Dispatchers.Main) {
                         onResult(true, "Notice deleted permanently")
                     }
@@ -6166,6 +7207,7 @@ object DiscussionRepository {
         content: String,
         hasImage: Boolean = false,
         imageUri: String? = null,
+        extraImageUris: List<String> = emptyList(),
         authorName: String = activeStudent.value.fullName,
         authorRole: String = currentRole.value.name,
         classId: String = selectedClass.value.id,
@@ -6197,8 +7239,8 @@ object DiscussionRepository {
                 val url = URL("$BASE_URL/classes/$classId/discussions")
                 val conn = openSchoolHttpConnection(url).apply {
                     requestMethod = "POST"
-                    connectTimeout = 5000
-                    readTimeout = 5000
+                    connectTimeout = 8000
+                    readTimeout = 8000
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json")
                     setRequestProperty("x-student-name", authorName)
@@ -6227,6 +7269,18 @@ object DiscussionRepository {
                                     post.copy(id = realId, imageUri = cloudImageUrl ?: post.imageUri)
                                 } else post
                             }
+                        }
+                        // Persist any additional attached photos to the same doubt thread
+                        val totalPhotos = 1 + extraImageUris.size
+                        extraImageUris.forEachIndexed { idx, extraUri ->
+                            postReply(
+                                discussionId = realId,
+                                content = "Attached question photo ${idx + 2}/$totalPhotos",
+                                imageUri = extraUri,
+                                authorName = authorName,
+                                authorRole = authorRole,
+                                scope = scope
+                            )
                         }
                     }
                 }

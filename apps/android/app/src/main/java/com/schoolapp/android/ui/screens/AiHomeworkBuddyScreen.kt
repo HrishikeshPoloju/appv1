@@ -281,9 +281,9 @@ fun AiHomeworkBuddyScreen(
     var selectedExample by remember { mutableStateOf(TutorExampleOptions[0]) }
     var exampleExpanded by remember { mutableStateOf(false) }
 
-    // Optional Photo
-    var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
-    var capturedBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    // Optional Multiple Photos (Zero persistent storage)
+    var selectedImageUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var capturedBitmaps by remember { mutableStateOf<List<Bitmap>>(emptyList()) }
 
     var showPromptPreview by remember { mutableStateOf(false) }
 
@@ -292,13 +292,13 @@ fun AiHomeworkBuddyScreen(
     }
 
     val galleryLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            // Pass system content URI directly — do not store any copy on disk
-            selectedImageUri = uri
-            capturedBitmap = null
-            Toast.makeText(context, "Question photo selected from Gallery", Toast.LENGTH_SHORT).show()
+        contract = ActivityResultContracts.GetMultipleContents()
+    ) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) {
+            // Pass system content URIs directly — do not store any copy on disk
+            selectedImageUris = (selectedImageUris + uris).distinct()
+            val msg = if (uris.size == 1) "1 question photo added" else "${uris.size} question photos added"
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -307,13 +307,12 @@ fun AiHomeworkBuddyScreen(
     ) { bitmap: Bitmap? ->
         if (bitmap != null) {
             // Keep only in memory until ChatGPT redirect — never persist to disk
-            capturedBitmap = bitmap
-            selectedImageUri = null
-            Toast.makeText(context, "Question photo captured!", Toast.LENGTH_SHORT).show()
+            capturedBitmaps = capturedBitmaps + bitmap
+            Toast.makeText(context, "Question photo added (${selectedImageUris.size + capturedBitmaps.size} total)", Toast.LENGTH_SHORT).show()
         }
     }
 
-    val hasPhoto = selectedImageUri != null || capturedBitmap != null
+    val hasPhoto = selectedImageUris.isNotEmpty() || capturedBitmaps.isNotEmpty()
 
     val generatedPrompt = remember(
         targetClassName,
@@ -341,10 +340,10 @@ fun AiHomeworkBuddyScreen(
         val finalSubject = selectedSubject
         val finalTopic = topicText.trim()
         val finalDoubt = doubtText.trim()
-        val effectiveImageUri = selectedImageUri ?: capturedBitmap?.let { createTransientShareUri(context, it) }
+        val allShareUris = selectedImageUris + createTransientShareUris(context, capturedBitmaps)
 
-        if (finalDoubt.isBlank() && effectiveImageUri == null) {
-            Toast.makeText(context, "Please type, speak, or attach a photo of your doubt", Toast.LENGTH_SHORT).show()
+        if (finalDoubt.isBlank() && allShareUris.isEmpty()) {
+            Toast.makeText(context, "Please type, speak, or attach photo(s) of your doubt", Toast.LENGTH_SHORT).show()
             return
         }
 
@@ -354,7 +353,7 @@ fun AiHomeworkBuddyScreen(
             topic = finalTopic,
             doubt = finalDoubt,
             answerStyle = selectedFormat.title,
-            hasPhoto = effectiveImageUri != null,
+            hasPhoto = allShareUris.isNotEmpty(),
             boardLabel = effectiveBoardLabel,
             exampleRule = selectedExample.promptRule
         )
@@ -362,13 +361,13 @@ fun AiHomeworkBuddyScreen(
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("AI Tutor Doubt Prompt", finalPrompt))
 
-        val toastText = if (effectiveImageUri != null) {
-            "Opening ChatGPT with photo (prompt copied — paste if needed)"
-        } else {
-            "Opening ChatGPT for $targetClassName doubt..."
+        val toastText = when {
+            allShareUris.size > 1 -> "Opening ChatGPT with ${allShareUris.size} photos (prompt copied — paste if needed)"
+            allShareUris.size == 1 -> "Opening ChatGPT with photo (prompt copied — paste if needed)"
+            else -> "Opening ChatGPT for $targetClassName doubt..."
         }
         Toast.makeText(context, toastText, Toast.LENGTH_SHORT).show()
-        onOpenChatGPT(finalPrompt, effectiveImageUri)
+        openChatGptWithImages(context, finalPrompt, allShareUris)
     }
 
     Column(
@@ -909,66 +908,20 @@ fun AiHomeworkBuddyScreen(
                             }
 
                             if (hasPhoto) {
-                                Surface(
-                                    color = Color(0xFFF0FDF4),
-                                    shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(1.dp, GenesisColors.Success.copy(alpha = 0.5f)),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.padding(10.dp)
-                                    ) {
-                                        if (capturedBitmap != null) {
-                                            Image(
-                                                bitmap = capturedBitmap!!.asImageBitmap(),
-                                                contentDescription = "Captured question photo",
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier
-                                                    .size(50.dp)
-                                                    .clip(RoundedCornerShape(8.dp))
-                                                    .border(1.dp, GenesisColors.Border, RoundedCornerShape(8.dp))
-                                            )
-                                        } else if (selectedImageUri != null) {
-                                            AsyncImage(
-                                                model = selectedImageUri,
-                                                contentDescription = "Selected question photo",
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier
-                                                    .size(50.dp)
-                                                    .clip(RoundedCornerShape(8.dp))
-                                                    .border(1.dp, GenesisColors.Border, RoundedCornerShape(8.dp))
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.width(10.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "Question photo ready",
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = GenesisColors.Success
-                                            )
-                                            Text(
-                                                text = "Will be shared directly to ChatGPT with your prompt",
-                                                fontSize = 11.sp,
-                                                color = GenesisColors.TextSecondary
-                                            )
-                                        }
-                                        IconButton(
-                                            onClick = {
-                                                selectedImageUri = null
-                                                capturedBitmap = null
-                                            }
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Close,
-                                                contentDescription = "Remove photo",
-                                                tint = GenesisColors.Emergency,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
+                                MultiPhotoPreviewStrip(
+                                    imageUris = selectedImageUris,
+                                    capturedBitmaps = capturedBitmaps,
+                                    subtitle = "All selected photos will be shared directly to ChatGPT",
+                                    accentColor = GenesisColors.Success,
+                                    onRemoveUri = { uri -> selectedImageUris = selectedImageUris - uri },
+                                    onRemoveBitmap = { idx ->
+                                        capturedBitmaps = capturedBitmaps.filterIndexed { i, _ -> i != idx }
+                                    },
+                                    onClearAll = {
+                                        selectedImageUris = emptyList()
+                                        capturedBitmaps = emptyList()
                                     }
-                                }
+                                )
                             }
                         }
                     }
