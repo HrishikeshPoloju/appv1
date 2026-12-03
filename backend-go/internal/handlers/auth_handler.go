@@ -840,6 +840,277 @@ func (h *AuthHandler) GetSchoolOSIntelligence(w http.ResponseWriter, r *http.Req
 	})
 }
 
+// GetAdminStudentFullProfile returns comprehensive school-isolated profile, attendance,
+// exam marks, leaves, absence explanations, and applicable class fee structure for any student.
+func (h *AuthHandler) GetAdminStudentFullProfile(w http.ResponseWriter, r *http.Request) {
+	if !isStaffRequest(r) {
+		sendJSON(w, http.StatusForbidden, models.ApiResponse{Success: false, Error: "Only School Admin or Teachers can access full student records"})
+		return
+	}
+	schoolID := getSchoolIDFromRequest(r)
+	studentParam := strings.TrimSpace(chi.URLParam(r, "studentId"))
+	if studentParam == "" {
+		sendJSON(w, http.StatusBadRequest, models.ApiResponse{Success: false, Error: "studentId is required"})
+		return
+	}
+
+	var stuID, fullName, studentCode, rollNo, classID, className, section string
+	var phone, email, parentPhone, parentEmail, address, verStatus, blockedReason, verifiedBy string
+	var createdAt time.Time
+	err := h.db.Pool.QueryRow(r.Context(), `
+		SELECT id::text, COALESCE(full_name, ''), COALESCE(student_code, ''), COALESCE(roll_no, ''),
+		       COALESCE(class_id, ''), COALESCE(class_name, ''), COALESCE(section, 'A'),
+		       COALESCE(phone, ''), COALESCE(email, ''), COALESCE(parent_phone, ''),
+		       COALESCE(parent_email, ''), COALESCE(address, ''),
+		       COALESCE(verification_status, 'VERIFIED'), COALESCE(blocked_reason, ''),
+		       COALESCE(verified_by, ''), created_at
+		FROM users
+		WHERE school_id = $1::uuid
+		  AND (id::text = $2 OR student_code = $2)
+		LIMIT 1
+	`, schoolID, studentParam).Scan(
+		&stuID, &fullName, &studentCode, &rollNo, &classID, &className, &section,
+		&phone, &email, &parentPhone, &parentEmail, &address,
+		&verStatus, &blockedReason, &verifiedBy, &createdAt,
+	)
+	if err != nil {
+		sendJSON(w, http.StatusNotFound, models.ApiResponse{Success: false, Error: "Student not found in this school"})
+		return
+	}
+
+	// 1. Attendance Summary + Recent 30 Records
+	var totalDays, presentDays, absentDays, leaveDays, lateDays int
+	recentAttendance := make([]map[string]interface{}, 0)
+	if attRows, attErr := h.db.Pool.Query(r.Context(), `
+		SELECT date::text, UPPER(COALESCE(status, 'PRESENT')), COALESCE(remarks, '')
+		FROM attendance_records
+		WHERE school_id = $1::uuid AND student_id = $2::uuid
+		ORDER BY date DESC
+		LIMIT 60
+	`, schoolID, stuID); attErr == nil {
+		defer attRows.Close()
+		for attRows.Next() {
+			var dStr, st, rem string
+			if attRows.Scan(&dStr, &st, &rem) == nil {
+				totalDays++
+				switch st {
+				case "ABSENT":
+					absentDays++
+				case "LEAVE", "EXCUSED":
+					leaveDays++
+				case "LATE":
+					lateDays++
+					presentDays++
+				default:
+					presentDays++
+				}
+				if len(recentAttendance) < 30 {
+					recentAttendance = append(recentAttendance, map[string]interface{}{
+						"date":    dStr,
+						"status":  st,
+						"remarks": rem,
+					})
+				}
+			}
+		}
+	}
+	attPct := 0.0
+	if totalDays > 0 {
+		attPct = math.Round(((float64(presentDays)/float64(totalDays))*100.0)*10) / 10
+	}
+
+	// 2. All Exam Marks grouped by Exam
+	type examAgg struct {
+		ExamName      string
+		TotalObtained float64
+		TotalMax      float64
+		IsApproved    bool
+		Subjects      []map[string]interface{}
+	}
+	examOrder := make([]string, 0)
+	examMap := make(map[string]*examAgg)
+	if markRows, markErr := h.db.Pool.Query(r.Context(), `
+		SELECT e.title, em.subject_name, em.marks_obtained, em.max_marks,
+		       COALESCE(em.grade, ''), COALESCE(em.remarks, ''), COALESCE(em.is_approved, false)
+		FROM exam_marks em
+		JOIN exams e ON e.id = em.exam_id
+		WHERE em.school_id = $1::uuid AND e.school_id = $1::uuid AND em.student_id = $2::uuid
+		ORDER BY e.created_at DESC, em.subject_name ASC
+	`, schoolID, stuID); markErr == nil {
+		defer markRows.Close()
+		for markRows.Next() {
+			var eTitle, subName, grade, remarks string
+			var obt, maxM float64
+			var approved bool
+			if markRows.Scan(&eTitle, &subName, &obt, &maxM, &grade, &remarks, &approved) == nil {
+				agg, exists := examMap[eTitle]
+				if !exists {
+					agg = &examAgg{ExamName: eTitle, Subjects: make([]map[string]interface{}, 0)}
+					examMap[eTitle] = agg
+					examOrder = append(examOrder, eTitle)
+				}
+				agg.TotalObtained += obt
+				agg.TotalMax += maxM
+				if approved {
+					agg.IsApproved = true
+				}
+				agg.Subjects = append(agg.Subjects, map[string]interface{}{
+					"subject_name":   subName,
+					"marks_obtained": obt,
+					"max_marks":      maxM,
+					"grade":          grade,
+					"remarks":        remarks,
+				})
+			}
+		}
+	}
+	examsList := make([]map[string]interface{}, 0, len(examOrder))
+	for _, title := range examOrder {
+		agg := examMap[title]
+		pct := 0.0
+		overallGrade := "N/A"
+		if agg.TotalMax > 0 {
+			pct = math.Round(((agg.TotalObtained/agg.TotalMax)*100.0)*10) / 10
+			overallGrade, _ = computeGradeAndRemark(agg.TotalObtained, agg.TotalMax)
+		}
+		examsList = append(examsList, map[string]interface{}{
+			"exam_name":      agg.ExamName,
+			"total_obtained": agg.TotalObtained,
+			"total_max":      agg.TotalMax,
+			"percentage":     pct,
+			"grade":          overallGrade,
+			"is_approved":    agg.IsApproved,
+			"subjects":       agg.Subjects,
+		})
+	}
+
+	// 3. Student Leave Applications
+	leavesList := make([]map[string]interface{}, 0)
+	if lvRows, lvErr := h.db.Pool.Query(r.Context(), `
+		SELECT id::text, leave_type, start_date, end_date, reason, status, COALESCE(reviewed_by, '')
+		FROM student_leaves
+		WHERE school_id = $1::uuid AND (student_id = $2 OR LOWER(student_name) LIKE LOWER($3))
+		ORDER BY created_at DESC
+		LIMIT 15
+	`, schoolID, stuID, "%"+fullName+"%"); lvErr == nil {
+		defer lvRows.Close()
+		for lvRows.Next() {
+			var id, lType, sDate, eDate, reason, status, revBy string
+			if lvRows.Scan(&id, &lType, &sDate, &eDate, &reason, &status, &revBy) == nil {
+				leavesList = append(leavesList, map[string]interface{}{
+					"id":          id,
+					"leave_type":  lType,
+					"start_date":  sDate,
+					"end_date":    eDate,
+					"reason":      reason,
+					"status":      status,
+					"reviewed_by": revBy,
+				})
+			}
+		}
+	}
+
+	// 4. Parent Absence Explanations
+	explanationsList := make([]map[string]interface{}, 0)
+	if exRows, exErr := h.db.Pool.Query(r.Context(), `
+		SELECT id::text, date_text, parent_explanation, status
+		FROM parent_absence_explanations
+		WHERE school_id = $1::uuid AND (student_id = $2 OR LOWER(student_name) LIKE LOWER($3))
+		ORDER BY created_at DESC
+		LIMIT 10
+	`, schoolID, stuID, "%"+fullName+"%"); exErr == nil {
+		defer exRows.Close()
+		for exRows.Next() {
+			var id, dText, expl, st string
+			if exRows.Scan(&id, &dText, &expl, &st) == nil {
+				explanationsList = append(explanationsList, map[string]interface{}{
+					"id":          id,
+					"date_text":   dText,
+					"explanation": expl,
+					"status":      st,
+				})
+			}
+		}
+	}
+
+	// 5. Applicable Class Fee Structure
+	var feeInfo map[string]interface{}
+	var fID, fClass, fYear, fOtherLabel, fNotes string
+	var fTuition, fExam, fAct, fOther, fTerms int
+	if feeErr := h.db.Pool.QueryRow(r.Context(), `
+		SELECT id::text, class_name, academic_year, tuition_fee, exam_fee, activity_fee,
+		       other_fee, other_fee_label, terms_count, notes
+		FROM school_fee_structures
+		WHERE school_id = $1::uuid
+		  AND (LOWER(class_name) = LOWER($2) OR LOWER(class_name) = 'all classes')
+		ORDER BY CASE WHEN LOWER(class_name) = LOWER($2) THEN 0 ELSE 1 END
+		LIMIT 1
+	`, schoolID, className).Scan(&fID, &fClass, &fYear, &fTuition, &fExam, &fAct, &fOther, &fOtherLabel, &fTerms, &fNotes); feeErr == nil {
+		if fTerms <= 0 {
+			fTerms = 3
+		}
+		termTotal := fTuition + fExam + fAct + fOther
+		feeInfo = map[string]interface{}{
+			"id":              fID,
+			"class_name":      fClass,
+			"academic_year":   fYear,
+			"tuition_fee":     fTuition,
+			"exam_fee":        fExam,
+			"activity_fee":    fAct,
+			"other_fee":       fOther,
+			"other_fee_label": fOtherLabel,
+			"terms_count":     fTerms,
+			"term_total":      termTotal,
+			"annual_total":    termTotal * fTerms,
+			"notes":           fNotes,
+		}
+	}
+
+	// 6. Count of classroom doubts asked by this student
+	var doubtsCount int
+	_ = h.db.Pool.QueryRow(r.Context(), `
+		SELECT COUNT(*) FROM discussions WHERE school_id = $1::uuid AND author_id = $2::uuid
+	`, schoolID, stuID).Scan(&doubtsCount)
+
+	sendJSON(w, http.StatusOK, models.ApiResponse{
+		Success: true,
+		Data: map[string]interface{}{
+			"student": map[string]interface{}{
+				"id":                  stuID,
+				"full_name":           fullName,
+				"student_code":        studentCode,
+				"roll_no":             rollNo,
+				"class_id":            classID,
+				"class_name":          className,
+				"section":             section,
+				"phone":               phone,
+				"email":               email,
+				"parent_phone":        parentPhone,
+				"parent_email":        parentEmail,
+				"address":             address,
+				"verification_status": verStatus,
+				"blocked_reason":      blockedReason,
+				"verified_by":         verifiedBy,
+				"joined_at":           createdAt.Format("02 Jan 2006"),
+			},
+			"attendance": map[string]interface{}{
+				"total_days":     totalDays,
+				"present_days":   presentDays,
+				"absent_days":    absentDays,
+				"leave_days":     leaveDays,
+				"late_days":      lateDays,
+				"percentage":     attPct,
+				"recent_records": recentAttendance,
+			},
+			"exams":                examsList,
+			"leaves":               leavesList,
+			"absence_explanations": explanationsList,
+			"fee_structure":        feeInfo,
+			"doubts_count":         doubtsCount,
+		},
+	})
+}
+
 func sendJSON(w http.ResponseWriter, status int, payload interface{}) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)

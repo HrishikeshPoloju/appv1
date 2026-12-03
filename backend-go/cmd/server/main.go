@@ -193,6 +193,7 @@ func main() {
 		api.Get("/api/v1/classes/{classId}/students", authHandler.GetClassStudents)
 		api.Patch("/api/v1/students/{studentId}/verification", authHandler.UpdateStudentVerification)
 		api.Post("/api/v1/classes/{classId}/verify-all", authHandler.VerifyAllClass)
+		api.Get("/api/v1/admin/students/{studentId}/full-profile", authHandler.GetAdminStudentFullProfile)
 		api.Get("/api/v1/school-os/intelligence", authHandler.GetSchoolOSIntelligence)
 
 		// Class-Specific Subjects Management

@@ -3822,15 +3822,17 @@ fun PrincipalExecutiveCommandCard(
                         fontWeight = FontWeight.Bold
                     )
                 }
-                Box(
+                IconButton(
+                    onClick = {
+                        DiscussionRepository.fetchSchoolIntelligenceFromBackend(coroutineScope, forceRefresh = true)
+                    },
                     modifier = Modifier
                         .size(36.dp)
-                        .background(GenesisColors.LightBlue, RoundedCornerShape(10.dp)),
-                    contentAlignment = Alignment.Center
+                        .background(GenesisColors.LightBlue, RoundedCornerShape(10.dp))
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Insights,
-                        contentDescription = null,
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = "Refresh Campus Attendance",
                         tint = GenesisColors.Primary,
                         modifier = Modifier.size(20.dp)
                     )
@@ -4081,7 +4083,9 @@ private fun TermFeeReminderNotificationDialog(
                     // 1. Target Audience Selector
                     Text("Send To (Target Parents)", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = GenesisColors.TextPrimary)
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         listOf("SCHOOL" to "Entire School", "CLASS" to "Specific Class", "SECTION" to "Section").forEach { (key, label) ->
@@ -4092,7 +4096,9 @@ private fun TermFeeReminderNotificationDialog(
                                 label = {
                                     Text(
                                         text = label,
-                                        fontSize = 11.5.sp,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        softWrap = false,
                                         color = if (selected) GenesisColors.Primary else GenesisColors.TextPrimary
                                     )
                                 }

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material3.HorizontalDivider
@@ -49,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.schoolapp.android.data.AppRole
 import com.schoolapp.android.data.DiscussionRepository
+import com.schoolapp.android.ui.screens.AdminStudentExplorerScreen
 import com.schoolapp.android.ui.screens.AppSplashScreen
 import com.schoolapp.android.ui.screens.DoubtsScreen
 import com.schoolapp.android.ui.screens.FormsScreen
@@ -202,17 +204,24 @@ fun MainScreen(onOpenChatGPT: (String?, Uri?) -> Unit) {
     var tabResetSignal by remember { mutableIntStateOf(0) }
     val currentRole by DiscussionRepository.currentRole.collectAsState()
     val isTeacherRole = currentRole == AppRole.TEACHER
+    val isAdminRole = currentRole == AppRole.ADMIN
 
     val brand = LocalSchoolBrand.current
-    val items = if (isTeacherRole) {
-        listOf("Home", "My Class", "Marks", "Staff & HR")
-    } else {
-        listOf("Home", "My Class", "Doubts", "Forms")
+    val items = when {
+        isAdminRole -> listOf("Home", "Students", "Forms")
+        isTeacherRole -> listOf("Home", "My Class", "Marks", "Staff & HR")
+        else -> listOf("Home", "My Class", "Doubts", "Forms")
     }
-    val icons = if (isTeacherRole) {
-        listOf(Icons.Rounded.Home, Icons.Rounded.School, Icons.Rounded.AutoAwesome, Icons.Rounded.Badge)
-    } else {
-        listOf(Icons.Rounded.Home, Icons.Rounded.School, Icons.Rounded.AutoAwesome, Icons.Rounded.GridView)
+    val icons = when {
+        isAdminRole -> listOf(Icons.Rounded.Home, Icons.Rounded.Groups, Icons.Rounded.GridView)
+        isTeacherRole -> listOf(Icons.Rounded.Home, Icons.Rounded.School, Icons.Rounded.AutoAwesome, Icons.Rounded.Badge)
+        else -> listOf(Icons.Rounded.Home, Icons.Rounded.School, Icons.Rounded.AutoAwesome, Icons.Rounded.GridView)
+    }
+
+    LaunchedEffect(currentRole) {
+        if (selectedItem >= items.size) {
+            selectedItem = 0
+        }
     }
 
     // Pressing Back on My Class, Doubts, or Forms brings the user to Home instead of exiting the app
@@ -268,22 +277,40 @@ fun MainScreen(onOpenChatGPT: (String?, Uri?) -> Unit) {
             when (selectedItem) {
                 0 -> HomeScreen(
                     onNavigateToTab = {
-                        selectedItem = it
+                        selectedItem = it.coerceIn(0, items.lastIndex)
                         tabResetSignal++
                     },
                     onOpenChatGPT = { prompt, imageUri -> onOpenChatGPT(prompt, imageUri) },
                     resetSignal = tabResetSignal
                 )
-                1 -> MyClassScreen(
-                    onOpenChatGPT = { prompt, imageUri -> onOpenChatGPT(prompt, imageUri) },
-                    onNavigateHome = {
-                        selectedItem = 0
-                        tabResetSignal++
-                    },
-                    resetSignal = tabResetSignal
-                )
-                2 -> if (isTeacherRole) {
-                    TeacherMarksAutomationScreen(
+                1 -> if (isAdminRole) {
+                    AdminStudentExplorerScreen(
+                        onBack = {
+                            selectedItem = 0
+                            tabResetSignal++
+                        },
+                        showBackButton = false
+                    )
+                } else {
+                    MyClassScreen(
+                        onOpenChatGPT = { prompt, imageUri -> onOpenChatGPT(prompt, imageUri) },
+                        onNavigateHome = {
+                            selectedItem = 0
+                            tabResetSignal++
+                        },
+                        resetSignal = tabResetSignal
+                    )
+                }
+                2 -> when {
+                    isAdminRole -> FormsScreen(
+                        onOpenChatGPT = { prompt, imageUri -> onOpenChatGPT(prompt, imageUri) },
+                        onNavigateHome = {
+                            selectedItem = 0
+                            tabResetSignal++
+                        },
+                        resetSignal = tabResetSignal
+                    )
+                    isTeacherRole -> TeacherMarksAutomationScreen(
                         onBack = {
                             selectedItem = 0
                             tabResetSignal++
@@ -291,8 +318,7 @@ fun MainScreen(onOpenChatGPT: (String?, Uri?) -> Unit) {
                         showBackButton = false,
                         onOpenChatGPT = { prompt, imageUri -> onOpenChatGPT(prompt, imageUri) }
                     )
-                } else {
-                    DoubtsScreen(
+                    else -> DoubtsScreen(
                         onOpenChatGPT = { prompt, imageUri -> onOpenChatGPT(prompt, imageUri) },
                         onNavigateHome = {
                             selectedItem = 0

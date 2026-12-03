@@ -201,7 +201,11 @@ func (h *PostHandler) CreateBroadcast(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.Category == "" {
+	req.Category = strings.ToUpper(strings.TrimSpace(req.Category))
+	switch req.Category {
+	case "CIRCULAR", "EVENT", "EMERGENCY", "ACADEMIC", "FEES":
+		// valid post_category enum
+	default:
 		req.Category = "CIRCULAR"
 	}
 	// Normalize target_type against post_target enum while keeping exact audience in target_audience

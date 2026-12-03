@@ -559,10 +559,16 @@ fun HomeScreen(
             )
         }
         HomeSubRoute.STUDENT_360 -> {
-            Student360ProfileScreen(
-                student = activeStudent,
-                onBack = { subRoute = HomeSubRoute.FEED }
-            )
+            if (currentRole == AppRole.ADMIN) {
+                AdminStudentExplorerScreen(
+                    onBack = { subRoute = HomeSubRoute.FEED }
+                )
+            } else {
+                Student360ProfileScreen(
+                    student = activeStudent,
+                    onBack = { subRoute = HomeSubRoute.FEED }
+                )
+            }
         }
         HomeSubRoute.STAFF_TRANSPORT -> {
             StaffAndTransportHubScreen(
@@ -666,10 +672,10 @@ fun HomeScreen(
             // 1. Meteor Black School Header (Shown for Teacher / Admin / Parent; Student matches reference UI)
             // Top Branded School Header across ALL roles (Student, Parent, Teacher, Admin)
             item {
-                val headerPillLabel = if (currentRole == AppRole.TEACHER) {
-                    "Staff"
-                } else {
-                    "${activeStudent.className.removePrefix("Class ").trim()}-${activeStudent.section}"
+                val headerPillLabel = when (currentRole) {
+                    AppRole.ADMIN -> ""
+                    AppRole.TEACHER -> "Staff"
+                    else -> "${activeStudent.className.removePrefix("Class ").trim()}-${activeStudent.section}"
                 }
                 val activeSchool by DiscussionRepository.activeSchool.collectAsState()
                 SchoolHeader(
@@ -3957,7 +3963,7 @@ private fun HowItWorksStep(number: Int, text: String) {
 private enum class FormsSubRoute {
     SERVICES, FEES, TRANSPORT, PROFILE, COMPLAINT, ADMIN_REVIEW, PROUD_PARENT_QR, STAFF_HR,
     MARKS_AUTOMATION, STUDENT_CONTROL, ROLL_CALL, CALENDAR, CLASS_MANAGER, SUBSTITUTION_HUB, AI_ASSISTANT,
-    ADMIN_SIBLINGS
+    ADMIN_SIBLINGS, STUDENT_EXPLORER
 }
 
 @Composable
@@ -4047,6 +4053,9 @@ fun FormsScreen(
         }
         FormsSubRoute.STUDENT_CONTROL -> {
             SectionStudentVerificationScreen(onBack = { subRoute = FormsSubRoute.SERVICES })
+        }
+        FormsSubRoute.STUDENT_EXPLORER -> {
+            AdminStudentExplorerScreen(onBack = { subRoute = FormsSubRoute.SERVICES })
         }
         FormsSubRoute.ROLL_CALL -> {
             AttendanceHubScreen(
@@ -4261,6 +4270,13 @@ fun FormsScreen(
                         }
                     } else if (currentRole == AppRole.ADMIN) {
                         item {
+                            ServiceMenuCard(
+                                title = "Student Data Explorer (Marks & Attendance)",
+                                subtitle = "Pick any class & section to view complete student profile, marks & attendance",
+                                icon = Icons.Rounded.FolderShared,
+                                useSimpleVectorIcon = true,
+                                onClick = { subRoute = FormsSubRoute.STUDENT_EXPLORER }
+                            )
                             ServiceMenuCard(
                                 title = "Classes, Promotion & Section Data Cleanup",
                                 subtitle = "Create classes/sections, promote students & manage old section data",

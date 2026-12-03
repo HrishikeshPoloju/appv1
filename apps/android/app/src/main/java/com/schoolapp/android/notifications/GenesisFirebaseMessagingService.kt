@@ -142,6 +142,30 @@ class GenesisFirebaseMessagingService : FirebaseMessagingService() {
             return
         }
 
+        // Class/Section audience filter for Student & Parent devices so targeted fee reminders only alert matching families
+        val studentPrefs = getSharedPreferences("genesis_student_prefs", Context.MODE_PRIVATE)
+        val activeRole = studentPrefs.getString("user_role", "")?.uppercase().orEmpty()
+        val targetType = message.data["target_type"]?.uppercase().orEmpty()
+        val targetAudience = message.data["target_audience"]?.trim().orEmpty()
+        if ((activeRole == "STUDENT" || activeRole == "PARENT") &&
+            targetType != "" && targetType != "ALL" &&
+            targetAudience.isNotBlank() &&
+            !targetAudience.equals("Entire School", ignoreCase = true)
+        ) {
+            val myClassName = studentPrefs.getString("class_name", "")?.trim().orEmpty()
+            val mySection = studentPrefs.getString("section", "")?.trim().orEmpty()
+            val myFull = "$myClassName – Section $mySection"
+            val matchesClass = myClassName.isNotBlank() && targetAudience.contains(myClassName, ignoreCase = true)
+            val matchesSection = mySection.isBlank() ||
+                targetType == "CLASS" ||
+                targetAudience.equals(myFull, ignoreCase = true) ||
+                targetAudience.contains("Section $mySection", ignoreCase = true)
+            if (!matchesClass || !matchesSection) {
+                Log.i("GenesisFCM", "Dropped notice targeted to '$targetAudience' (this student is '$myFull')")
+                return
+            }
+        }
+
         // Immediately refresh Latest Notices in the app so the notice appears live
         DiscussionRepository.fetchNoticesFromBackend(forceRefresh = true)
 

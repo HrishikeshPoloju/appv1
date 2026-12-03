@@ -442,6 +442,82 @@ data class SchoolHolidayItem(
     val createdBy: String = "Principal's Office"
 )
 
+data class AdminStudentAttendanceDay(
+    val date: String,
+    val status: String,
+    val remarks: String = ""
+)
+
+data class AdminStudentAttendanceSummary(
+    val totalDays: Int = 0,
+    val presentDays: Int = 0,
+    val absentDays: Int = 0,
+    val leaveDays: Int = 0,
+    val lateDays: Int = 0,
+    val percentage: Double = 0.0,
+    val recentRecords: List<AdminStudentAttendanceDay> = emptyList()
+)
+
+data class AdminStudentSubjectMark(
+    val subjectName: String,
+    val marksObtained: Double,
+    val maxMarks: Double,
+    val grade: String,
+    val remarks: String = ""
+)
+
+data class AdminStudentExamCard(
+    val examName: String,
+    val totalObtained: Double,
+    val totalMax: Double,
+    val percentage: Double,
+    val grade: String,
+    val isApproved: Boolean = false,
+    val subjects: List<AdminStudentSubjectMark> = emptyList()
+)
+
+data class AdminStudentLeaveRecord(
+    val id: String,
+    val leaveType: String,
+    val startDate: String,
+    val endDate: String,
+    val reason: String,
+    val status: String,
+    val reviewedBy: String = ""
+)
+
+data class AdminStudentAbsenceNote(
+    val id: String,
+    val dateText: String,
+    val explanation: String,
+    val status: String
+)
+
+data class AdminStudentFullProfile(
+    val id: String,
+    val fullName: String,
+    val studentCode: String,
+    val rollNo: String,
+    val classId: String,
+    val className: String,
+    val section: String,
+    val phone: String,
+    val email: String,
+    val parentPhone: String,
+    val parentEmail: String,
+    val address: String,
+    val verificationStatus: String,
+    val blockedReason: String,
+    val verifiedBy: String,
+    val joinedAt: String,
+    val attendance: AdminStudentAttendanceSummary = AdminStudentAttendanceSummary(),
+    val exams: List<AdminStudentExamCard> = emptyList(),
+    val leaves: List<AdminStudentLeaveRecord> = emptyList(),
+    val absenceExplanations: List<AdminStudentAbsenceNote> = emptyList(),
+    val feeStructure: FeeStructureItem? = null,
+    val doubtsCount: Int = 0
+)
+
 data class FeeStructureItem(
     val id: String = "",
     val className: String,
@@ -4387,6 +4463,186 @@ object DiscussionRepository {
             } catch (e: Exception) {
                 _feeStructures.value = previousList
                 withContext(Dispatchers.Main) { onResult(false, "Network error while deleting fee structure") }
+            }
+        }
+    }
+
+    fun fetchAdminStudentFullProfile(
+        studentId: String,
+        scope: CoroutineScope = ioScope,
+        onResult: (AdminStudentFullProfile?, String?) -> Unit
+    ) {
+        val schoolId = _activeSchool.value.id
+        scope.launch(Dispatchers.IO) {
+            try {
+                val encodedId = URLEncoder.encode(studentId.trim(), "UTF-8")
+                val url = URL("$BASE_URL/admin/students/$encodedId/full-profile")
+                val conn = openSchoolHttpConnection(url).apply {
+                    requestMethod = "GET"
+                    connectTimeout = DEFAULT_CONNECT_TIMEOUT_MS
+                    readTimeout = DEFAULT_READ_TIMEOUT_MS
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("x-school-id", schoolId)
+                    setRequestProperty("x-user-role", currentRole.value.name)
+                }
+                val code = conn.responseCode
+                val body = runCatching {
+                    (if (code in 200..299) conn.inputStream else conn.errorStream)
+                        ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                }.getOrDefault("")
+                if (code !in 200..299) {
+                    val err = runCatching { JSONObject(body).optString("error") }.getOrDefault("")
+                        .ifBlank { "Failed to load student details (HTTP $code)" }
+                    withContext(Dispatchers.Main) { onResult(null, err) }
+                    return@launch
+                }
+
+                val data = JSONObject(body).optJSONObject("data")
+                val stuObj = data?.optJSONObject("student")
+                if (data == null || stuObj == null) {
+                    withContext(Dispatchers.Main) { onResult(null, "Student data not found") }
+                    return@launch
+                }
+
+                val attObj = data.optJSONObject("attendance")
+                val recentAttArr = attObj?.optJSONArray("recent_records")
+                val recentAtt = mutableListOf<AdminStudentAttendanceDay>()
+                if (recentAttArr != null) {
+                    for (i in 0 until recentAttArr.length()) {
+                        val r = recentAttArr.optJSONObject(i) ?: continue
+                        recentAtt.add(
+                            AdminStudentAttendanceDay(
+                                date = r.optString("date", ""),
+                                status = r.optString("status", "PRESENT"),
+                                remarks = r.optString("remarks", "")
+                            )
+                        )
+                    }
+                }
+                val attendanceSummary = AdminStudentAttendanceSummary(
+                    totalDays = attObj?.optInt("total_days", 0) ?: 0,
+                    presentDays = attObj?.optInt("present_days", 0) ?: 0,
+                    absentDays = attObj?.optInt("absent_days", 0) ?: 0,
+                    leaveDays = attObj?.optInt("leave_days", 0) ?: 0,
+                    lateDays = attObj?.optInt("late_days", 0) ?: 0,
+                    percentage = attObj?.optDouble("percentage", 0.0) ?: 0.0,
+                    recentRecords = recentAtt
+                )
+
+                val examsArr = data.optJSONArray("exams")
+                val exams = mutableListOf<AdminStudentExamCard>()
+                if (examsArr != null) {
+                    for (i in 0 until examsArr.length()) {
+                        val eObj = examsArr.optJSONObject(i) ?: continue
+                        val subsArr = eObj.optJSONArray("subjects")
+                        val subjects = mutableListOf<AdminStudentSubjectMark>()
+                        if (subsArr != null) {
+                            for (j in 0 until subsArr.length()) {
+                                val sObj = subsArr.optJSONObject(j) ?: continue
+                                subjects.add(
+                                    AdminStudentSubjectMark(
+                                        subjectName = sObj.optString("subject_name", "Subject"),
+                                        marksObtained = sObj.optDouble("marks_obtained", 0.0),
+                                        maxMarks = sObj.optDouble("max_marks", 100.0),
+                                        grade = sObj.optString("grade", ""),
+                                        remarks = sObj.optString("remarks", "")
+                                    )
+                                )
+                            }
+                        }
+                        exams.add(
+                            AdminStudentExamCard(
+                                examName = eObj.optString("exam_name", "Exam"),
+                                totalObtained = eObj.optDouble("total_obtained", 0.0),
+                                totalMax = eObj.optDouble("total_max", 0.0),
+                                percentage = eObj.optDouble("percentage", 0.0),
+                                grade = eObj.optString("grade", "N/A"),
+                                isApproved = eObj.optBoolean("is_approved", false),
+                                subjects = subjects
+                            )
+                        )
+                    }
+                }
+
+                val leavesArr = data.optJSONArray("leaves")
+                val leaves = mutableListOf<AdminStudentLeaveRecord>()
+                if (leavesArr != null) {
+                    for (i in 0 until leavesArr.length()) {
+                        val lObj = leavesArr.optJSONObject(i) ?: continue
+                        leaves.add(
+                            AdminStudentLeaveRecord(
+                                id = lObj.optString("id", "lv-$i"),
+                                leaveType = lObj.optString("leave_type", "Leave"),
+                                startDate = lObj.optString("start_date", ""),
+                                endDate = lObj.optString("end_date", ""),
+                                reason = lObj.optString("reason", ""),
+                                status = lObj.optString("status", "Pending"),
+                                reviewedBy = lObj.optString("reviewed_by", "")
+                            )
+                        )
+                    }
+                }
+
+                val explArr = data.optJSONArray("absence_explanations")
+                val expls = mutableListOf<AdminStudentAbsenceNote>()
+                if (explArr != null) {
+                    for (i in 0 until explArr.length()) {
+                        val xObj = explArr.optJSONObject(i) ?: continue
+                        expls.add(
+                            AdminStudentAbsenceNote(
+                                id = xObj.optString("id", "ex-$i"),
+                                dateText = xObj.optString("date_text", ""),
+                                explanation = xObj.optString("explanation", ""),
+                                status = xObj.optString("status", "")
+                            )
+                        )
+                    }
+                }
+
+                val feeObj = data.optJSONObject("fee_structure")
+                val feeItem = if (feeObj != null) {
+                    FeeStructureItem(
+                        id = feeObj.optString("id", ""),
+                        className = feeObj.optString("class_name", ""),
+                        academicYear = feeObj.optString("academic_year", "2026-27"),
+                        tuitionFee = feeObj.optInt("tuition_fee", 0),
+                        examFee = feeObj.optInt("exam_fee", 0),
+                        activityFee = feeObj.optInt("activity_fee", 0),
+                        otherFee = feeObj.optInt("other_fee", 0),
+                        otherFeeLabel = feeObj.optString("other_fee_label", ""),
+                        termsCount = feeObj.optInt("terms_count", 3).coerceAtLeast(1),
+                        notes = feeObj.optString("notes", "")
+                    )
+                } else null
+
+                val profile = AdminStudentFullProfile(
+                    id = stuObj.optString("id", studentId),
+                    fullName = stuObj.optString("full_name", "Student"),
+                    studentCode = stuObj.optString("student_code", ""),
+                    rollNo = stuObj.optString("roll_no", ""),
+                    classId = stuObj.optString("class_id", ""),
+                    className = stuObj.optString("class_name", ""),
+                    section = stuObj.optString("section", "A"),
+                    phone = stuObj.optString("phone", ""),
+                    email = stuObj.optString("email", ""),
+                    parentPhone = stuObj.optString("parent_phone", ""),
+                    parentEmail = stuObj.optString("parent_email", ""),
+                    address = stuObj.optString("address", ""),
+                    verificationStatus = stuObj.optString("verification_status", "VERIFIED"),
+                    blockedReason = stuObj.optString("blocked_reason", ""),
+                    verifiedBy = stuObj.optString("verified_by", ""),
+                    joinedAt = stuObj.optString("joined_at", ""),
+                    attendance = attendanceSummary,
+                    exams = exams,
+                    leaves = leaves,
+                    absenceExplanations = expls,
+                    feeStructure = feeItem,
+                    doubtsCount = data.optInt("doubts_count", 0)
+                )
+                withContext(Dispatchers.Main) { onResult(profile, null) }
+            } catch (e: Exception) {
+                Log.w("GenesisAPI", "fetchAdminStudentFullProfile failed: ${e.message}")
+                withContext(Dispatchers.Main) { onResult(null, "Network error loading student profile") }
             }
         }
     }

@@ -185,10 +185,11 @@ func (db *DB) InitSchema(ctx context.Context) error {
 	END $$;
 
 	DO $$ BEGIN
-		CREATE TYPE post_category AS ENUM ('CIRCULAR', 'EVENT', 'EMERGENCY', 'ACADEMIC');
+		CREATE TYPE post_category AS ENUM ('CIRCULAR', 'EVENT', 'EMERGENCY', 'ACADEMIC', 'FEES');
 	EXCEPTION
 		WHEN duplicate_object THEN null;
 	END $$;
+	ALTER TYPE post_category ADD VALUE IF NOT EXISTS 'FEES';
 
 	DO $$ BEGIN
 		CREATE TYPE post_target AS ENUM ('ALL', 'CLASS', 'SECTION');
