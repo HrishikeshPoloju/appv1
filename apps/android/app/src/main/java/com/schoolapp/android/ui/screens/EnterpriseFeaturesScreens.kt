@@ -67,7 +67,8 @@ fun AttendanceHubScreen(
     student: StudentProfile,
     currentRole: AppRole,
     selectedClass: SchoolClass,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    initialStaffTab: Int = 0
 ) {
     BackHandler { onBack() }
     val context = LocalContext.current
@@ -279,7 +280,9 @@ fun AttendanceHubScreen(
     }
 
     val isAdmin = currentRole == AppRole.ADMIN
-    var staffAttendanceTab by remember(currentRole) { mutableIntStateOf(if (isAdmin) 1 else 0) } // 0: Mark Roll Call, 1: Check by Date
+    var staffAttendanceTab by remember(currentRole, initialStaffTab) {
+        mutableIntStateOf(if (isAdmin) 1 else initialStaffTab.coerceIn(0, 1))
+    } // 0: Mark Roll Call, 1: Check by Date
 
     Column(
         modifier = Modifier

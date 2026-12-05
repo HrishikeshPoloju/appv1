@@ -116,6 +116,7 @@ fun HomeScreen(
 
     var subRoute by remember { mutableStateOf(HomeSubRoute.FEED) }
     var staffHrInitialTab by remember { mutableIntStateOf(0) }
+    var attendanceInitialTab by remember { mutableIntStateOf(0) }
     var selectedNotice by remember { mutableStateOf<AdminNotice?>(null) }
     var noticePendingDelete by remember { mutableStateOf<AdminNotice?>(null) }
     var showChangeClassDialog by remember { mutableStateOf(false) }
@@ -485,7 +486,8 @@ fun HomeScreen(
                 student = activeStudent,
                 currentRole = currentRole,
                 selectedClass = selectedClass,
-                onBack = { subRoute = HomeSubRoute.FEED }
+                onBack = { subRoute = HomeSubRoute.FEED },
+                initialStaffTab = attendanceInitialTab
             )
         }
         HomeSubRoute.REPORT_CARD -> {
@@ -792,6 +794,14 @@ fun HomeScreen(
                         AdminShortcutTilesGrid(
                             onShortcutClick = { label ->
                                 when (label) {
+                                    "Class Attendance" -> {
+                                        attendanceInitialTab = 1
+                                        subRoute = HomeSubRoute.ATTENDANCE
+                                    }
+                                    "Teacher Attendance" -> {
+                                        staffHrInitialTab = 0
+                                        subRoute = HomeSubRoute.STAFF_HR
+                                    }
                                     "Sibling Leads" -> subRoute = HomeSubRoute.ADMIN_SIBLINGS
                                     "Student Control" -> subRoute = HomeSubRoute.SECTION_VERIFICATION
                                     "Staff HR" -> {
@@ -809,7 +819,14 @@ fun HomeScreen(
                         TeacherShortcutTilesGrid(
                             onShortcutClick = { label ->
                                 when (label) {
-                                    "Roll Call" -> subRoute = HomeSubRoute.ATTENDANCE
+                                    "Roll Call" -> {
+                                        attendanceInitialTab = 0
+                                        subRoute = HomeSubRoute.ATTENDANCE
+                                    }
+                                    "Class Attendance" -> {
+                                        attendanceInitialTab = 1
+                                        subRoute = HomeSubRoute.ATTENDANCE
+                                    }
                                     "Auto Marks" -> subRoute = HomeSubRoute.MARKS_AUTOMATION
                                     "Assignments" -> subRoute = HomeSubRoute.ASSIGNMENTS
                                     "Exam Schedule" -> subRoute = HomeSubRoute.EXAM_SCHEDULE
@@ -1105,14 +1122,16 @@ private data class ShortcutTileData(
 private fun AdminShortcutTilesGrid(
     onShortcutClick: (String) -> Unit
 ) {
-    // Clean Admin-focused operations tiles (Roll Call, Auto Marks, Assignments, Digital ID, AI Copilot removed)
+    // Clean Admin-focused operations tiles including date-wise Class & Teacher Attendance
     val tiles = listOf(
-        ShortcutTileData("Sibling Leads", Icons.Rounded.FamilyRestroom, GenesisColors.Primary, GenesisColors.LightBlue, badgeText = "Leads"),
+        ShortcutTileData("Class Attendance", Icons.Rounded.HowToReg, GenesisColors.Primary, GenesisColors.LightBlue, badgeText = "Date"),
+        ShortcutTileData("Teacher Attendance", Icons.Rounded.Badge, GenesisColors.Teal, Color(0xFFCCFBF1), badgeText = "Admin"),
         ShortcutTileData("Student Control", Icons.Rounded.VerifiedUser, GenesisColors.Primary, GenesisColors.LightBlue),
-        ShortcutTileData("Staff HR", Icons.Rounded.Badge, GenesisColors.Teal, Color(0xFFCCFBF1)),
+        ShortcutTileData("Sibling Leads", Icons.Rounded.FamilyRestroom, GenesisColors.Primary, GenesisColors.LightBlue, badgeText = "Leads"),
         ShortcutTileData("Fee Structure", Icons.Rounded.CurrencyRupee, GenesisColors.Primary, GenesisColors.LightBlue),
         ShortcutTileData("Calendar", Icons.Rounded.EventNote, GenesisColors.Teal, Color(0xFFCCFBF1)),
-        ShortcutTileData("Substitutions", Icons.Rounded.SwapHoriz, GenesisColors.Teal, Color(0xFFCCFBF1))
+        ShortcutTileData("Substitutions", Icons.Rounded.SwapHoriz, GenesisColors.Teal, Color(0xFFCCFBF1)),
+        ShortcutTileData("Staff HR", Icons.Rounded.Groups, GenesisColors.Teal, Color(0xFFCCFBF1))
     )
     ShortcutTileGridContent(tiles = tiles, onShortcutClick = onShortcutClick, cleanSimpleStyle = true)
 }
@@ -1121,9 +1140,10 @@ private fun AdminShortcutTilesGrid(
 private fun TeacherShortcutTilesGrid(
     onShortcutClick: (String) -> Unit
 ) {
-    // 9 cleanly extracted 3D teacher icons (3x3 grid — Exam Schedule removed)
+    // Cleanly extracted 3D teacher icons including Class Attendance (By Date)
     val tiles = listOf(
         ShortcutTileData("Roll Call", Icons.Rounded.HowToReg, GenesisColors.Primary, Color.Transparent, iconRes = R.drawable.ic_teacher_roll_call),
+        ShortcutTileData("Class Attendance", Icons.Rounded.HowToReg, GenesisColors.Success, Color.Transparent, iconRes = R.drawable.ic_student_attendance),
         ShortcutTileData("Auto Marks", Icons.Rounded.Grade, GenesisColors.Primary, Color.Transparent, iconRes = R.drawable.ic_teacher_auto_marks),
         ShortcutTileData("Assignments", Icons.Rounded.Assignment, GenesisColors.Primary, Color.Transparent, iconRes = R.drawable.ic_teacher_assignments),
         ShortcutTileData("Student Control", Icons.Rounded.VerifiedUser, GenesisColors.Teal, Color.Transparent, iconRes = R.drawable.ic_teacher_student_control),
@@ -1166,12 +1186,23 @@ private fun TeacherShortcutTilesGrid(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
-                            Image(
-                                painter = painterResource(item.iconRes!!),
-                                contentDescription = item.label,
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier.size(54.dp)
-                            )
+                            if (item.iconRes != null) {
+                                Image(
+                                    painter = painterResource(item.iconRes),
+                                    contentDescription = item.label,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.size(54.dp)
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .background(item.bgTint, RoundedCornerShape(12.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(item.icon, contentDescription = item.label, tint = item.iconTint, modifier = Modifier.size(24.dp))
+                                }
+                            }
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
                                 text = item.label,
@@ -1283,6 +1314,9 @@ private fun ShortcutTileGridContent(
                     }
                     }
                 }
+                repeat(3 - rowItems.size) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
             }
         }
     }
@@ -1337,12 +1371,23 @@ private fun ShortcutTilesGrid(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
-                            Image(
-                                painter = painterResource(item.iconRes!!),
-                                contentDescription = item.label,
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier.size(54.dp)
-                            )
+                            if (item.iconRes != null) {
+                                Image(
+                                    painter = painterResource(item.iconRes),
+                                    contentDescription = item.label,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.size(54.dp)
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .background(item.bgTint, RoundedCornerShape(12.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(item.icon, contentDescription = item.label, tint = item.iconTint, modifier = Modifier.size(24.dp))
+                                }
+                            }
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
                                 text = item.label,
