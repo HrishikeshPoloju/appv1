@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -238,6 +239,142 @@ func (h *TeacherHandler) ListStaffAttendance(w http.ResponseWriter, r *http.Requ
 	sendJSON(w, http.StatusOK, models.ApiResponse{
 		Success: true,
 		Data:    map[string]interface{}{"records": records},
+	})
+}
+
+// GetAdminStaffAttendanceByDate returns attendance & login times for ALL teachers/staff in the school
+// on any selected calendar date. Strictly restricted to School Admin only.
+func (h *TeacherHandler) GetAdminStaffAttendanceByDate(w http.ResponseWriter, r *http.Request) {
+	if !isAdminRequest(r) {
+		sendJSON(w, http.StatusForbidden, models.ApiResponse{Success: false, Error: "Only School Admin can inspect entire school teacher attendance by date"})
+		return
+	}
+	schoolID := getSchoolIDFromRequest(r)
+	dateStr := strings.TrimSpace(r.URL.Query().Get("date"))
+	if dateStr == "" {
+		dateStr = time.Now().Format("2006-01-02")
+	}
+
+	rows, err := h.db.Pool.Query(r.Context(), `
+		SELECT sp.id,
+		       COALESCE(sp.staff_code, ''),
+		       COALESCE(sp.full_name, ''),
+		       COALESCE(sp.role_title, 'Teacher'),
+		       COALESCE(sp.department, 'Academics'),
+		       COALESCE(sp.phone, ''),
+		       COALESCE(sa.status, 'Not Checked In'),
+		       COALESCE(sa.check_in_time, ''),
+		       COALESCE(sa.check_out_time, ''),
+		       COALESCE(sa.distance_meters, 0),
+		       COALESCE(sa.verification_method, '')
+		FROM staff_profiles sp
+		LEFT JOIN staff_attendance sa
+		       ON sa.school_id = sp.school_id
+		      AND sa.staff_id = sp.id
+		      AND sa.date = $2::date
+		WHERE sp.school_id = $1::uuid
+		ORDER BY sp.full_name ASC
+	`, schoolID, dateStr)
+	if err != nil {
+		sendJSON(w, http.StatusInternalServerError, models.ApiResponse{Success: false, Error: "Failed to fetch staff attendance for date: " + err.Error()})
+		return
+	}
+	defer rows.Close()
+
+	records := make([]map[string]interface{}, 0)
+	seen := make(map[string]bool)
+	var totalStaff, presentCount, absentCount, leaveCount, notCheckedInCount int
+	for rows.Next() {
+		var sID, code, name, roleTitle, dept, phone, status, checkIn, checkOut, method string
+		var dist int
+		if sErr := rows.Scan(&sID, &code, &name, &roleTitle, &dept, &phone, &status, &checkIn, &checkOut, &dist, &method); sErr == nil {
+			seen[sID] = true
+			totalStaff++
+			switch strings.ToLower(strings.TrimSpace(status)) {
+			case "present", "late":
+				presentCount++
+			case "on leave", "leave":
+				leaveCount++
+			case "absent":
+				absentCount++
+			default:
+				notCheckedInCount++
+			}
+			records = append(records, map[string]interface{}{
+				"staff_id":            sID,
+				"staff_code":          code,
+				"full_name":           name,
+				"role_title":          roleTitle,
+				"department":          dept,
+				"phone":               phone,
+				"date":                dateStr,
+				"status":              status,
+				"check_in":            checkIn,
+				"check_out":           checkOut,
+				"distance_meters":     dist,
+				"verification_method": method,
+			})
+		}
+	}
+
+	// Also include any attendance records logged on that date whose staff_id wasn't in staff_profiles
+	if extraRows, extraErr := h.db.Pool.Query(r.Context(), `
+		SELECT staff_id, COALESCE(staff_name, 'Staff Member'), status, COALESCE(check_in_time, ''), COALESCE(check_out_time, ''), COALESCE(distance_meters, 0), COALESCE(verification_method, '')
+		FROM staff_attendance
+		WHERE school_id = $1::uuid AND date = $2::date
+		ORDER BY staff_name ASC
+	`, schoolID, dateStr); extraErr == nil {
+		defer extraRows.Close()
+		for extraRows.Next() {
+			var sID, sName, status, checkIn, checkOut, method string
+			var dist int
+			if extraRows.Scan(&sID, &sName, &status, &checkIn, &checkOut, &dist, &method) == nil && !seen[sID] {
+				totalStaff++
+				switch strings.ToLower(strings.TrimSpace(status)) {
+				case "present", "late":
+					presentCount++
+				case "on leave", "leave":
+					leaveCount++
+				case "absent":
+					absentCount++
+				default:
+					notCheckedInCount++
+				}
+				records = append(records, map[string]interface{}{
+					"staff_id":            sID,
+					"staff_code":          "",
+					"full_name":           sName,
+					"role_title":          "Teacher",
+					"department":          "Academics",
+					"phone":               "",
+					"date":                dateStr,
+					"status":              status,
+					"check_in":            checkIn,
+					"check_out":           checkOut,
+					"distance_meters":     dist,
+					"verification_method": method,
+				})
+			}
+		}
+	}
+
+	attPct := 0.0
+	if totalStaff > 0 {
+		attPct = math.Round(((float64(presentCount)/float64(totalStaff))*100.0)*10) / 10
+	}
+
+	sendJSON(w, http.StatusOK, models.ApiResponse{
+		Success: true,
+		Data: map[string]interface{}{
+			"date":                 dateStr,
+			"total_staff":          totalStaff,
+			"present_count":        presentCount,
+			"absent_count":         absentCount,
+			"leave_count":          leaveCount,
+			"not_checked_in_count": notCheckedInCount,
+			"attendance_pct":       attPct,
+			"records":              records,
+		},
 	})
 }
 

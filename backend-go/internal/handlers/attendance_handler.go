@@ -3,7 +3,9 @@ package handlers
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -94,25 +96,47 @@ func (h *AttendanceHandler) RecordAttendance(w http.ResponseWriter, r *http.Requ
 	})
 }
 
-// GetClassAttendance returns the daily attendance register for all students in a class/section.
+// GetClassAttendance returns the full student roster and attendance status for any class/section (or ALL school) on any selected date.
+// Restricted to Teachers and School Admins only.
 func (h *AttendanceHandler) GetClassAttendance(w http.ResponseWriter, r *http.Request) {
-	classID := chi.URLParam(r, "classId")
-	dateStr := r.URL.Query().Get("date")
+	if !isStaffRequest(r) {
+		sendJSON(w, http.StatusForbidden, models.ApiResponse{Success: false, Error: "Only Teachers and School Admins can view class attendance registers"})
+		return
+	}
+	classID := strings.TrimSpace(chi.URLParam(r, "classId"))
+	dateStr := strings.TrimSpace(r.URL.Query().Get("date"))
 	if dateStr == "" {
 		dateStr = time.Now().Format("2006-01-02")
 	}
-	schoolID := "00000000-0000-0000-0000-000000000001"
-	if user := middleware.GetUserFromContext(r.Context()); user != nil && user.SchoolID != "" {
-		schoolID = user.SchoolID
-	}
+	schoolID := getSchoolIDFromRequest(r)
 
+	isAllClasses := strings.EqualFold(classID, "ALL") || classID == ""
 	rows, err := h.db.Pool.Query(r.Context(), `
-		SELECT a.student_id::text, COALESCE(u.full_name, ''), COALESCE(u.roll_no, ''), COALESCE(u.parent_phone, ''), a.status, COALESCE(a.remarks, '')
-		FROM attendance_records a
-		LEFT JOIN users u ON u.id = a.student_id
-		WHERE a.school_id = $1 AND a.class_id = $2 AND a.date = $3::date
-		ORDER BY COALESCE(u.roll_no, '') ASC, COALESCE(u.full_name, '') ASC
-	`, schoolID, classID, dateStr)
+		SELECT u.id::text,
+		       COALESCE(u.full_name, ''),
+		       COALESCE(u.roll_no, ''),
+		       COALESCE(u.student_code, ''),
+		       COALESCE(u.class_id, ''),
+		       COALESCE(u.class_name, ''),
+		       COALESCE(u.section, 'A'),
+		       COALESCE(u.parent_phone, ''),
+		       COALESCE(UPPER(a.status), 'NOT_MARKED'),
+		       COALESCE(a.remarks, '')
+		FROM users u
+		LEFT JOIN attendance_records a
+		       ON a.student_id = u.id
+		      AND a.school_id = u.school_id
+		      AND a.date = $3::date
+		WHERE u.school_id = $1::uuid
+		  AND u.role = 'STUDENT'
+		  AND COALESCE(u.verification_status, 'VERIFIED') <> 'BLOCKED'
+		  AND ($4::boolean OR u.class_id = $2)
+		ORDER BY
+		  COALESCE(u.class_name, '') ASC,
+		  COALESCE(u.section, 'A') ASC,
+		  CASE WHEN u.roll_no ~ '^[0-9]+$' THEN CAST(u.roll_no AS INT) ELSE 9999 END ASC,
+		  COALESCE(u.full_name, '') ASC
+	`, schoolID, classID, dateStr, isAllClasses)
 	if err != nil {
 		sendJSON(w, http.StatusInternalServerError, models.ApiResponse{Success: false, Error: "Failed to fetch class attendance: " + err.Error()})
 		return
@@ -120,26 +144,61 @@ func (h *AttendanceHandler) GetClassAttendance(w http.ResponseWriter, r *http.Re
 	defer rows.Close()
 
 	records := make([]map[string]interface{}, 0)
+	var totalStudents, presentCount, absentCount, leaveCount, notMarkedCount int
 	for rows.Next() {
-		var stuID, fullName, rollNo, parentPhone, status, remarks string
-		if sErr := rows.Scan(&stuID, &fullName, &rollNo, &parentPhone, &status, &remarks); sErr == nil {
+		var stuID, fullName, rollNo, studentCode, cID, cName, sec, parentPhone, status, remarks string
+		if sErr := rows.Scan(&stuID, &fullName, &rollNo, &studentCode, &cID, &cName, &sec, &parentPhone, &status, &remarks); sErr == nil {
+			totalStudents++
+			uiStatus := "Not Marked"
+			switch status {
+			case "PRESENT":
+				uiStatus = "Present"
+				presentCount++
+			case "LATE":
+				uiStatus = "Late"
+				presentCount++
+			case "ABSENT":
+				uiStatus = "Absent"
+				absentCount++
+			case "LEAVE", "EXCUSED":
+				uiStatus = "Leave"
+				leaveCount++
+			default:
+				uiStatus = "Not Marked"
+				notMarkedCount++
+			}
 			records = append(records, map[string]interface{}{
 				"student_id":   stuID,
 				"student_name": fullName,
 				"roll_no":      rollNo,
+				"student_code": studentCode,
+				"class_id":     cID,
+				"class_name":   cName,
+				"section":      sec,
 				"parent_phone": parentPhone,
-				"status":       status,
+				"status":       uiStatus,
 				"remarks":      remarks,
 			})
 		}
 	}
 
+	attPct := 0.0
+	if totalStudents > 0 && notMarkedCount < totalStudents {
+		attPct = math.Round(((float64(presentCount)/float64(totalStudents))*100.0)*10) / 10
+	}
+
 	sendJSON(w, http.StatusOK, models.ApiResponse{
 		Success: true,
 		Data: map[string]interface{}{
-			"class_id": classID,
-			"date":     dateStr,
-			"records":  records,
+			"class_id":         classID,
+			"date":             dateStr,
+			"total_students":   totalStudents,
+			"present_count":    presentCount,
+			"absent_count":     absentCount,
+			"leave_count":      leaveCount,
+			"not_marked_count": notMarkedCount,
+			"attendance_pct":   attPct,
+			"records":          records,
 		},
 	})
 }

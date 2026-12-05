@@ -278,15 +278,53 @@ fun AttendanceHubScreen(
         )
     }
 
+    val isAdmin = currentRole == AppRole.ADMIN
+    var staffAttendanceTab by remember(currentRole) { mutableIntStateOf(if (isAdmin) 1 else 0) } // 0: Mark Roll Call, 1: Check by Date
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(GenesisColors.Background)
     ) {
         SubScreenTopBar(
-            title = if (isStaff) "Class Roll Call (${currentClass.name})" else "Attendance Record",
+            title = when {
+                isAdmin -> "Class Attendance Register"
+                staffAttendanceTab == 1 -> "Class Attendance (By Date)"
+                else -> "Class Roll Call (${currentClass.name})"
+            },
             onBack = onBack
         )
+
+        if (!isAdmin) {
+            TabRow(
+                selectedTabIndex = staffAttendanceTab,
+                containerColor = Color.White,
+                contentColor = GenesisColors.Primary
+            ) {
+                listOf("Mark Roll Call", "Check by Date").forEachIndexed { idx, label ->
+                    Tab(
+                        selected = staffAttendanceTab == idx,
+                        onClick = { staffAttendanceTab = idx },
+                        text = {
+                            Text(
+                                text = label,
+                                fontSize = 14.sp,
+                                fontWeight = if (staffAttendanceTab == idx) FontWeight.Bold else FontWeight.Medium,
+                                color = if (staffAttendanceTab == idx) GenesisColors.Primary else GenesisColors.TextSecondary
+                            )
+                        }
+                    )
+                }
+            }
+        }
+
+        if (isAdmin || staffAttendanceTab == 1) {
+            ClassAttendanceCalendarViewer(
+                initialClass = currentClass,
+                availableClasses = availableClasses
+            )
+            return
+        }
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -873,6 +911,528 @@ fun AttendanceHubScreen(
                                     color = pillTextColor
                                 )
                             }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ClassAttendanceCalendarViewer(
+    initialClass: SchoolClass,
+    availableClasses: List<SchoolClass>
+) {
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val today = remember { LocalDate.now() }
+    val displayFmt = remember { DateTimeFormatter.ofPattern("EEE, dd MMM yyyy", Locale.US) }
+
+    var selectedDate by remember { mutableStateOf(today) }
+    var showDatePicker by remember { mutableStateOf(false) }
+
+    // Class & Section selection ("ALL" for entire school, or specific Class + Section)
+    val distinctClasses = remember(availableClasses) {
+        availableClasses.map { it.name.substringBefore("–").substringBefore("-").trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+    }
+    var scopeMode by remember { mutableStateOf("CLASS_SECTION") } // "ALL" or "CLASS_SECTION"
+    var selectedClassName by remember(initialClass, distinctClasses) {
+        val base = initialClass.name.substringBefore("–").substringBefore("-").trim()
+        mutableStateOf(base.ifBlank { distinctClasses.firstOrNull() ?: "Class 1" })
+    }
+    val sectionsForClass = remember(availableClasses, selectedClassName) {
+        availableClasses.filter {
+            it.name.substringBefore("–").substringBefore("-").trim().equals(selectedClassName, ignoreCase = true)
+        }
+    }
+    var selectedSectionClass by remember(sectionsForClass, initialClass) {
+        mutableStateOf(
+            sectionsForClass.find { it.id == initialClass.id } ?: sectionsForClass.firstOrNull()
+        )
+    }
+
+    val activeClassId = if (scopeMode == "ALL") {
+        "ALL"
+    } else {
+        selectedSectionClass?.id ?: DiscussionRepository.buildCanonicalClassId(selectedClassName, "A")
+    }
+
+    var report by remember { mutableStateOf<ClassDateAttendanceReport?>(null) }
+    var isLoading by remember { mutableStateOf(true) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+    var statusFilter by remember { mutableStateOf("ALL") } // ALL, PRESENT, ABSENT, LEAVE, NOT_MARKED
+    var searchQuery by remember { mutableStateOf("") }
+
+    fun loadForSelection() {
+        isLoading = true
+        errorMsg = null
+        DiscussionRepository.fetchClassAttendanceByDate(
+            classId = activeClassId,
+            dateIso = selectedDate.toString(),
+            scope = coroutineScope
+        ) { res, err ->
+            isLoading = false
+            report = res
+            errorMsg = err
+        }
+    }
+
+    LaunchedEffect(activeClassId, selectedDate) {
+        loadForSelection()
+    }
+
+    if (showDatePicker) {
+        val initialMillis = selectedDate.atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        datePickerState.selectedDateMillis?.let { millis ->
+                            selectedDate = java.time.Instant.ofEpochMilli(millis)
+                                .atZone(java.time.ZoneOffset.UTC)
+                                .toLocalDate()
+                        }
+                        showDatePicker = false
+                    }
+                ) {
+                    Text("Select Date", color = GenesisColors.Primary, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) {
+                    Text("Cancel", color = GenesisColors.TextSecondary)
+                }
+            }
+        ) {
+            DatePicker(state = datePickerState)
+        }
+    }
+
+    val allRecords = report?.records.orEmpty()
+    val filteredRecords = remember(allRecords, statusFilter, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        allRecords.filter { rec ->
+            val matchStatus = when (statusFilter) {
+                "PRESENT" -> rec.status.equals("Present", true) || rec.status.equals("Late", true)
+                "ABSENT" -> rec.status.equals("Absent", true)
+                "LEAVE" -> rec.status.equals("Leave", true)
+                "NOT_MARKED" -> rec.status.equals("Not Marked", true)
+                else -> true
+            }
+            val matchQuery = q.isBlank() ||
+                rec.studentName.lowercase().contains(q) ||
+                rec.rollNo.lowercase().contains(q) ||
+                rec.studentCode.lowercase().contains(q) ||
+                rec.className.lowercase().contains(q)
+            matchStatus && matchQuery
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // 1. Calendar Date Selector Card
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, GenesisColors.Border),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.CalendarMonth, contentDescription = null, tint = GenesisColors.Primary, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Attendance Date", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = GenesisColors.TextPrimary)
+                        }
+                        if (selectedDate != today) {
+                            TextButton(
+                                onClick = { selectedDate = today },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                            ) {
+                                Text("Jump to Today", fontSize = 11.5.sp, color = GenesisColors.Primary, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        IconButton(
+                            onClick = { selectedDate = selectedDate.minusDays(1) },
+                            modifier = Modifier
+                                .size(38.dp)
+                                .background(GenesisColors.Background, RoundedCornerShape(10.dp))
+                        ) {
+                            Icon(Icons.Rounded.ChevronLeft, contentDescription = "Previous Day", tint = GenesisColors.TextPrimary)
+                        }
+
+                        Surface(
+                            color = GenesisColors.LightBlue,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 8.dp)
+                                .clickable { showDatePicker = true }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(Icons.Rounded.DateRange, contentDescription = null, tint = GenesisColors.Primary, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = selectedDate.format(displayFmt) + if (selectedDate == today) " (Today)" else "",
+                                    color = GenesisColors.Primary,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
+                        IconButton(
+                            onClick = { if (selectedDate.isBefore(today)) selectedDate = selectedDate.plusDays(1) },
+                            enabled = selectedDate.isBefore(today),
+                            modifier = Modifier
+                                .size(38.dp)
+                                .background(GenesisColors.Background, RoundedCornerShape(10.dp))
+                        ) {
+                            Icon(
+                                Icons.Rounded.ChevronRight,
+                                contentDescription = "Next Day",
+                                tint = if (selectedDate.isBefore(today)) GenesisColors.TextPrimary else GenesisColors.Border
+                            )
+                        }
+                    }
+
+                    // Class & Section Picker (Entire School OR Specific Class + Section)
+                    HorizontalDivider(color = GenesisColors.Border)
+                    Text("Class & Section", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = GenesisColors.TextPrimary)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val allSelected = scopeMode == "ALL"
+                        FilterChip(
+                            selected = allSelected,
+                            onClick = { scopeMode = "ALL" },
+                            label = {
+                                Text(
+                                    text = "All School",
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    color = if (allSelected) GenesisColors.Primary else GenesisColors.TextPrimary
+                                )
+                            }
+                        )
+                        distinctClasses.forEach { cls ->
+                            val sel = scopeMode == "CLASS_SECTION" && selectedClassName.equals(cls, true)
+                            FilterChip(
+                                selected = sel,
+                                onClick = {
+                                    scopeMode = "CLASS_SECTION"
+                                    selectedClassName = cls
+                                },
+                                label = {
+                                    Text(
+                                        text = cls,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        color = if (sel) GenesisColors.Primary else GenesisColors.TextPrimary
+                                    )
+                                }
+                            )
+                        }
+                    }
+
+                    if (scopeMode == "CLASS_SECTION" && sectionsForClass.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            sectionsForClass.forEach { sec ->
+                                val secLabel = sec.name.substringAfter("Section", "A").trim().ifBlank { "A" }
+                                val sel = selectedSectionClass?.id == sec.id
+                                FilterChip(
+                                    selected = sel,
+                                    onClick = { selectedSectionClass = sec },
+                                    label = {
+                                        Text(
+                                            text = "Section $secLabel",
+                                            fontSize = 11.5.sp,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            color = if (sel) GenesisColors.Primary else GenesisColors.TextPrimary
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Summary KPI Card for Selected Date & Class
+        item {
+            val total = report?.totalStudents ?: 0
+            val present = report?.presentCount ?: 0
+            val absent = report?.absentCount ?: 0
+            val leave = report?.leaveCount ?: 0
+            val notMarked = report?.notMarkedCount ?: 0
+            val pct = report?.attendancePct ?: 0.0
+
+            Card(
+                colors = CardDefaults.cardColors(containerColor = GenesisColors.MeteorBlack),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (scopeMode == "ALL") "Entire School Attendance" else (selectedSectionClass?.name ?: selectedClassName),
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp
+                            )
+                            Text(
+                                text = selectedDate.format(displayFmt),
+                                color = Color(0xFF94A3B8),
+                                fontSize = 11.5.sp
+                            )
+                        }
+                        Surface(
+                            color = Color(0xFF1E293B),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                text = if (total > 0 && notMarked < total) String.format(Locale.US, "%.1f%%", pct) else "Not Marked",
+                                color = if (total > 0 && notMarked < total) Color(0xFF4ADE80) else Color(0xFFCBD5E1),
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 14.sp,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        AttendanceMetricPill("Total", "$total", Color.White)
+                        AttendanceMetricPill("Present", "$present", Color(0xFF4ADE80))
+                        AttendanceMetricPill("Absent", "$absent", Color(0xFFF87171))
+                        AttendanceMetricPill("Leave", "$leave", Color(0xFF60A5FA))
+                    }
+                }
+            }
+        }
+
+        // 3. Status Filter Chips + Search Bar
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        "ALL" to "All (${report?.totalStudents ?: 0})",
+                        "PRESENT" to "Present (${report?.presentCount ?: 0})",
+                        "ABSENT" to "Absent (${report?.absentCount ?: 0})",
+                        "LEAVE" to "Leave (${report?.leaveCount ?: 0})",
+                        "NOT_MARKED" to "Not Marked (${report?.notMarkedCount ?: 0})"
+                    ).forEach { (key, label) ->
+                        val sel = statusFilter == key
+                        FilterChip(
+                            selected = sel,
+                            onClick = { statusFilter = key },
+                            label = {
+                                Text(
+                                    text = label,
+                                    fontSize = 11.5.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    color = if (sel) GenesisColors.Primary else GenesisColors.TextPrimary
+                                )
+                            }
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("Search student by name, roll no, or class") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+
+        // 4. Loading / Error / Empty / Live Student Attendance Rows
+        if (isLoading) {
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, GenesisColors.Border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(18.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.5.dp)
+                        Text("Loading attendance for ${selectedDate.format(displayFmt)}...", fontSize = 13.sp, color = GenesisColors.TextSecondary)
+                    }
+                }
+            }
+        } else if (errorMsg != null) {
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFFFEF2F2)),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, Color(0xFFFECACA)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(errorMsg!!, color = Color(0xFF991B1B), fontSize = 12.5.sp, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { loadForSelection() }) {
+                            Text("Retry", color = GenesisColors.Primary, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        } else if (filteredRecords.isEmpty()) {
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, GenesisColors.Border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(Icons.Rounded.EventNote, contentDescription = null, tint = GenesisColors.TextSecondary, modifier = Modifier.size(32.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text("No matching students for this filter", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = GenesisColors.TextPrimary)
+                    }
+                }
+            }
+        } else {
+            items(filteredRecords, key = { "${it.studentId}_${it.classId}" }) { rec ->
+                val (pillBg, pillFg) = when {
+                    rec.status.equals("Present", true) || rec.status.equals("Late", true) -> Color(0xFFDCFCE7) to GenesisColors.Success
+                    rec.status.equals("Absent", true) -> Color(0xFFFEE2E2) to GenesisColors.Emergency
+                    rec.status.equals("Leave", true) -> Color(0xFFDBEAFE) to GenesisColors.Primary
+                    else -> Color(0xFFF1F5F9) to GenesisColors.TextSecondary
+                }
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, GenesisColors.Border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            color = GenesisColors.LightBlue,
+                            shape = CircleShape,
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = rec.rollNo.ifBlank { rec.studentName.firstOrNull()?.uppercaseChar()?.toString() ?: "S" },
+                                    color = GenesisColors.Primary,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(rec.studentName, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = GenesisColors.TextPrimary)
+                            val meta = buildString {
+                                if (scopeMode == "ALL" && rec.className.isNotBlank()) {
+                                    append("${rec.className}-${rec.section}")
+                                }
+                                if (rec.rollNo.isNotBlank()) {
+                                    if (isNotEmpty()) append(" • ")
+                                    append("Roll #${rec.rollNo}")
+                                }
+                                if (rec.parentPhone.isNotBlank()) {
+                                    if (isNotEmpty()) append(" • ")
+                                    append(rec.parentPhone)
+                                }
+                            }.ifBlank { rec.studentCode }
+                            if (meta.isNotBlank()) {
+                                Text(meta, fontSize = 11.5.sp, color = GenesisColors.TextSecondary)
+                            }
+                        }
+                        if (rec.parentPhone.isNotBlank() && rec.status.equals("Absent", true)) {
+                            IconButton(
+                                onClick = {
+                                    context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${rec.parentPhone}")))
+                                },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(Icons.Default.Call, contentDescription = "Call Parent", tint = GenesisColors.Success, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                        Surface(color = pillBg, shape = RoundedCornerShape(999.dp)) {
+                            Text(
+                                text = rec.status,
+                                color = pillFg,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.5.sp,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
                         }
                     }
                 }

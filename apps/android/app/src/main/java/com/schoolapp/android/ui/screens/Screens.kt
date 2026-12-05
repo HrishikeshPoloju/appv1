@@ -4278,6 +4278,13 @@ fun FormsScreen(
                                 onClick = { subRoute = FormsSubRoute.STUDENT_EXPLORER }
                             )
                             ServiceMenuCard(
+                                title = "Class Attendance Register (Calendar)",
+                                subtitle = "Pick any date on calendar to check attendance of any class or entire school",
+                                icon = Icons.Rounded.HowToReg,
+                                useSimpleVectorIcon = true,
+                                onClick = { subRoute = FormsSubRoute.ROLL_CALL }
+                            )
+                            ServiceMenuCard(
                                 title = "Classes, Promotion & Section Data Cleanup",
                                 subtitle = "Create classes/sections, promote students & manage old section data",
                                 icon = Icons.Rounded.DomainAdd,

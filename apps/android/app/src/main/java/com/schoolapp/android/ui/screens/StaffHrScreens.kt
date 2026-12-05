@@ -40,6 +40,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.schoolapp.android.data.*
 import com.schoolapp.android.ui.theme.GenesisColors
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 // ============================================================================
 // STAFF & HR MANAGEMENT (PHASE 2)
@@ -964,62 +969,149 @@ private fun ApplyStaffLeaveDialog(
 // Principal / Admin — Staff Directory
 // ----------------------------------------------------------------------------
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AdminStaffDirectoryTab() {
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val currentRole by DiscussionRepository.currentRole.collectAsState()
+    if (currentRole != AppRole.ADMIN) return
+
     val staffList by DiscussionRepository.staffDirectory.collectAsState()
     val attendance by DiscussionRepository.staffAttendance.collectAsState()
+
+    val today = remember { LocalDate.now() }
+    val displayFmt = remember { DateTimeFormatter.ofPattern("EEE, dd MMM yyyy", Locale.US) }
+    var selectedDate by remember { mutableStateOf(today) }
+    var showDatePicker by remember { mutableStateOf(false) }
+
+    var dateReport by remember { mutableStateOf<AdminStaffDateAttendanceReport?>(null) }
+    var isLoadingDate by remember { mutableStateOf(true) }
+    var dateError by remember { mutableStateOf<String?>(null) }
+
     var query by remember { mutableStateOf("") }
     var statusFilter by remember { mutableStateOf("ALL") } // ALL, PRESENT, LEAVE, NOT_IN
     var selectedStaff by remember { mutableStateOf<StaffMemberRecord?>(null) }
+    var selectedStaffAttendance by remember { mutableStateOf<StaffAttendanceDay?>(null) }
 
-    val todayMap = remember(attendance) {
-        attendance.filter { it.dateLabel == "Today" }.associateBy { it.staffId }
+    fun loadStaffAttendanceForDate() {
+        isLoadingDate = true
+        dateError = null
+        DiscussionRepository.fetchAdminStaffAttendanceByDate(
+            dateIso = selectedDate.toString(),
+            scope = coroutineScope
+        ) { res, err ->
+            isLoadingDate = false
+            dateReport = res
+            dateError = err
+        }
     }
 
-    fun effectiveStatus(staff: StaffMemberRecord): String {
-        val todayRec = todayMap[staff.id]
-        return todayRec?.status?.takeIf { it.isNotBlank() } ?: staff.attendanceStatus
+    LaunchedEffect(selectedDate) {
+        loadStaffAttendanceForDate()
     }
 
-    val presentCount = staffList.count {
-        val st = effectiveStatus(it)
-        st.equals("Present", true) || st.equals("Late", true)
-    }
-    val leaveCount = staffList.count { effectiveStatus(it).equals("On Leave", true) }
-    val notInCount = staffList.count {
-        val st = effectiveStatus(it)
-        st.equals("Not Checked In", true) || st.equals("Absent", true)
+    if (showDatePicker) {
+        val initialMillis = selectedDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        datePickerState.selectedDateMillis?.let { millis ->
+                            selectedDate = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
+                        }
+                        showDatePicker = false
+                    }
+                ) {
+                    Text("Select Date", color = GenesisColors.Primary, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) {
+                    Text("Cancel", color = GenesisColors.TextSecondary)
+                }
+            }
+        ) {
+            DatePicker(state = datePickerState)
+        }
     }
 
-    val filtered = staffList.filter { staff ->
-        val st = effectiveStatus(staff)
+    // Merge live backend date records (or fall back to local staffList when offline on Today)
+    val displayRows = remember(dateReport, staffList, attendance, selectedDate) {
+        val serverRecords = dateReport?.records.orEmpty()
+        if (serverRecords.isNotEmpty()) {
+            serverRecords.map { row ->
+                val localMatch = staffList.find { it.id == row.staffId }
+                val staffRec = localMatch?.copy(attendanceStatus = row.status) ?: StaffMemberRecord(
+                    id = row.staffId,
+                    name = row.fullName,
+                    designation = row.roleTitle,
+                    department = row.department,
+                    attendanceStatus = row.status,
+                    classesAssigned = "",
+                    workloadPeriodsPerWeek = 24,
+                    employeeId = row.staffCode,
+                    phone = row.phone
+                )
+                val dayRec = StaffAttendanceDay(
+                    id = "${row.staffId}_${row.dateIso}",
+                    staffId = row.staffId,
+                    dateLabel = if (selectedDate == today) "Today" else selectedDate.format(displayFmt),
+                    checkIn = row.checkIn.ifBlank { null },
+                    checkOut = row.checkOut.ifBlank { null },
+                    status = row.status,
+                    distanceMeters = if (row.distanceMeters > 0) row.distanceMeters else null,
+                    verificationMethod = row.verificationMethod
+                )
+                Triple(staffRec, dayRec, row.status)
+            }
+        } else if (selectedDate == today) {
+            val todayMap = attendance.filter { it.dateLabel == "Today" }.associateBy { it.staffId }
+            staffList.map { staff ->
+                val dayRec = todayMap[staff.id]
+                val st = dayRec?.status?.takeIf { it.isNotBlank() } ?: staff.attendanceStatus
+                Triple(staff, dayRec, st)
+            }
+        } else {
+            emptyList()
+        }
+    }
+
+    val presentCount = displayRows.count { (_, _, st) -> st.equals("Present", true) || st.equals("Late", true) }
+    val leaveCount = displayRows.count { (_, _, st) -> st.equals("On Leave", true) || st.equals("Leave", true) }
+    val notInCount = displayRows.count { (_, _, st) -> st.equals("Not Checked In", true) || st.equals("Absent", true) }
+
+    val filtered = displayRows.filter { (staff, _, st) ->
         val matchesFilter = when (statusFilter) {
             "PRESENT" -> st.equals("Present", true) || st.equals("Late", true)
-            "LEAVE" -> st.equals("On Leave", true)
+            "LEAVE" -> st.equals("On Leave", true) || st.equals("Leave", true)
             "NOT_IN" -> st.equals("Not Checked In", true) || st.equals("Absent", true)
             else -> true
         }
         val matchesQuery = query.isBlank() ||
             staff.name.contains(query, true) ||
             staff.department.contains(query, true) ||
-            staff.subjects.contains(query, true)
+            staff.subjects.contains(query, true) ||
+            staff.designation.contains(query, true)
         matchesFilter && matchesQuery
-    }.sortedByDescending {
-        val st = effectiveStatus(it)
+    }.sortedByDescending { (_, _, st) ->
         if (st.equals("Present", true) || st.equals("Late", true)) 1 else 0
     }
 
     selectedStaff?.let { s ->
-        val live = staffList.find { it.id == s.id } ?: s
-        val todayRec = todayMap[live.id]
         StaffProfileDetailDialog(
-            staff = live,
-            todayAttendance = todayRec,
-            onDismiss = { selectedStaff = null },
+            staff = s,
+            todayAttendance = selectedStaffAttendance,
+            dateLabel = if (selectedDate == today) "Today's Login" else "Login (${selectedDate.format(displayFmt)})",
+            onDismiss = {
+                selectedStaff = null
+                selectedStaffAttendance = null
+            },
             onCall = {
-                if (live.phone.isNotBlank()) {
-                    context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${live.phone}")))
+                if (s.phone.isNotBlank()) {
+                    context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${s.phone}")))
                 }
             }
         )
@@ -1030,8 +1122,92 @@ private fun AdminStaffDirectoryTab() {
         contentPadding = PaddingValues(16.dp)
     ) {
         item {
+            // Admin-Only Interactive Teacher Attendance Calendar Picker
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, GenesisColors.Border),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Teacher Attendance Date",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = GenesisColors.TextPrimary
+                        )
+                        if (selectedDate != today) {
+                            TextButton(
+                                onClick = { selectedDate = today },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                            ) {
+                                Text("Today", fontSize = 11.5.sp, color = GenesisColors.Primary, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        IconButton(
+                            onClick = { selectedDate = selectedDate.minusDays(1) },
+                            modifier = Modifier
+                                .size(36.dp)
+                                .background(GenesisColors.Background, RoundedCornerShape(10.dp))
+                        ) {
+                            Icon(Icons.Default.ChevronLeft, contentDescription = "Previous Day", tint = GenesisColors.TextPrimary)
+                        }
+                        Surface(
+                            color = GenesisColors.LightBlue,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 8.dp)
+                                .clickable { showDatePicker = true }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(Icons.Default.CalendarToday, contentDescription = null, tint = GenesisColors.Primary, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = selectedDate.format(displayFmt) + if (selectedDate == today) " (Today)" else "",
+                                    color = GenesisColors.Primary,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = { if (selectedDate.isBefore(today)) selectedDate = selectedDate.plusDays(1) },
+                            enabled = selectedDate.isBefore(today),
+                            modifier = Modifier
+                                .size(36.dp)
+                                .background(GenesisColors.Background, RoundedCornerShape(10.dp))
+                        ) {
+                            Icon(
+                                Icons.Default.ChevronRight,
+                                contentDescription = "Next Day",
+                                tint = if (selectedDate.isBefore(today)) GenesisColors.TextPrimary else GenesisColors.Border
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                SummaryStatCard("Total", staffList.size.toString(), GenesisColors.TextPrimary, Modifier.weight(1f))
+                SummaryStatCard("Total", displayRows.size.toString(), GenesisColors.TextPrimary, Modifier.weight(1f))
                 SummaryStatCard("Present", presentCount.toString(), GenesisColors.Success, Modifier.weight(1f))
                 SummaryStatCard("On Leave", leaveCount.toString(), GenesisColors.Primary, Modifier.weight(1f))
                 SummaryStatCard("Not In", notInCount.toString(), GenesisColors.Emergency, Modifier.weight(1f))
@@ -1044,7 +1220,7 @@ private fun AdminStaffDirectoryTab() {
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 listOf(
-                    "ALL" to "All (${staffList.size})",
+                    "ALL" to "All (${displayRows.size})",
                     "PRESENT" to "Present ($presentCount)",
                     "LEAVE" to "On Leave ($leaveCount)",
                     "NOT_IN" to "Not In ($notInCount)"
@@ -1076,13 +1252,59 @@ private fun AdminStaffDirectoryTab() {
             Spacer(modifier = Modifier.height(10.dp))
         }
 
-        items(filtered, key = { it.id }) { staff ->
-            StaffDirectoryRow(
-                staff = staff,
-                todayAttendance = todayMap[staff.id],
-                effectiveStatus = effectiveStatus(staff),
-                onClick = { selectedStaff = staff }
-            )
+        if (isLoadingDate && displayRows.isEmpty()) {
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, GenesisColors.Border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(18.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.5.dp)
+                        Text("Loading teacher attendance for ${selectedDate.format(displayFmt)}...", fontSize = 13.sp, color = GenesisColors.TextSecondary)
+                    }
+                }
+            }
+        } else if (dateError != null && displayRows.isEmpty()) {
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFFFEF2F2)),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, Color(0xFFFECACA)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(dateError!!, color = Color(0xFF991B1B), fontSize = 12.5.sp, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { loadStaffAttendanceForDate() }) {
+                            Text("Retry", color = GenesisColors.Primary, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        } else {
+            items(filtered, key = { "${it.first.id}_${selectedDate}" }) { (staff, dayRec, st) ->
+                StaffDirectoryRow(
+                    staff = staff,
+                    todayAttendance = dayRec,
+                    effectiveStatus = st,
+                    isToday = selectedDate == today,
+                    onClick = {
+                        selectedStaff = staff
+                        selectedStaffAttendance = dayRec
+                    }
+                )
+            }
         }
     }
 }
@@ -1092,21 +1314,23 @@ private fun StaffDirectoryRow(
     staff: StaffMemberRecord,
     todayAttendance: StaffAttendanceDay? = null,
     effectiveStatus: String = staff.attendanceStatus,
+    isToday: Boolean = true,
     onClick: () -> Unit
 ) {
     val isPresent = effectiveStatus.equals("Present", true) || effectiveStatus.equals("Late", true)
+    val prefix = if (isToday) "Today's Login" else "Login"
     val loginLine = when {
         !todayAttendance?.checkIn.isNullOrBlank() -> {
             val outSuffix = todayAttendance?.checkOut?.takeIf { it.isNotBlank() }?.let { " • Out: $it" } ?: ""
-            "Today's Login: ${todayAttendance!!.checkIn}$outSuffix"
+            "$prefix: ${todayAttendance!!.checkIn}$outSuffix"
         }
-        isPresent -> "Present Today"
-        effectiveStatus.equals("On Leave", true) -> "On Leave Today"
-        else -> "Not logged in today"
+        isPresent -> if (isToday) "Present Today" else "Present"
+        effectiveStatus.equals("On Leave", true) || effectiveStatus.equals("Leave", true) -> if (isToday) "On Leave Today" else "On Leave"
+        else -> if (isToday) "Not logged in today" else "Not logged in on this date"
     }
     val loginColor = when {
         !todayAttendance?.checkIn.isNullOrBlank() || isPresent -> GenesisColors.Success
-        effectiveStatus.equals("On Leave", true) -> GenesisColors.Primary
+        effectiveStatus.equals("On Leave", true) || effectiveStatus.equals("Leave", true) -> GenesisColors.Primary
         else -> GenesisColors.TextSecondary
     }
 
@@ -1165,6 +1389,7 @@ private fun StaffDirectoryRow(
 private fun StaffProfileDetailDialog(
     staff: StaffMemberRecord,
     todayAttendance: StaffAttendanceDay? = null,
+    dateLabel: String = "Today's Login",
     onDismiss: () -> Unit,
     onCall: () -> Unit
 ) {
@@ -1182,10 +1407,10 @@ private fun StaffProfileDetailDialog(
                         val outPart = todayAttendance?.checkOut?.takeIf { it.isNotBlank() }?.let { " (Out: $it)" } ?: ""
                         "${todayAttendance!!.checkIn}$outPart"
                     }
-                    staff.attendanceStatus.equals("Present", true) -> "Present Today"
-                    else -> "Not logged in today"
+                    staff.attendanceStatus.equals("Present", true) -> "Present"
+                    else -> "Not logged in"
                 }
-                ProfileRow(Icons.Default.Login, "Today's Login", todayLoginDisplay)
+                ProfileRow(Icons.Default.Login, dateLabel, todayLoginDisplay)
                 ProfileRow(Icons.Default.Badge, "Employee ID", staff.employeeId.ifBlank { "—" })
                 ProfileRow(Icons.Default.Phone, "Phone", staff.phone.ifBlank { "—" })
                 ProfileRow(Icons.Default.Email, "Email", staff.email.ifBlank { "—" })

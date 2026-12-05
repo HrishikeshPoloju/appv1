@@ -225,6 +225,7 @@ func main() {
 		api.Post("/api/v1/staff", teacherHandler.UpsertStaff)
 		api.Put("/api/v1/staff/{staffId}", teacherHandler.UpdateStaffProfile)
 		api.Get("/api/v1/staff/attendance", teacherHandler.ListStaffAttendance)
+		api.Get("/api/v1/admin/staff/attendance", teacherHandler.GetAdminStaffAttendanceByDate)
 		api.Post("/api/v1/staff/attendance/check-in", teacherHandler.StaffCheckIn)
 		api.Post("/api/v1/staff/attendance/check-out", teacherHandler.StaffCheckOut)
 		api.Patch("/api/v1/staff/attendance", teacherHandler.AdminMarkStaffAttendance)

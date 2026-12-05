@@ -442,6 +442,57 @@ data class SchoolHolidayItem(
     val createdBy: String = "Principal's Office"
 )
 
+data class ClassDateAttendanceStudent(
+    val studentId: String,
+    val studentName: String,
+    val rollNo: String,
+    val studentCode: String,
+    val classId: String,
+    val className: String,
+    val section: String,
+    val parentPhone: String,
+    val status: String, // "Present", "Absent", "Leave", "Late", "Not Marked"
+    val remarks: String = ""
+)
+
+data class ClassDateAttendanceReport(
+    val classId: String,
+    val dateIso: String,
+    val totalStudents: Int = 0,
+    val presentCount: Int = 0,
+    val absentCount: Int = 0,
+    val leaveCount: Int = 0,
+    val notMarkedCount: Int = 0,
+    val attendancePct: Double = 0.0,
+    val records: List<ClassDateAttendanceStudent> = emptyList()
+)
+
+data class AdminStaffDateAttendanceRow(
+    val staffId: String,
+    val staffCode: String,
+    val fullName: String,
+    val roleTitle: String,
+    val department: String,
+    val phone: String,
+    val dateIso: String,
+    val status: String,
+    val checkIn: String = "",
+    val checkOut: String = "",
+    val distanceMeters: Int = 0,
+    val verificationMethod: String = ""
+)
+
+data class AdminStaffDateAttendanceReport(
+    val dateIso: String,
+    val totalStaff: Int = 0,
+    val presentCount: Int = 0,
+    val absentCount: Int = 0,
+    val leaveCount: Int = 0,
+    val notCheckedInCount: Int = 0,
+    val attendancePct: Double = 0.0,
+    val records: List<AdminStaffDateAttendanceRow> = emptyList()
+)
+
 data class AdminStudentAttendanceDay(
     val date: String,
     val status: String,
@@ -4463,6 +4514,161 @@ object DiscussionRepository {
             } catch (e: Exception) {
                 _feeStructures.value = previousList
                 withContext(Dispatchers.Main) { onResult(false, "Network error while deleting fee structure") }
+            }
+        }
+    }
+
+    fun fetchClassAttendanceByDate(
+        classId: String,
+        dateIso: String,
+        scope: CoroutineScope = ioScope,
+        onResult: (ClassDateAttendanceReport?, String?) -> Unit
+    ) {
+        val schoolId = _activeSchool.value.id
+        scope.launch(Dispatchers.IO) {
+            try {
+                val safeClass = classId.trim().ifBlank { "ALL" }
+                val encodedDate = URLEncoder.encode(dateIso.trim(), "UTF-8")
+                val url = URL("$BASE_URL/classes/$safeClass/attendance?date=$encodedDate")
+                val conn = openSchoolHttpConnection(url).apply {
+                    requestMethod = "GET"
+                    connectTimeout = DEFAULT_CONNECT_TIMEOUT_MS
+                    readTimeout = DEFAULT_READ_TIMEOUT_MS
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("x-school-id", schoolId)
+                    setRequestProperty("x-user-role", currentRole.value.name)
+                }
+                val code = conn.responseCode
+                val body = runCatching {
+                    (if (code in 200..299) conn.inputStream else conn.errorStream)
+                        ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                }.getOrDefault("")
+                if (code !in 200..299) {
+                    val err = runCatching { JSONObject(body).optString("error") }.getOrDefault("")
+                        .ifBlank { "Failed to load class attendance (HTTP $code)" }
+                    withContext(Dispatchers.Main) { onResult(null, err) }
+                    return@launch
+                }
+                val data = JSONObject(body).optJSONObject("data")
+                if (data == null) {
+                    withContext(Dispatchers.Main) { onResult(null, "Empty attendance response") }
+                    return@launch
+                }
+                val arr = data.optJSONArray("records")
+                val list = mutableListOf<ClassDateAttendanceStudent>()
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        list.add(
+                            ClassDateAttendanceStudent(
+                                studentId = obj.optString("student_id", "stu-$i"),
+                                studentName = obj.optString("student_name", "Student"),
+                                rollNo = obj.optString("roll_no", ""),
+                                studentCode = obj.optString("student_code", ""),
+                                classId = obj.optString("class_id", safeClass),
+                                className = obj.optString("class_name", ""),
+                                section = obj.optString("section", "A"),
+                                parentPhone = obj.optString("parent_phone", ""),
+                                status = obj.optString("status", "Not Marked"),
+                                remarks = obj.optString("remarks", "")
+                            )
+                        )
+                    }
+                }
+                val report = ClassDateAttendanceReport(
+                    classId = data.optString("class_id", safeClass),
+                    dateIso = data.optString("date", dateIso),
+                    totalStudents = data.optInt("total_students", list.size),
+                    presentCount = data.optInt("present_count", 0),
+                    absentCount = data.optInt("absent_count", 0),
+                    leaveCount = data.optInt("leave_count", 0),
+                    notMarkedCount = data.optInt("not_marked_count", 0),
+                    attendancePct = data.optDouble("attendance_pct", 0.0),
+                    records = list
+                )
+                withContext(Dispatchers.Main) { onResult(report, null) }
+            } catch (e: Exception) {
+                Log.w("GenesisAPI", "fetchClassAttendanceByDate failed: ${e.message}")
+                withContext(Dispatchers.Main) { onResult(null, "Network error loading attendance") }
+            }
+        }
+    }
+
+    fun fetchAdminStaffAttendanceByDate(
+        dateIso: String,
+        scope: CoroutineScope = ioScope,
+        onResult: (AdminStaffDateAttendanceReport?, String?) -> Unit
+    ) {
+        if (currentRole.value != AppRole.ADMIN) {
+            onResult(null, "Only School Admin can view entire school teacher attendance")
+            return
+        }
+        val schoolId = _activeSchool.value.id
+        scope.launch(Dispatchers.IO) {
+            try {
+                val encodedDate = URLEncoder.encode(dateIso.trim(), "UTF-8")
+                val url = URL("$BASE_URL/admin/staff/attendance?date=$encodedDate")
+                val conn = openSchoolHttpConnection(url).apply {
+                    requestMethod = "GET"
+                    connectTimeout = DEFAULT_CONNECT_TIMEOUT_MS
+                    readTimeout = DEFAULT_READ_TIMEOUT_MS
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("x-school-id", schoolId)
+                    setRequestProperty("x-user-role", currentRole.value.name)
+                }
+                val code = conn.responseCode
+                val body = runCatching {
+                    (if (code in 200..299) conn.inputStream else conn.errorStream)
+                        ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                }.getOrDefault("")
+                if (code !in 200..299) {
+                    val err = runCatching { JSONObject(body).optString("error") }.getOrDefault("")
+                        .ifBlank { "Failed to load teacher attendance (HTTP $code)" }
+                    withContext(Dispatchers.Main) { onResult(null, err) }
+                    return@launch
+                }
+                val data = JSONObject(body).optJSONObject("data")
+                if (data == null) {
+                    withContext(Dispatchers.Main) { onResult(null, "Empty staff attendance response") }
+                    return@launch
+                }
+                val arr = data.optJSONArray("records")
+                val list = mutableListOf<AdminStaffDateAttendanceRow>()
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        list.add(
+                            AdminStaffDateAttendanceRow(
+                                staffId = obj.optString("staff_id", "stf-$i"),
+                                staffCode = obj.optString("staff_code", ""),
+                                fullName = obj.optString("full_name", "Staff Member"),
+                                roleTitle = obj.optString("role_title", "Teacher"),
+                                department = obj.optString("department", "Academics"),
+                                phone = obj.optString("phone", ""),
+                                dateIso = obj.optString("date", dateIso),
+                                status = obj.optString("status", "Not Checked In"),
+                                checkIn = obj.optString("check_in", ""),
+                                checkOut = obj.optString("check_out", ""),
+                                distanceMeters = obj.optInt("distance_meters", 0),
+                                verificationMethod = obj.optString("verification_method", "")
+                            )
+                        )
+                    }
+                }
+                val report = AdminStaffDateAttendanceReport(
+                    dateIso = data.optString("date", dateIso),
+                    totalStaff = data.optInt("total_staff", list.size),
+                    presentCount = data.optInt("present_count", 0),
+                    absentCount = data.optInt("absent_count", 0),
+                    leaveCount = data.optInt("leave_count", 0),
+                    notCheckedInCount = data.optInt("not_checked_in_count", 0),
+                    attendancePct = data.optDouble("attendance_pct", 0.0),
+                    records = list
+                )
+                withContext(Dispatchers.Main) { onResult(report, null) }
+            } catch (e: Exception) {
+                Log.w("GenesisAPI", "fetchAdminStaffAttendanceByDate failed: ${e.message}")
+                withContext(Dispatchers.Main) { onResult(null, "Network error loading teacher attendance") }
             }
         }
     }
