@@ -1040,6 +1040,7 @@ private fun AdminEnrollmentCard(
 // ADMIN PUBLISH NEW PROGRAM BANNER DIALOG (With Promotion Days & Photo Picker)
 // ============================================================================
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PublishProgramBannerDialog(
     onDismiss: () -> Unit,
@@ -1047,14 +1048,39 @@ private fun PublishProgramBannerDialog(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val availableClasses by DiscussionRepository.availableClassesFlow.collectAsState()
 
     var category by remember { mutableStateOf("COURSE") }
+    var customCategoryName by remember { mutableStateOf("") }
     var title by remember { mutableStateOf("") }
     var subtitle by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
     var feeText by remember { mutableStateOf("") }
     var scheduleText by remember { mutableStateOf("") }
-    var targetClasses by remember { mutableStateOf("All Classes") }
+
+    // Eligible Classes selector: All School / Specific Class / Specific Section (with dropdown)
+    var eligibilityMode by remember { mutableStateOf("ALL_SCHOOL") } // ALL_SCHOOL, CLASS, SECTION
+    val distinctClassNames = remember(availableClasses) {
+        availableClasses.map { it.name.substringBefore("–").substringBefore("-").trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .ifEmpty { listOf("Class 1", "Class 2", "Class 3", "Class 4", "Class 5", "Class 6", "Class 7", "Class 8", "Class 9", "Class 10") }
+    }
+    val sectionOptions = remember(availableClasses) {
+        availableClasses.map { it.name }.filter { it.isNotBlank() }.distinct()
+            .ifEmpty { listOf("Class 1 – Section A", "Class 5 – Section A", "Class 10 – Section A") }
+    }
+    var selectedClassName by remember(distinctClassNames) { mutableStateOf(distinctClassNames.first()) }
+    var selectedSectionName by remember(sectionOptions) { mutableStateOf(sectionOptions.first()) }
+    var classDropdownExpanded by remember { mutableStateOf(false) }
+    var sectionDropdownExpanded by remember { mutableStateOf(false) }
+
+    val resolvedTargetClasses = when (eligibilityMode) {
+        "CLASS" -> selectedClassName
+        "SECTION" -> selectedSectionName
+        else -> "All School"
+    }
+
     var durationDaysText by remember { mutableStateOf("14") }
     var notifyParents by remember { mutableStateOf(true) }
     var pickedImageUri by remember { mutableStateOf<Uri?>(null) }
@@ -1071,241 +1097,407 @@ private fun PublishProgramBannerDialog(
         "SPORTS" to "Sports",
         "MARTIAL_ARTS" to "Kung Fu / Martial Arts",
         "ARTS" to "Arts & Music",
-        "EVENT" to "Event"
+        "EVENT" to "Event",
+        "CUSTOM" to "+ New Category"
     )
 
-    Dialog(onDismissRequest = { if (!isPublishing) onDismiss() }) {
-        Card(
-            colors = CardDefaults.cardColors(containerColor = Color.White),
-            shape = RoundedCornerShape(20.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(18.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+    Dialog(
+        onDismissRequest = { if (!isPublishing) onDismiss() },
+        properties = androidx.compose.ui.window.DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = true
+        )
+    ) {
+        Scaffold(
+            containerColor = GenesisColors.Background,
+            topBar = {
+                SubScreenTopBar(
+                    title = "Publish Home Banner",
+                    onBack = { if (!isPublishing) onDismiss() }
+                )
+            },
+            bottomBar = {
+                Surface(
+                    color = Color.White,
+                    shadowElevation = 8.dp,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Publish Home Banner", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = GenesisColors.TextPrimary)
-                    IconButton(onClick = { if (!isPublishing) onDismiss() }) {
-                        Icon(Icons.Default.Close, contentDescription = "Close")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { if (!isPublishing) onDismiss() },
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, GenesisColors.Border),
+                            modifier = Modifier
+                                .weight(0.85f)
+                                .height(50.dp)
+                        ) {
+                            Text("Cancel", color = GenesisColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        }
+                        Button(
+                            onClick = {
+                                if (title.isBlank()) {
+                                    Toast.makeText(context, "Please enter a program title", Toast.LENGTH_SHORT).show()
+                                    return@Button
+                                }
+                                if (category == "CUSTOM" && customCategoryName.isBlank()) {
+                                    Toast.makeText(context, "Please enter your new category name", Toast.LENGTH_SHORT).show()
+                                    return@Button
+                                }
+                                val days = durationDaysText.toIntOrNull()?.coerceIn(1, 365) ?: 14
+                                val finalCategory = if (category == "CUSTOM") {
+                                    customCategoryName.trim().uppercase()
+                                } else category
+                                val badge = when (category) {
+                                    "SPORTS" -> "NEW SPORTS"
+                                    "MARTIAL_ARTS" -> "MARTIAL ARTS"
+                                    "ARTS" -> "ARTS & MUSIC"
+                                    "EVENT" -> "CAMPUS EVENT"
+                                    "CUSTOM" -> customCategoryName.trim().uppercase()
+                                    else -> "NEW COURSE"
+                                }
+                                isPublishing = true
+                                DiscussionRepository.publishProgramBanner(
+                                    category = finalCategory,
+                                    badgeText = badge,
+                                    title = title.trim(),
+                                    subtitle = subtitle.trim(),
+                                    description = description.trim(),
+                                    feeText = feeText.trim(),
+                                    scheduleText = scheduleText.trim(),
+                                    targetClasses = resolvedTargetClasses,
+                                    durationDays = days,
+                                    imageUri = pickedImageUri?.toString(),
+                                    ctaLabel = "Join Now",
+                                    notifyParents = notifyParents,
+                                    scope = scope
+                                ) { ok, msg ->
+                                    isPublishing = false
+                                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                    if (ok) onPublished()
+                                }
+                            },
+                            enabled = !isPublishing,
+                            colors = ButtonDefaults.buttonColors(containerColor = GenesisColors.Primary),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1.65f)
+                                .height(50.dp)
+                        ) {
+                            if (isPublishing) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                                Spacer(modifier = Modifier.width(8.dp))
+                            }
+                            Text("Publish to Home Banner", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
+                        }
                     }
                 }
+            }
+        ) { innerPadding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
                 Text(
-                    text = "This banner will display directly on Student & Parent Home pages so parents can join in 1 tap.",
-                    fontSize = 12.sp,
+                    text = "Publish a course, sport, or promotion directly onto Student & Parent Home banners so parents can join in 1 tap.",
+                    fontSize = 12.5.sp,
                     color = GenesisColors.TextSecondary
                 )
 
-                Spacer(modifier = Modifier.height(12.dp))
-                Text("Category", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = GenesisColors.TextPrimary)
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                // Card 1: Category (with + New Category at the end)
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, GenesisColors.Border),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    categories.forEach { (code, label) ->
-                        FilterChip(
-                            selected = category == code,
-                            onClick = { category = code },
-                            label = { Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text("1. Category", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = GenesisColors.TextPrimary)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            categories.forEach { (code, label) ->
+                                FilterChip(
+                                    selected = category == code,
+                                    onClick = { category = code },
+                                    label = {
+                                        Text(
+                                            text = label,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = if (category == code || code == "CUSTOM") FontWeight.Bold else FontWeight.SemiBold,
+                                            color = if (code == "CUSTOM" && category != "CUSTOM") GenesisColors.Primary else Color.Unspecified
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                        if (category == "CUSTOM") {
+                            OutlinedTextField(
+                                value = customCategoryName,
+                                onValueChange = { customCategoryName = it },
+                                label = { Text("New Category Name *") },
+                                placeholder = { Text("e.g. Robotics, Abacus, Dance, Olympiad") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+
+                // Card 2: Program Details
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, GenesisColors.Border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text("2. Banner & Program Details", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = GenesisColors.TextPrimary)
+                        OutlinedTextField(
+                            value = title,
+                            onValueChange = { title = it },
+                            label = { Text("Program / Banner Title *") },
+                            placeholder = { Text("e.g. IIT Foundation Batch / Kung Fu Academy") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
                         )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("Program / Banner Title *") },
-                    placeholder = { Text("e.g. IIT Foundation Batch / Kung Fu Academy") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = subtitle,
-                    onValueChange = { subtitle = it },
-                    label = { Text("Short Tagline (Shown on Banner)") },
-                    placeholder = { Text("e.g. Admissions Open • Limited Seats") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = description,
-                    onValueChange = { description = it },
-                    label = { Text("Full Program Details") },
-                    placeholder = { Text("Coach details, benefits, syllabus, trial class info...") },
-                    minLines = 2,
-                    maxLines = 4,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = feeText,
-                        onValueChange = { feeText = it },
-                        label = { Text("Fee (Optional)") },
-                        placeholder = { Text("₹1,200/mo") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = scheduleText,
-                        onValueChange = { scheduleText = it },
-                        label = { Text("Timings") },
-                        placeholder = { Text("Mon-Fri 4 PM") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = targetClasses,
-                    onValueChange = { targetClasses = it },
-                    label = { Text("Eligible Classes") },
-                    placeholder = { Text("All Classes or Class 6–10") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                // Promotion Duration (Days)
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = "Promotion Duration (Days) *",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.5.sp,
-                    color = GenesisColors.TextPrimary
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    listOf(3, 7, 14, 30, 60).forEach { preset ->
-                        FilterChip(
-                            selected = durationDaysText == preset.toString(),
-                            onClick = { durationDaysText = preset.toString() },
-                            label = { Text("$preset Days", fontSize = 11.5.sp, fontWeight = FontWeight.Bold) }
+                        OutlinedTextField(
+                            value = subtitle,
+                            onValueChange = { subtitle = it },
+                            label = { Text("Short Tagline (Shown on Banner)") },
+                            placeholder = { Text("e.g. Admissions Open • Limited Seats") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
                         )
+                        OutlinedTextField(
+                            value = description,
+                            onValueChange = { description = it },
+                            label = { Text("Full Program Details") },
+                            placeholder = { Text("Coach details, benefits, syllabus, trial class info...") },
+                            minLines = 2,
+                            maxLines = 4,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedTextField(
+                                value = feeText,
+                                onValueChange = { feeText = it },
+                                label = { Text("Fee (Optional)") },
+                                placeholder = { Text("₹1,200/mo") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = scheduleText,
+                                onValueChange = { scheduleText = it },
+                                label = { Text("Timings") },
+                                placeholder = { Text("Mon-Fri 4 PM") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
-                Spacer(modifier = Modifier.height(6.dp))
-                OutlinedTextField(
-                    value = durationDaysText,
-                    onValueChange = { v -> durationDaysText = v.filter { it.isDigit() }.take(3) },
-                    label = { Text("Custom Number of Days (1–365)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
+
+                // Card 3: Eligible Classes (All School / Class / Section Dropdown)
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, GenesisColors.Border),
                     modifier = Modifier.fillMaxWidth()
-                )
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text("3. Eligible Audience", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = GenesisColors.TextPrimary)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(
+                                "ALL_SCHOOL" to "All School",
+                                "CLASS" to "Class",
+                                "SECTION" to "Section"
+                            ).forEach { (modeKey, modeLabel) ->
+                                FilterChip(
+                                    selected = eligibilityMode == modeKey,
+                                    onClick = { eligibilityMode = modeKey },
+                                    label = {
+                                        Text(
+                                            text = modeLabel,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = if (eligibilityMode == modeKey) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                    }
+                                )
+                            }
+                        }
 
-                // Optional Banner Photo Picker
-                Spacer(modifier = Modifier.height(12.dp))
-                OutlinedButton(
-                    onClick = { imagePickerLauncher.launch("image/*") },
-                    shape = RoundedCornerShape(12.dp),
+                        if (eligibilityMode == "CLASS") {
+                            ExposedDropdownMenuBox(
+                                expanded = classDropdownExpanded,
+                                onExpandedChange = { classDropdownExpanded = !classDropdownExpanded }
+                            ) {
+                                OutlinedTextField(
+                                    value = selectedClassName,
+                                    onValueChange = {},
+                                    readOnly = true,
+                                    label = { Text("Select Class") },
+                                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = classDropdownExpanded) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .menuAnchor()
+                                        .fillMaxWidth()
+                                )
+                                ExposedDropdownMenu(
+                                    expanded = classDropdownExpanded,
+                                    onDismissRequest = { classDropdownExpanded = false }
+                                ) {
+                                    distinctClassNames.forEach { clsName ->
+                                        DropdownMenuItem(
+                                            text = { Text(clsName, fontWeight = FontWeight.Medium) },
+                                            onClick = {
+                                                selectedClassName = clsName
+                                                classDropdownExpanded = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        } else if (eligibilityMode == "SECTION") {
+                            ExposedDropdownMenuBox(
+                                expanded = sectionDropdownExpanded,
+                                onExpandedChange = { sectionDropdownExpanded = !sectionDropdownExpanded }
+                            ) {
+                                OutlinedTextField(
+                                    value = selectedSectionName,
+                                    onValueChange = {},
+                                    readOnly = true,
+                                    label = { Text("Select Class & Section") },
+                                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = sectionDropdownExpanded) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .menuAnchor()
+                                        .fillMaxWidth()
+                                )
+                                ExposedDropdownMenu(
+                                    expanded = sectionDropdownExpanded,
+                                    onDismissRequest = { sectionDropdownExpanded = false }
+                                ) {
+                                    sectionOptions.forEach { secName ->
+                                        DropdownMenuItem(
+                                            text = { Text(secName, fontWeight = FontWeight.Medium) },
+                                            onClick = {
+                                                selectedSectionName = secName
+                                                sectionDropdownExpanded = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Card 4: Promotion Duration (Days), Photo & Push Notification
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, GenesisColors.Border),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = if (pickedImageUri != null) "Change Banner Photo (Selected)" else "Upload Banner Photo (Optional)",
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                if (pickedImageUri != null) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    AsyncImage(
-                        model = pickedImageUri,
-                        contentDescription = "Selected banner",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(110.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                    )
-                }
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text("4. Promotion Duration (Days) *", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = GenesisColors.TextPrimary)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(3, 7, 14, 30, 60).forEach { preset ->
+                                FilterChip(
+                                    selected = durationDaysText == preset.toString(),
+                                    onClick = { durationDaysText = preset.toString() },
+                                    label = { Text("$preset Days", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                                )
+                            }
+                        }
+                        OutlinedTextField(
+                            value = durationDaysText,
+                            onValueChange = { v -> durationDaysText = v.filter { it.isDigit() }.take(3) },
+                            label = { Text("Custom Number of Days (1–365)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
 
-                // Notify All Parents Switch
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Notify All Parents", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = GenesisColors.TextPrimary)
-                        Text("Send instant push alert when published", fontSize = 11.5.sp, color = GenesisColors.TextSecondary)
-                    }
-                    Switch(checked = notifyParents, onCheckedChange = { notifyParents = it })
-                }
+                        OutlinedButton(
+                            onClick = { imagePickerLauncher.launch("image/*") },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (pickedImageUri != null) "Change Banner Photo (Selected)" else "Upload Banner Photo (Optional)",
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        if (pickedImageUri != null) {
+                            AsyncImage(
+                                model = pickedImageUri,
+                                contentDescription = "Selected banner",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(130.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                            )
+                        }
 
-                Spacer(modifier = Modifier.height(14.dp))
-                Button(
-                    onClick = {
-                        if (title.isBlank()) {
-                            Toast.makeText(context, "Please enter a program title", Toast.LENGTH_SHORT).show()
-                            return@Button
+                        HorizontalDivider(color = GenesisColors.Border)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Notify All Parents", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = GenesisColors.TextPrimary)
+                                Text("Send instant push alert when published", fontSize = 12.sp, color = GenesisColors.TextSecondary)
+                            }
+                            Switch(checked = notifyParents, onCheckedChange = { notifyParents = it })
                         }
-                        val days = durationDaysText.toIntOrNull()?.coerceIn(1, 365) ?: 14
-                        val badge = when (category) {
-                            "SPORTS" -> "NEW SPORTS"
-                            "MARTIAL_ARTS" -> "MARTIAL ARTS"
-                            "ARTS" -> "ARTS & MUSIC"
-                            "EVENT" -> "CAMPUS EVENT"
-                            else -> "NEW COURSE"
-                        }
-                        isPublishing = true
-                        DiscussionRepository.publishProgramBanner(
-                            category = category,
-                            badgeText = badge,
-                            title = title.trim(),
-                            subtitle = subtitle.trim(),
-                            description = description.trim(),
-                            feeText = feeText.trim(),
-                            scheduleText = scheduleText.trim(),
-                            targetClasses = targetClasses.trim().ifBlank { "All Classes" },
-                            durationDays = days,
-                            imageUri = pickedImageUri?.toString(),
-                            ctaLabel = "Join Now",
-                            notifyParents = notifyParents,
-                            scope = scope
-                        ) { ok, msg ->
-                            isPublishing = false
-                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-                            if (ok) onPublished()
-                        }
-                    },
-                    enabled = !isPublishing,
-                    colors = ButtonDefaults.buttonColors(containerColor = GenesisColors.Primary),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                ) {
-                    if (isPublishing) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
-                        Spacer(modifier = Modifier.width(8.dp))
                     }
-                    Text("Publish to Home Banner", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 }
             }
         }
