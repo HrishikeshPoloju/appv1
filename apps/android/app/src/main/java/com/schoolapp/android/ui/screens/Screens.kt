@@ -4182,6 +4182,7 @@ fun FormsScreen(
         mutableStateOf(if (openFees) FormsSubRoute.FEES else FormsSubRoute.SERVICES)
     }
     var staffHrInitialTab by remember { mutableIntStateOf(0) }
+    var showAddSiblingsDialog by remember { mutableStateOf(false) }
     val activeStudent by DiscussionRepository.activeStudent.collectAsState()
     val activeSchool by DiscussionRepository.activeSchool.collectAsState()
     val selectedClass by DiscussionRepository.selectedClass.collectAsState()
@@ -4322,6 +4323,9 @@ fun FormsScreen(
             )
         }
         FormsSubRoute.SERVICES -> {
+            if (showAddSiblingsDialog) {
+                SiblingsCaptureDialog(onDismiss = { showAddSiblingsDialog = false })
+            }
             val brand = LocalSchoolBrand.current
             Column(
                 modifier = Modifier
@@ -4572,6 +4576,12 @@ fun FormsScreen(
                                 subtitle = "Term fee ₹ %,d • View term-wise fee breakdown".format(activeStudent.totalFeeInr),
                                 icon = Icons.Default.CurrencyRupee,
                                 onClick = { subRoute = FormsSubRoute.FEES }
+                            )
+                            ServiceMenuCard(
+                                title = "Add Siblings",
+                                subtitle = "Add brother/sister details to school records for sibling admission benefits",
+                                icon = Icons.Rounded.FamilyRestroom,
+                                onClick = { showAddSiblingsDialog = true }
                             )
                             ServiceMenuCard(
                                 title = "Student & Parent Contact Profile",

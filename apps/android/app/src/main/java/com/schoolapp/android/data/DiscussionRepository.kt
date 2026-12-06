@@ -5546,14 +5546,15 @@ object DiscussionRepository {
             ?.apply()
 
         _siblingSubmissions.value = listOf(submission) + _siblingSubmissions.value.filterNot { it.studentId == submission.studentId }
+        invalidateSchoolCache(_activeSchool.value.id, "admin_siblings")
 
         scope?.launch(Dispatchers.IO) {
             try {
                 val url = URL("$BASE_URL/siblings/submit")
                 val conn = openSchoolHttpConnection(url).apply {
                     requestMethod = "POST"
-                    connectTimeout = 3000
-                    readTimeout = 3000
+                    connectTimeout = 6000
+                    readTimeout = 6000
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json")
                 }
