@@ -2244,6 +2244,90 @@ fun DigitalStudentIdCardScreen(
 ) {
     BackHandler { onBack() }
     val context = LocalContext.current
+    val brand = LocalSchoolBrand.current
+    val activeSchool by DiscussionRepository.activeSchool.collectAsState()
+
+    // 100% local phone storage for optional student ID photo (zero API / zero cloud storage)
+    val safeStudentKey = remember(student.id, student.studentCode) {
+        (student.id.ifBlank { student.studentCode }).replace(Regex("[^A-Za-z0-9_-]"), "_")
+    }
+    val localPhotoFile = remember(safeStudentKey) {
+        java.io.File(context.filesDir, "local_student_id_photo_${safeStudentKey}.jpg")
+    }
+    var photoVersion by remember(safeStudentKey) { mutableIntStateOf(0) }
+    var showPhotoOptionsDialog by remember { mutableStateOf(false) }
+
+    val localBitmap = remember(localPhotoFile.absolutePath, photoVersion) {
+        if (localPhotoFile.exists() && localPhotoFile.length() > 0L) {
+            runCatching { android.graphics.BitmapFactory.decodeFile(localPhotoFile.absolutePath) }.getOrNull()
+        } else null
+    }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    localPhotoFile.outputStream().use { output ->
+                        input.copyTo(output)
+                    }
+                }
+                photoVersion++
+                Toast.makeText(context, "Photo saved on this device", Toast.LENGTH_SHORT).show()
+            }.onFailure {
+                Toast.makeText(context, "Could not load selected photo", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    if (showPhotoOptionsDialog) {
+        AlertDialog(
+            onDismissRequest = { showPhotoOptionsDialog = false },
+            title = { Text("Student ID Photo", fontWeight = FontWeight.Bold, color = GenesisColors.TextPrimary) },
+            text = {
+                Text(
+                    "Your photo is stored only on this phone — no cloud upload is used.",
+                    fontSize = 13.sp,
+                    color = GenesisColors.TextSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showPhotoOptionsDialog = false
+                        photoPickerLauncher.launch("image/*")
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = brand.headerStart)
+                ) {
+                    Text("Change Photo", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showPhotoOptionsDialog = false
+                        runCatching { if (localPhotoFile.exists()) localPhotoFile.delete() }
+                        photoVersion++
+                        Toast.makeText(context, "Photo removed", Toast.LENGTH_SHORT).show()
+                    }
+                ) {
+                    Text("Remove Photo", color = GenesisColors.Emergency, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        )
+    }
+
+    val schoolDisplayName = activeSchool.name.ifBlank { "SCHOOL CAMPUS" }.uppercase()
+    val studentDisplayName = student.fullName.ifBlank { student.firstName.ifBlank { "Student" } }
+    val classDisplay = student.classTitle.ifBlank {
+        listOf(student.className, student.section).filter { it.isNotBlank() }.joinToString(" - ")
+    }
+    val statusDisplay = when (student.verificationStatus.uppercase()) {
+        "PENDING" -> "Pending Verification"
+        "BLOCKED" -> "Restricted"
+        else -> "Verified & Active"
+    }
 
     Column(
         modifier = Modifier
@@ -2256,106 +2340,199 @@ fun DigitalStudentIdCardScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
+                .padding(horizontal = 18.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Card(
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(24.dp),
                 border = BorderStroke(1.dp, GenesisColors.Border),
                 colors = CardDefaults.cardColors(containerColor = Color.White),
-                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 5.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column {
-                    // Meteor Black ID Header
+                    // School-branded premium gradient ID header
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(
                                 Brush.verticalGradient(
-                                    listOf(GenesisColors.MeteorBlack, Color(0xFF1E293B))
+                                    listOf(brand.headerStart, brand.headerEnd)
                                 )
                             )
-                            .padding(20.dp),
+                            .padding(top = 14.dp, bottom = 22.dp, start = 20.dp, end = 20.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            // Subtle ID lanyard slot indicator
+                            Box(
+                                modifier = Modifier
+                                    .width(46.dp)
+                                    .height(5.dp)
+                                    .background(Color.White.copy(alpha = 0.28f), RoundedCornerShape(999.dp))
+                            )
+                            Spacer(modifier = Modifier.height(14.dp))
                             Text(
-                                text = "GENESIS SCHOOL BEERAMGUDA",
+                                text = schoolDisplayName,
                                 color = Color.White,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 0.6.sp
+                                letterSpacing = 0.8.sp,
+                                textAlign = TextAlign.Center
                             )
+                            Spacer(modifier = Modifier.height(3.dp))
                             Text(
-                                text = "OFFICIAL DIGITAL IDENTITY CARD • AY 2026-27",
-                                color = GenesisColors.SkyAccent,
+                                text = "OFFICIAL STUDENT IDENTITY CARD • AY 2026-27",
+                                color = Color.White.copy(alpha = 0.82f),
                                 fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.5.sp
                             )
-                            Spacer(modifier = Modifier.height(14.dp))
-                            AsyncImage(
-                                model = student.avatarUrl,
-                                contentDescription = student.fullName,
-                                contentScale = ContentScale.Crop,
+
+                            Spacer(modifier = Modifier.height(18.dp))
+
+                            // Local-only circular profile avatar (default: standard grey person silhouette)
+                            Box(
                                 modifier = Modifier
-                                    .size(92.dp)
-                                    .clip(CircleShape)
-                                    .border(3.dp, GenesisColors.SkyAccent, CircleShape)
+                                    .size(98.dp)
+                                    .clickable {
+                                        if (localBitmap != null) {
+                                            showPhotoOptionsDialog = true
+                                        } else {
+                                            photoPickerLauncher.launch("image/*")
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(94.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFFE2E8F0))
+                                        .border(3.dp, Color.White, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (localBitmap != null) {
+                                        Image(
+                                            bitmap = localBitmap.asImageBitmap(),
+                                            contentDescription = studentDisplayName,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Person,
+                                            contentDescription = "Default Profile Avatar",
+                                            tint = Color(0xFF94A3B8),
+                                            modifier = Modifier.size(56.dp)
+                                        )
+                                    }
+                                }
+                                // Small camera badge to add/edit local photo
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White)
+                                        .border(1.5.dp, brand.headerStart, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PhotoCamera,
+                                        contentDescription = "Add Photo",
+                                        tint = brand.headerStart,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = if (localBitmap == null) "Tap photo to add (saved on device)" else "Tap photo to change",
+                                color = Color.White.copy(alpha = 0.72f),
+                                fontSize = 10.5.sp
                             )
+
                             Spacer(modifier = Modifier.height(10.dp))
                             Text(
-                                text = student.fullName,
+                                text = studentDisplayName,
                                 color = Color.White,
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.Bold
+                                fontSize = 21.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                textAlign = TextAlign.Center
                             )
-                            Spacer(modifier = Modifier.height(4.dp))
+                            Spacer(modifier = Modifier.height(6.dp))
                             Surface(
-                                color = GenesisColors.Primary,
-                                shape = RoundedCornerShape(999.dp)
+                                color = Color.White.copy(alpha = 0.18f),
+                                shape = RoundedCornerShape(999.dp),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f))
                             ) {
                                 Text(
-                                    text = "${student.classTitle}  •  ID #${student.studentCode}",
+                                    text = "$classDisplay  •  ID #${student.studentCode}",
                                     color = Color.White,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
                                 )
                             }
                         }
                     }
 
-                    Column(modifier = Modifier.padding(18.dp)) {
-                        IdDetailRow("Classroom Status", "🔒 Verified & Locked")
-                        Divider(modifier = Modifier.padding(vertical = 8.dp), color = GenesisColors.Border)
-                        IdDetailRow("Parent / Emergency Contact", student.parentPhone)
+                    // Clean ID details body (No Bus Route, No Call Button, Display Only)
+                    Column(
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        IdDetailIconRow(
+                            icon = Icons.Rounded.VerifiedUser,
+                            iconTint = GenesisColors.Success,
+                            label = "Classroom Status",
+                            value = statusDisplay
+                        )
+                        if (student.parentPhone.isNotBlank()) {
+                            HorizontalDivider(color = GenesisColors.Border)
+                            IdDetailIconRow(
+                                icon = Icons.Rounded.Phone,
+                                iconTint = brand.headerStart,
+                                label = "Parent / Emergency Contact",
+                                value = student.parentPhone
+                            )
+                        }
                         if (student.parentEmail.isNotBlank()) {
-                            Divider(modifier = Modifier.padding(vertical = 8.dp), color = GenesisColors.Border)
-                            IdDetailRow("Parent Email", student.parentEmail)
+                            HorizontalDivider(color = GenesisColors.Border)
+                            IdDetailIconRow(
+                                icon = Icons.Rounded.Email,
+                                iconTint = brand.headerStart,
+                                label = "Parent Email",
+                                value = student.parentEmail
+                            )
                         }
-                        Divider(modifier = Modifier.padding(vertical = 8.dp), color = GenesisColors.Border)
-                        IdDetailRow("Bus Transport Route", student.busRoute)
-                        Divider(modifier = Modifier.padding(vertical = 8.dp), color = GenesisColors.Border)
-                        IdDetailRow("Residential Address", student.address)
-
-                        Spacer(modifier = Modifier.height(16.dp))
-
-                        Button(
-                            onClick = {
-                                val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${student.parentPhone}"))
-                                context.startActivity(dialIntent)
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = GenesisColors.Success)
-                        ) {
-                            Icon(Icons.Default.Call, contentDescription = null, tint = Color.White)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("1-Tap Call Parent (${student.parentPhone})", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        if (student.address.isNotBlank()) {
+                            HorizontalDivider(color = GenesisColors.Border)
+                            IdDetailIconRow(
+                                icon = Icons.Rounded.Home,
+                                iconTint = brand.headerStart,
+                                label = "Residential Address",
+                                value = student.address
+                            )
                         }
+                    }
+
+                    // Clean footer strip
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFFF8FAFC))
+                            .padding(vertical = 10.dp, horizontal = 18.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Official Digital Gate Pass • ${activeSchool.schoolCode.ifBlank { schoolDisplayName }}",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = GenesisColors.TextSecondary
+                        )
                     }
                 }
             }
@@ -2364,11 +2541,30 @@ fun DigitalStudentIdCardScreen(
 }
 
 @Composable
-private fun IdDetailRow(label: String, value: String) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Text(label, fontSize = 11.sp, color = GenesisColors.TextSecondary, fontWeight = FontWeight.Medium)
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(value, fontSize = 14.sp, color = GenesisColors.TextPrimary, fontWeight = FontWeight.SemiBold)
+private fun IdDetailIconRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    iconTint: Color,
+    label: String,
+    value: String
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .background(iconTint.copy(alpha = 0.1f), RoundedCornerShape(10.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(19.dp))
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(label, fontSize = 11.sp, color = GenesisColors.TextSecondary, fontWeight = FontWeight.Medium)
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(value, fontSize = 14.5.sp, color = GenesisColors.TextPrimary, fontWeight = FontWeight.SemiBold)
+        }
     }
 }
 
