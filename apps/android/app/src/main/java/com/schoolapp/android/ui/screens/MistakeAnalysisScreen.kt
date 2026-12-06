@@ -232,8 +232,9 @@ private fun buildMistakeAnalysisPrompt(
         append("\n$formatRuleBlock")
         append("\n\nStyle & Readability Rules:")
         append("\n- ${toneOption.promptRule}")
+        append("\n- VISUAL FORMAT FIRST (NO LENGTHY PARAGRAPHS): Show the fix visually using a clean side-by-side `❌ Mistake vs ✅ Correct` table, short arrow steps (`Step 1 → Step 2 → Final Answer`), a highlighted formula/rule box, or a simple text diagram whenever helpful.")
         append("\n- Use very simple, encouraging English suitable for a $cleanClass child.")
-        append("\n- Return ONLY what was requested — keep it short, clean, and strictly the required length with bold headings and neat spacing.")
+        append("\n- Return ONLY what was requested — keep it short, visual, and scannable on mobile with bold headings and neat spacing.")
     }
 }
 

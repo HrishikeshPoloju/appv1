@@ -166,10 +166,12 @@ internal fun buildStudentDoubtPrompt(
         }
         append("\n\nAnswer Rules (FOLLOW STRICTLY):")
         append("\n1. Match $cleanClass level using very simple, easy-to-understand English.")
-        append("\n2. $lengthRule")
-        append("\n3. $styleInstruction")
-        append("\n4. $exampleRule")
-        append("\n5. Return ONLY what was asked with clean headings and neat spacing for easy reading.")
+        append("\n2. VISUAL FORMAT FIRST (NO LENGTHY PARAGRAPHS): Present the answer in the most visual, easy-to-scan way possible for a school student — use visual arrow flowcharts (e.g., `Step 1 → Step 2 → Result`), Markdown comparison tables (for 'difference between' questions), simple labeled text/ASCII diagrams (for science, geometry, or processes), highlighted formula boxes, bold keywords, and short 1-line emoji bullets.")
+        append("\n3. Start with a crisp 1-line `🎯 Key Idea:` summary, then show the visual breakdown (keep every point 1–2 short lines max).")
+        append("\n4. $lengthRule")
+        append("\n5. $styleInstruction")
+        append("\n6. $exampleRule")
+        append("\n7. Return ONLY what was asked with clean headings and neat spacing so it's super easy to understand at a glance on mobile.")
     }
 }
 
@@ -464,7 +466,7 @@ fun AiHomeworkBuddyScreen(
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "Short, simple explanations for your class with an easy example on ChatGPT!",
+                                    text = "Visual, short & easy-to-understand explanations (diagrams, tables & steps) on ChatGPT!",
                                     fontSize = 12.sp,
                                     color = Color(0xFF334155),
                                     lineHeight = 16.sp

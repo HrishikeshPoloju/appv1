@@ -4740,7 +4740,7 @@ private fun TermFeeReminderNotificationDialog(
     }
 
     // 2. Fee Term / Type
-    val feeTypePresets = listOf("Term 1 Fee", "Term 2 Fee", "Term 3 Fee", "Annual Fee", "Exam Fee", "Transport Fee", "Custom")
+    val feeTypePresets = listOf("Term 1 Fee", "Term 2 Fee", "Term 3 Fee", "Annual Fee", "Exam Fee", "Custom")
     var selectedFeeType by remember { mutableStateOf("Term 2 Fee") }
     var customFeeLabel by remember { mutableStateOf("") }
 
@@ -4779,333 +4779,350 @@ private fun TermFeeReminderNotificationDialog(
         }
     }
 
-    Dialog(onDismissRequest = onDismiss) {
-        Card(
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White),
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 680.dp)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+    // Full-page, spacious, easy-to-use Fee Payment Reminder screen
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = true
+        )
+    ) {
+        Scaffold(
+            containerColor = GenesisColors.Background,
+            topBar = {
+                SubScreenTopBar(
+                    title = "Fee Payment Reminder",
+                    onBack = onDismiss
+                )
+            },
+            bottomBar = {
+                Surface(
+                    color = Color.White,
+                    shadowElevation = 8.dp,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onDismiss,
                             modifier = Modifier
-                                .size(34.dp)
-                                .background(GenesisColors.LightBlue, RoundedCornerShape(10.dp)),
-                            contentAlignment = Alignment.Center
+                                .weight(0.9f)
+                                .height(50.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, GenesisColors.Border),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = Color.White,
+                                contentColor = GenesisColors.TextPrimary
+                            )
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.NotificationsActive,
-                                contentDescription = null,
-                                tint = GenesisColors.Primary,
-                                modifier = Modifier.size(18.dp)
-                            )
+                            Text("Cancel", color = GenesisColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                         }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                text = "Term Fee Payment Reminder",
-                                fontSize = 15.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = GenesisColors.TextPrimary
+                        Button(
+                            onClick = {
+                                val cleanTitle = titleText.trim()
+                                val cleanMsg = messageText.trim()
+                                if (cleanTitle.isBlank() || cleanMsg.isBlank()) {
+                                    Toast.makeText(context, "Please enter a title and reminder message", Toast.LENGTH_SHORT).show()
+                                    return@Button
+                                }
+                                val expiresAt = java.time.Instant.now()
+                                    .plus(java.time.Duration.ofHours(selectedExpiryHours))
+                                    .toString()
+                                onSend(cleanTitle, cleanMsg, resolvedTarget, expiresAt)
+                            },
+                            modifier = Modifier
+                                .weight(1.6f)
+                                .height(50.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = GenesisColors.Primary,
+                                contentColor = Color.White
                             )
-                            Text(
-                                text = "Customize & notify parents instantly",
-                                fontSize = 11.sp,
-                                color = GenesisColors.TextSecondary
-                            )
+                        ) {
+                            Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Send Reminder", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
                         }
                     }
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = GenesisColors.TextSecondary)
+                }
+            }
+        ) { innerPadding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                // Card 1: Send To (Target Parents)
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    border = BorderStroke(1.dp, GenesisColors.Border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text("1. Send To (Target Parents)", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = GenesisColors.TextPrimary)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf("SCHOOL" to "Entire School", "CLASS" to "Specific Class", "SECTION" to "Specific Section").forEach { (key, label) ->
+                                val selected = audienceMode == key
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { audienceMode = key },
+                                    label = {
+                                        Text(
+                                            text = label,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (selected) GenesisColors.Primary else GenesisColors.TextPrimary
+                                        )
+                                    }
+                                )
+                            }
+                        }
+
+                        if (audienceMode == "CLASS") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                distinctClassNames.forEach { clsName ->
+                                    val selected = selectedClassName == clsName
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = { selectedClassName = clsName },
+                                        label = {
+                                            Text(
+                                                text = clsName,
+                                                fontSize = 12.sp,
+                                                color = if (selected) GenesisColors.Primary else GenesisColors.TextPrimary
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+                        } else if (audienceMode == "SECTION") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                availableClasses.forEach { cls ->
+                                    val selected = selectedSectionLabel == cls.name
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = { selectedSectionLabel = cls.name },
+                                        label = {
+                                            Text(
+                                                text = cls.name,
+                                                fontSize = 12.sp,
+                                                color = if (selected) GenesisColors.Primary else GenesisColors.TextPrimary
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Column(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                // Card 2: Fee Term, Due Date & Optional Amount (Full-width fields — zero clipping)
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    border = BorderStroke(1.dp, GenesisColors.Border),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    // 1. Target Audience Selector
-                    Text("Send To (Target Parents)", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = GenesisColors.TextPrimary)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        listOf("SCHOOL" to "Entire School", "CLASS" to "Specific Class", "SECTION" to "Section").forEach { (key, label) ->
-                            val selected = audienceMode == key
-                            FilterChip(
-                                selected = selected,
-                                onClick = { audienceMode = key },
-                                label = {
-                                    Text(
-                                        text = label,
-                                        fontSize = 12.sp,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        color = if (selected) GenesisColors.Primary else GenesisColors.TextPrimary
-                                    )
-                                }
-                            )
-                        }
-                    }
-
-                    if (audienceMode == "CLASS") {
+                        Text("2. Fee Term & Due Date", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = GenesisColors.TextPrimary)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            distinctClassNames.forEach { clsName ->
-                                val selected = selectedClassName == clsName
+                            feeTypePresets.forEach { preset ->
+                                val selected = selectedFeeType == preset
                                 FilterChip(
                                     selected = selected,
-                                    onClick = { selectedClassName = clsName },
+                                    onClick = { selectedFeeType = preset },
                                     label = {
                                         Text(
-                                            text = clsName,
-                                            fontSize = 11.sp,
+                                            text = preset,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                             color = if (selected) GenesisColors.Primary else GenesisColors.TextPrimary
                                         )
                                     }
                                 )
                             }
                         }
-                    } else if (audienceMode == "SECTION") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            availableClasses.forEach { cls ->
-                                val selected = selectedSectionLabel == cls.name
-                                FilterChip(
-                                    selected = selected,
-                                    onClick = { selectedSectionLabel = cls.name },
-                                    label = {
-                                        Text(
-                                            text = cls.name,
-                                            fontSize = 11.sp,
-                                            color = if (selected) GenesisColors.Primary else GenesisColors.TextPrimary
-                                        )
-                                    }
-                                )
-                            }
-                        }
-                    }
 
-                    // 2. Fee Type / Term Chips
-                    Text("Fee Term / Type", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = GenesisColors.TextPrimary)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        feeTypePresets.forEach { preset ->
-                            val selected = selectedFeeType == preset
-                            FilterChip(
-                                selected = selected,
-                                onClick = { selectedFeeType = preset },
-                                label = {
-                                    Text(
-                                        text = preset,
-                                        fontSize = 11.5.sp,
-                                        color = if (selected) GenesisColors.Primary else GenesisColors.TextPrimary
-                                    )
-                                }
+                        if (selectedFeeType == "Custom") {
+                            OutlinedTextField(
+                                value = customFeeLabel,
+                                onValueChange = { customFeeLabel = it },
+                                label = { Text("Custom Fee Name (e.g. Lab Fee, Uniform Fee)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp)
                             )
                         }
-                    }
 
-                    if (selectedFeeType == "Custom") {
-                        OutlinedTextField(
-                            value = customFeeLabel,
-                            onValueChange = { customFeeLabel = it },
-                            label = { Text("Custom Fee Name (e.g., Lab Fee, Uniform Fee)") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                    }
-
-                    // 3. Due Date + Quick Presets & Optional Amount
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
                         OutlinedTextField(
                             value = dueDateText,
                             onValueChange = { dueDateText = it },
                             label = { Text("Due Date") },
+                            leadingIcon = { Icon(Icons.Rounded.CalendarMonth, contentDescription = null, tint = GenesisColors.Primary) },
                             singleLine = true,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp)
                         )
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(
+                                "In 3 Days" to LocalDate.now().plusDays(3).format(dateFmt),
+                                "In 7 Days" to LocalDate.now().plusDays(7).format(dateFmt),
+                                "In 15 Days" to LocalDate.now().plusDays(15).format(dateFmt),
+                                "Month End" to YearMonth.now().atEndOfMonth().format(dateFmt)
+                            ).forEach { (chipLabel, dateVal) ->
+                                AssistChip(
+                                    onClick = { dueDateText = dateVal },
+                                    label = { Text(chipLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = GenesisColors.Primary) }
+                                )
+                            }
+                        }
+
                         OutlinedTextField(
                             value = amountText,
                             onValueChange = { amountText = it },
-                            label = { Text("Amount ₹ (Optional)") },
+                            label = { Text("Amount in ₹ (Optional)") },
                             placeholder = { Text("e.g. 12,500") },
+                            leadingIcon = { Icon(Icons.Rounded.CurrencyRupee, contentDescription = null, tint = GenesisColors.Primary) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp)
                         )
                     }
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        listOf(
-                            "In 3 Days" to LocalDate.now().plusDays(3).format(dateFmt),
-                            "In 7 Days" to LocalDate.now().plusDays(7).format(dateFmt),
-                            "In 15 Days" to LocalDate.now().plusDays(15).format(dateFmt),
-                            "Month End" to YearMonth.now().atEndOfMonth().format(dateFmt)
-                        ).forEach { (chipLabel, dateVal) ->
-                            AssistChip(
-                                onClick = { dueDateText = dateVal },
-                                label = { Text(chipLabel, fontSize = 11.sp, color = GenesisColors.Primary) }
-                            )
-                        }
-                    }
-
-                    // 4. Notice Visibility Duration
-                    Text("Keep Reminder Active For", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = GenesisColors.TextPrimary)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        expiryOptions.forEach { (label, hrs) ->
-                            val selected = selectedExpiryHours == hrs
-                            FilterChip(
-                                selected = selected,
-                                onClick = { selectedExpiryHours = hrs },
-                                label = {
-                                    Text(
-                                        text = label,
-                                        fontSize = 11.sp,
-                                        color = if (selected) GenesisColors.Primary else GenesisColors.TextPrimary
-                                    )
-                                }
-                            )
-                        }
-                    }
-
-                    // 5. Editable Notification Title & Message
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Notification Message", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = GenesisColors.TextPrimary)
-                        if (userEditedManually) {
-                            TextButton(
-                                onClick = {
-                                    userEditedManually = false
-                                    titleText = buildDefaultTitle()
-                                    messageText = buildDefaultMessage()
-                                },
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-                            ) {
-                                Text("Reset Template", fontSize = 11.sp, color = GenesisColors.Primary, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                    }
-
-                    OutlinedTextField(
-                        value = titleText,
-                        onValueChange = {
-                            userEditedManually = true
-                            titleText = it
-                        },
-                        label = { Text("Notification Title") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp)
-                    )
-
-                    OutlinedTextField(
-                        value = messageText,
-                        onValueChange = {
-                            userEditedManually = true
-                            messageText = it
-                        },
-                        label = { Text("Message to Parents") },
-                        minLines = 3,
-                        maxLines = 5,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp)
-                    )
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                // Card 3: Keep Active Duration
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    border = BorderStroke(1.dp, GenesisColors.Border),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    OutlinedButton(
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(44.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, GenesisColors.Border),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = Color.White,
-                            contentColor = GenesisColors.TextPrimary
-                        )
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text("Cancel", color = GenesisColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                    }
-                    Button(
-                        onClick = {
-                            val cleanTitle = titleText.trim()
-                            val cleanMsg = messageText.trim()
-                            if (cleanTitle.isBlank() || cleanMsg.isBlank()) {
-                                Toast.makeText(context, "Please enter a title and reminder message", Toast.LENGTH_SHORT).show()
-                                return@Button
+                        Text("3. Keep Reminder Active For", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = GenesisColors.TextPrimary)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            expiryOptions.forEach { (label, hrs) ->
+                                val selected = selectedExpiryHours == hrs
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { selectedExpiryHours = hrs },
+                                    label = {
+                                        Text(
+                                            text = label,
+                                            fontSize = 12.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (selected) GenesisColors.Primary else GenesisColors.TextPrimary
+                                        )
+                                    }
+                                )
                             }
-                            val expiresAt = java.time.Instant.now()
-                                .plus(java.time.Duration.ofHours(selectedExpiryHours))
-                                .toString()
-                            onSend(cleanTitle, cleanMsg, resolvedTarget, expiresAt)
-                        },
-                        modifier = Modifier
-                            .weight(1.4f)
-                            .height(44.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = GenesisColors.Primary,
-                            contentColor = Color.White
-                        )
+                        }
+                    }
+                }
+
+                // Card 4: Editable Notification Preview
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    border = BorderStroke(1.dp, GenesisColors.Border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(Icons.Rounded.Send, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Send Reminder", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("4. Notification Message", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = GenesisColors.TextPrimary)
+                            if (userEditedManually) {
+                                TextButton(
+                                    onClick = {
+                                        userEditedManually = false
+                                        titleText = buildDefaultTitle()
+                                        messageText = buildDefaultMessage()
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                ) {
+                                    Text("Reset Template", fontSize = 12.sp, color = GenesisColors.Primary, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = titleText,
+                            onValueChange = {
+                                userEditedManually = true
+                                titleText = it
+                            },
+                            label = { Text("Notification Title") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+
+                        OutlinedTextField(
+                            value = messageText,
+                            onValueChange = {
+                                userEditedManually = true
+                                messageText = it
+                            },
+                            label = { Text("Message to Parents") },
+                            minLines = 3,
+                            maxLines = 6,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        )
                     }
                 }
             }

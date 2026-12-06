@@ -559,8 +559,8 @@ private fun buildPracticeTestPrompt(
         append("\n$formatRuleBlock")
         append("\n\nStyle & Readability Rules:")
         append("\n- Use very simple, easy-to-understand English suited for a $cleanClass child.")
+        append("\n- VISUAL FORMAT FIRST (NO LENGTHY PARAGRAPHS): Keep worked examples, hints, and answers concise and visual — use short arrow steps (`Step 1 → Step 2 → Answer`), formula boxes, Markdown tables, or simple text diagrams whenever helpful.")
         append("\n- Return ONLY what was requested — no long intro, no extra commentary, no unnecessary fluff.")
-        append("\n- Keep each example, question, and answer short and only the required length.")
         append("\n- Format cleanly with bold question numbers (Q1., Q2.), neat spacing between questions, and clear headings so a child can read it easily on mobile.")
     }
 }
