@@ -96,7 +96,8 @@ private enum class HomeSubRoute {
     PROUD_PARENT_QR,
     CLASS_YEAR_MANAGER,
     MISTAKE_ANALYSIS,
-    ADMIN_SIBLINGS
+    ADMIN_SIBLINGS,
+    PROGRAM_BANNERS
 }
 
 @Composable
@@ -124,6 +125,14 @@ fun HomeScreen(
     var showSignOutCautionDialog by remember { mutableStateOf(false) }
     var showSiblingsPopup by remember { mutableStateOf(false) }
     val context = LocalContext.current
+
+    // Fetch live school program banners (courses/sports/promotions) for Home carousel
+    LaunchedEffect(activeSchool.id, currentRole, activeStudent.id) {
+        DiscussionRepository.fetchSchoolProgramsFromBackend(
+            includeAll = currentRole == AppRole.ADMIN,
+            scope = coroutineScope
+        )
+    }
 
     // Show Sibling popup at most ONCE per app launch if not yet submitted.
     // If dismissed, stays dismissed until the app process is killed and opened fresh.
@@ -594,6 +603,11 @@ fun HomeScreen(
                 onBack = { subRoute = HomeSubRoute.FEED }
             )
         }
+        HomeSubRoute.PROGRAM_BANNERS -> {
+            AdminProgramBannersScreen(
+                onBack = { subRoute = HomeSubRoute.FEED }
+            )
+        }
         HomeSubRoute.MARKS_AUTOMATION -> {
             TeacherMarksAutomationScreen(
                 onBack = { subRoute = HomeSubRoute.FEED },
@@ -742,9 +756,12 @@ fun HomeScreen(
                     )
                 }
 
-                // Same 3 Auto-Swiping School Hero Banners as Parent mode
+                // Live School Program Banners (or 3 default slides when none active)
                 item {
-                    SchoolHeroCarousel()
+                    SchoolHeroCarousel(
+                        currentRole = currentRole,
+                        onOpenAdminPrograms = { subRoute = HomeSubRoute.PROGRAM_BANNERS }
+                    )
                 }
             } else if (currentRole == AppRole.ADMIN) {
                 // Clean Admin identity card — name only (no student avatar, no class/section/roll no)
@@ -752,9 +769,12 @@ fun HomeScreen(
                     AdminProfileCard(adminName = activeStudent.fullName)
                 }
 
-                // Auto-Rotating 3-Slide School Hero Carousel
+                // Live School Program Banners preview (or 3 default slides when none active)
                 item {
-                    SchoolHeroCarousel()
+                    SchoolHeroCarousel(
+                        currentRole = currentRole,
+                        onOpenAdminPrograms = { subRoute = HomeSubRoute.PROGRAM_BANNERS }
+                    )
                 }
             } else if (currentRole != AppRole.TEACHER) {
                 // 2. Active-Student Banner (Shown only for Parent)
@@ -781,9 +801,12 @@ fun HomeScreen(
                     }
                 }
 
-                // 4. Auto-Rotating 3-Slide School Hero Carousel (Parent mode)
+                // 4. Live School Program Banners (or 3 default slides when none active)
                 item {
-                    SchoolHeroCarousel()
+                    SchoolHeroCarousel(
+                        currentRole = currentRole,
+                        onOpenAdminPrograms = { subRoute = HomeSubRoute.PROGRAM_BANNERS }
+                    )
                 }
             }
 
@@ -806,6 +829,7 @@ fun HomeScreen(
                                     "Student Control" -> subRoute = HomeSubRoute.SECTION_VERIFICATION
                                     "Fee Structure" -> subRoute = HomeSubRoute.FEE_STRUCTURE
                                     "Calendar" -> subRoute = HomeSubRoute.CALENDAR
+                                    "Programs & Banners" -> subRoute = HomeSubRoute.PROGRAM_BANNERS
                                 }
                             }
                         )
@@ -971,10 +995,29 @@ private data class SchoolCarouselSlide(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SchoolHeroCarousel() {
+private fun SchoolHeroCarousel(
+    currentRole: AppRole = AppRole.STUDENT,
+    onOpenAdminPrograms: (() -> Unit)? = null
+) {
     val brand = LocalSchoolBrand.current
     val activeSchool by DiscussionRepository.activeSchool.collectAsState()
-    val slides = remember(activeSchool.name, activeSchool.tagline) {
+    val allPrograms by DiscussionRepository.programBanners.collectAsState()
+    val livePrograms = remember(allPrograms) {
+        allPrograms.filter { it.isActive && !it.isExpired }
+    }
+    var selectedProgram by remember { mutableStateOf<SchoolProgramBanner?>(null) }
+
+    selectedProgram?.let { prog ->
+        val latest = livePrograms.find { it.id == prog.id } ?: prog
+        ProgramBannerDetailDialog(
+            banner = latest,
+            currentRole = currentRole,
+            onDismiss = { selectedProgram = null },
+            onOpenAdminManager = if (currentRole == AppRole.ADMIN) onOpenAdminPrograms else null
+        )
+    }
+
+    val defaultSlides = remember(activeSchool.name, activeSchool.tagline) {
         listOf(
             SchoolCarouselSlide(
                 imageRes = R.drawable.asset_reading_student,
@@ -997,13 +1040,17 @@ private fun SchoolHeroCarousel() {
         )
     }
 
-    val pagerState = rememberPagerState(pageCount = { slides.size })
+    val showingCustomPrograms = livePrograms.isNotEmpty()
+    val totalPages = if (showingCustomPrograms) livePrograms.size else defaultSlides.size
+    val pagerState = rememberPagerState(pageCount = { totalPages })
 
-    // Automatically swipe to the next school photo every 5 seconds; resets cleanly when user swipes manually
-    LaunchedEffect(pagerState.settledPage) {
-        delay(5000L)
-        val nextPage = (pagerState.currentPage + 1) % slides.size
-        pagerState.animateScrollToPage(nextPage)
+    // Automatically swipe to the next slide every 5 seconds when there are 2+ slides
+    LaunchedEffect(pagerState.settledPage, totalPages) {
+        if (totalPages > 1) {
+            delay(5000L)
+            val nextPage = (pagerState.currentPage + 1) % totalPages
+            pagerState.animateScrollToPage(nextPage)
+        }
     }
 
     Card(
@@ -1011,7 +1058,7 @@ private fun SchoolHeroCarousel() {
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 8.dp)
-            .height(166.dp),
+            .height(172.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -1019,85 +1066,202 @@ private fun SchoolHeroCarousel() {
                 state = pagerState,
                 modifier = Modifier.fillMaxSize()
             ) { page ->
-                val slide = slides[page]
-                Box(modifier = Modifier.fillMaxSize()) {
-                    Image(
-                        painter = painterResource(slide.imageRes),
-                        contentDescription = slide.headline,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
+                if (showingCustomPrograms) {
+                    val program = livePrograms[page.coerceIn(0, livePrograms.lastIndex)]
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(
-                                Brush.horizontalGradient(
-                                    colors = listOf(
-                                        brand.headerStart.copy(alpha = 0.92f),
-                                        brand.headerStart.copy(alpha = 0.65f),
-                                        Color.Transparent
-                                    )
-                                )
-                            )
-                    )
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.CenterStart)
-                            .padding(horizontal = 18.dp, vertical = 14.dp)
-                            .width(240.dp)
+                            .clickable { selectedProgram = program }
                     ) {
-                        Surface(
-                            color = GenesisColors.SkyAccent.copy(alpha = 0.22f),
-                            shape = RoundedCornerShape(999.dp)
-                        ) {
-                            Text(
-                                text = slide.badge,
-                                color = GenesisColors.SkyAccent,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 0.6.sp,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        if (program.imageUrl.isNotBlank()) {
+                            AsyncImage(
+                                model = program.imageUrl,
+                                contentDescription = program.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Image(
+                                painter = painterResource(programCategoryFallbackRes(program.category)),
+                                contentDescription = program.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
                             )
                         }
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = slide.headline,
-                            color = Color.White,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            lineHeight = 23.sp
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colors = listOf(
+                                            brand.headerStart.copy(alpha = 0.93f),
+                                            brand.headerStart.copy(alpha = 0.72f),
+                                            Color.Black.copy(alpha = 0.25f)
+                                        )
+                                    )
+                                )
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = slide.subtitle,
-                            color = Color(0xFFE2E8F0),
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .padding(horizontal = 18.dp, vertical = 14.dp)
+                                .fillMaxWidth(0.84f)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Surface(
+                                    color = GenesisColors.SkyAccent.copy(alpha = 0.25f),
+                                    shape = RoundedCornerShape(999.dp)
+                                ) {
+                                    Text(
+                                        text = program.badgeText.ifBlank { "NEW PROGRAM" },
+                                        color = GenesisColors.SkyAccent,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        letterSpacing = 0.6.sp,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                                if (program.feeText.isNotBlank()) {
+                                    Surface(
+                                        color = Color.White.copy(alpha = 0.18f),
+                                        shape = RoundedCornerShape(999.dp)
+                                    ) {
+                                        Text(
+                                            text = program.feeText,
+                                            color = Color.White,
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = program.title,
+                                color = Color.White,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                lineHeight = 22.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (program.subtitle.isNotBlank() || program.scheduleText.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(
+                                    text = program.subtitle.ifBlank { program.scheduleText },
+                                    color = Color(0xFFE2E8F0),
+                                    fontSize = 11.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Surface(
+                                color = if (program.hasEnrolled) Color(0xFFDCFCE7) else Color.White,
+                                shape = RoundedCornerShape(999.dp),
+                                modifier = Modifier.clickable { selectedProgram = program }
+                            ) {
+                                Text(
+                                    text = when {
+                                        currentRole == AppRole.ADMIN -> "Manage (${program.enrollmentCount} joined) →"
+                                        program.hasEnrolled -> "✓ Interest Registered"
+                                        else -> "${program.ctaLabel.ifBlank { "Join Now" }} →"
+                                    },
+                                    color = if (program.hasEnrolled) GenesisColors.Success else brand.headerStart,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    val slide = defaultSlides[page.coerceIn(0, defaultSlides.lastIndex)]
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        Image(
+                            painter = painterResource(slide.imageRes),
+                            contentDescription = slide.headline,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
                         )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colors = listOf(
+                                            brand.headerStart.copy(alpha = 0.92f),
+                                            brand.headerStart.copy(alpha = 0.65f),
+                                            Color.Transparent
+                                        )
+                                    )
+                                )
+                        )
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .padding(horizontal = 18.dp, vertical = 14.dp)
+                                .width(240.dp)
+                        ) {
+                            Surface(
+                                color = GenesisColors.SkyAccent.copy(alpha = 0.22f),
+                                shape = RoundedCornerShape(999.dp)
+                            ) {
+                                Text(
+                                    text = slide.badge,
+                                    color = GenesisColors.SkyAccent,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = 0.6.sp,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = slide.headline,
+                                color = Color.White,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                lineHeight = 23.sp
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = slide.subtitle,
+                                color = Color(0xFFE2E8F0),
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
 
             // Live Carousel Indicator Dots
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 14.dp, bottom = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                slides.indices.forEach { idx ->
-                    val selected = pagerState.currentPage == idx
-                    Box(
-                        modifier = Modifier
-                            .height(6.dp)
-                            .width(if (selected) 18.dp else 6.dp)
-                            .background(
-                                if (selected) GenesisColors.SkyAccent else Color.White.copy(alpha = 0.5f),
-                                RoundedCornerShape(999.dp)
-                            )
-                    )
+            if (totalPages > 1) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 14.dp, bottom = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    repeat(totalPages) { idx ->
+                        val selected = pagerState.currentPage == idx
+                        Box(
+                            modifier = Modifier
+                                .height(6.dp)
+                                .width(if (selected) 18.dp else 6.dp)
+                                .background(
+                                    if (selected) GenesisColors.SkyAccent else Color.White.copy(alpha = 0.5f),
+                                    RoundedCornerShape(999.dp)
+                                )
+                        )
+                    }
                 }
             }
         }
@@ -1119,6 +1283,7 @@ private fun AdminShortcutTilesGrid(
 ) {
     // Clean Admin-focused operations tiles (Campus Intelligence, Admissions CRM, Substitution Hub & Transport removed)
     val tiles = listOf(
+        ShortcutTileData("Programs & Banners", Icons.Rounded.Campaign, GenesisColors.Primary, GenesisColors.LightBlue, badgeText = "New"),
         ShortcutTileData("Class Attendance", Icons.Rounded.HowToReg, GenesisColors.Primary, GenesisColors.LightBlue, badgeText = "Date"),
         ShortcutTileData("Teacher Attendance", Icons.Rounded.Badge, GenesisColors.Teal, Color(0xFFCCFBF1), badgeText = "Admin"),
         ShortcutTileData("Student Control", Icons.Rounded.VerifiedUser, GenesisColors.Primary, GenesisColors.LightBlue),
@@ -4001,7 +4166,7 @@ private fun HowItWorksStep(number: Int, text: String) {
 private enum class FormsSubRoute {
     SERVICES, FEES, TRANSPORT, PROFILE, COMPLAINT, ADMIN_REVIEW, PROUD_PARENT_QR, STAFF_HR,
     MARKS_AUTOMATION, STUDENT_CONTROL, ROLL_CALL, CALENDAR, CLASS_MANAGER, SUBSTITUTION_HUB, AI_ASSISTANT,
-    ADMIN_SIBLINGS, STUDENT_EXPLORER
+    ADMIN_SIBLINGS, STUDENT_EXPLORER, PROGRAM_BANNERS
 }
 
 @Composable
@@ -4124,6 +4289,11 @@ fun FormsScreen(
         FormsSubRoute.FEES -> {
             FeeDetailsScreen(
                 student = activeStudent,
+                onBack = { subRoute = FormsSubRoute.SERVICES }
+            )
+        }
+        FormsSubRoute.PROGRAM_BANNERS -> {
+            AdminProgramBannersScreen(
                 onBack = { subRoute = FormsSubRoute.SERVICES }
             )
         }
@@ -4308,6 +4478,13 @@ fun FormsScreen(
                         }
                     } else if (currentRole == AppRole.ADMIN) {
                         item {
+                            ServiceMenuCard(
+                                title = "Programs & Home Banners",
+                                subtitle = "Publish courses, sports & promotions on Student/Parent Home with 1-tap join",
+                                icon = Icons.Rounded.Campaign,
+                                useSimpleVectorIcon = true,
+                                onClick = { subRoute = FormsSubRoute.PROGRAM_BANNERS }
+                            )
                             ServiceMenuCard(
                                 title = "Student Data Explorer (Marks & Attendance)",
                                 subtitle = "Pick any class & section to view complete student profile, marks & attendance",

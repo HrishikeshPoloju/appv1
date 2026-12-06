@@ -89,6 +89,7 @@ func main() {
 	schoolHandler := handlers.NewSchoolHandler(db, authMiddleware)
 	bundleHandler := handlers.NewBundleHandler(db)
 	feeHandler := handlers.NewFeeHandler(db)
+	programBannerHandler := handlers.NewProgramBannerHandler(db, fcmSvc)
 
 	// Router setup
 	r := chi.NewRouter()
@@ -257,6 +258,15 @@ func main() {
 		api.Post("/api/v1/fee-structures", feeHandler.UpsertFeeStructure)
 		api.Put("/api/v1/fee-structures/{feeId}", feeHandler.UpdateFeeStructure)
 		api.Delete("/api/v1/fee-structures/{feeId}", feeHandler.DeleteFeeStructure)
+
+		// School Programs & Home Banner Showcase (Courses, Sports, Clubs with expiry & 1-tap join)
+		api.Get("/api/v1/school/programs", programBannerHandler.ListPrograms)
+		api.Post("/api/v1/school/programs/{programId}/enroll", programBannerHandler.EnrollInProgram)
+		api.Post("/api/v1/admin/programs", programBannerHandler.CreateProgram)
+		api.Put("/api/v1/admin/programs/{programId}", programBannerHandler.UpdateProgram)
+		api.Delete("/api/v1/admin/programs/{programId}", programBannerHandler.DeleteProgram)
+		api.Get("/api/v1/admin/programs/enrollments", programBannerHandler.ListProgramEnrollments)
+		api.Put("/api/v1/admin/programs/enrollments/{enrollmentId}", programBannerHandler.UpdateEnrollmentStatus)
 
 		// Exam Results (matches Figma design with Telugu, Hindi, dynamic max marks & A+ Grade)
 		api.Get("/api/v1/students/{studentId}/exam-results", examHandler.GetStudentResults)

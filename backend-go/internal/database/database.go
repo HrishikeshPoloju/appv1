@@ -458,6 +458,46 @@ func (db *DB) InitSchema(ctx context.Context) error {
 	);
 	CREATE INDEX IF NOT EXISTS school_fee_structures_idx ON school_fee_structures(school_id, class_name);
 
+	-- School Programs & Home Banner Showcase (Courses, Sports, Clubs, Promotions with expiry)
+	CREATE TABLE IF NOT EXISTS school_program_banners (
+		id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+		school_id uuid NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+		category text NOT NULL DEFAULT 'COURSE',
+		badge_text text NOT NULL DEFAULT 'NEW PROGRAM',
+		title text NOT NULL,
+		subtitle text NOT NULL DEFAULT '',
+		description text NOT NULL DEFAULT '',
+		fee_text text NOT NULL DEFAULT '',
+		schedule_text text NOT NULL DEFAULT '',
+		target_classes text NOT NULL DEFAULT 'All Classes',
+		image_url text NOT NULL DEFAULT '',
+		cta_label text NOT NULL DEFAULT 'Join Now',
+		duration_days int NOT NULL DEFAULT 14,
+		expires_at timestamptz NOT NULL DEFAULT (now() + interval '14 days'),
+		is_active boolean NOT NULL DEFAULT true,
+		created_by text NOT NULL DEFAULT '',
+		created_at timestamptz NOT NULL DEFAULT now(),
+		updated_at timestamptz NOT NULL DEFAULT now()
+	);
+	CREATE INDEX IF NOT EXISTS school_program_banners_idx ON school_program_banners(school_id, is_active, expires_at);
+
+	CREATE TABLE IF NOT EXISTS school_program_enrollments (
+		id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+		school_id uuid NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+		program_id uuid NOT NULL REFERENCES school_program_banners(id) ON DELETE CASCADE,
+		student_id text NOT NULL,
+		student_name text NOT NULL,
+		class_name text NOT NULL DEFAULT '',
+		parent_name text NOT NULL DEFAULT '',
+		parent_phone text NOT NULL DEFAULT '',
+		note text NOT NULL DEFAULT '',
+		status text NOT NULL DEFAULT 'INTERESTED',
+		created_at timestamptz NOT NULL DEFAULT now(),
+		updated_at timestamptz NOT NULL DEFAULT now(),
+		UNIQUE (program_id, student_id)
+	);
+	CREATE INDEX IF NOT EXISTS school_program_enrollments_idx ON school_program_enrollments(school_id, program_id, status);
+
 	INSERT INTO schools (id, name, slug, school_code, tagline, primary_color, accent_color, student_access_code, teacher_access_code, admin_access_code)
 	VALUES ('00000000-0000-0000-0000-000000000001', 'Genesis School Beeramguda', 'genesis-high-school', 'GENESIS', 'Official Student & Parent Portal', '#1E40AF', '#38BDF8', 'GEN-STU-2026', 'GEN-TCH-2026', 'GEN-ADM-2026')
 	ON CONFLICT (slug) DO UPDATE SET

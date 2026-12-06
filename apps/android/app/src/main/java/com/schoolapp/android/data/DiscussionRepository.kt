@@ -8021,4 +8021,434 @@ object DiscussionRepository {
             } catch (_: Exception) {}
         }
     }
+
+    // ============================================================================
+    // SCHOOL PROGRAMS & HOME BANNER SHOWCASE (Courses, Sports, Clubs + 1-Tap Join)
+    // ============================================================================
+
+    private val _programBanners = MutableStateFlow<List<SchoolProgramBanner>>(emptyList())
+    val programBanners: StateFlow<List<SchoolProgramBanner>> = _programBanners.asStateFlow()
+
+    private val _programEnrollments = MutableStateFlow<List<ProgramEnrollmentRecord>>(emptyList())
+    val programEnrollments: StateFlow<List<ProgramEnrollmentRecord>> = _programEnrollments.asStateFlow()
+
+    fun fetchSchoolProgramsFromBackend(
+        includeAll: Boolean = currentRole.value == AppRole.ADMIN,
+        scope: CoroutineScope = ioScope,
+        onDone: ((Boolean) -> Unit)? = null
+    ) {
+        scope.launch(Dispatchers.IO) {
+            try {
+                val studentId = URLEncoder.encode(activeStudent.value.id, "UTF-8")
+                val includeFlag = if (includeAll && currentRole.value == AppRole.ADMIN) "true" else "false"
+                val url = URL("$BASE_URL/school/programs?include_all=$includeFlag&student_id=$studentId")
+                val conn = openSchoolHttpConnection(url).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 6000
+                    readTimeout = 6000
+                    setRequestProperty("x-user-role", currentRole.value.name)
+                    setRequestProperty("x-user-id", activeStudent.value.id)
+                }
+                if (conn.responseCode in 200..299) {
+                    val body = conn.inputStream.bufferedReader().use { it.readText() }
+                    val arr = JSONObject(body).optJSONObject("data")?.optJSONArray("programs")
+                    val parsed = mutableListOf<SchoolProgramBanner>()
+                    if (arr != null) {
+                        for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            parsed.add(
+                                SchoolProgramBanner(
+                                    id = o.optString("id"),
+                                    category = o.optString("category", "COURSE"),
+                                    badgeText = o.optString("badge_text", "NEW PROGRAM"),
+                                    title = o.optString("title"),
+                                    subtitle = o.optString("subtitle"),
+                                    description = o.optString("description"),
+                                    feeText = o.optString("fee_text"),
+                                    scheduleText = o.optString("schedule_text"),
+                                    targetClasses = o.optString("target_classes", "All Classes"),
+                                    imageUrl = o.optString("image_url"),
+                                    ctaLabel = o.optString("cta_label", "Join Now"),
+                                    durationDays = o.optInt("duration_days", 14),
+                                    expiresAt = o.optString("expires_at"),
+                                    daysRemaining = o.optInt("days_remaining", 0),
+                                    isExpired = o.optBoolean("is_expired", false),
+                                    isActive = o.optBoolean("is_active", true),
+                                    createdBy = o.optString("created_by"),
+                                    enrollmentCount = o.optInt("enrollment_count", 0),
+                                    enrolledCount = o.optInt("enrolled_count", 0),
+                                    hasEnrolled = o.optBoolean("has_enrolled", false),
+                                    myEnrollmentStatus = o.optString("my_enrollment_status")
+                                )
+                            )
+                        }
+                    }
+                    withContext(Dispatchers.Main) {
+                        _programBanners.value = parsed
+                        onDone?.invoke(true)
+                    }
+                } else {
+                    withContext(Dispatchers.Main) { onDone?.invoke(false) }
+                }
+            } catch (_: Exception) {
+                withContext(Dispatchers.Main) { onDone?.invoke(false) }
+            }
+        }
+    }
+
+    fun publishProgramBanner(
+        category: String,
+        badgeText: String,
+        title: String,
+        subtitle: String,
+        description: String,
+        feeText: String,
+        scheduleText: String,
+        targetClasses: String,
+        durationDays: Int,
+        imageUri: String?,
+        ctaLabel: String = "Join Now",
+        notifyParents: Boolean = true,
+        scope: CoroutineScope = ioScope,
+        onResult: (Boolean, String) -> Unit
+    ) {
+        if (currentRole.value != AppRole.ADMIN) {
+            onResult(false, "Only School Admin can publish banners")
+            return
+        }
+        scope.launch(Dispatchers.IO) {
+            try {
+                val uploadedUrl = if (!imageUri.isNullOrBlank()) {
+                    if (imageUri.startsWith("http://") || imageUri.startsWith("https://")) imageUri
+                    else uploadLocalUriToCloudStorage(imageUri, "program-banners").orEmpty()
+                } else ""
+
+                val url = URL("$BASE_URL/admin/programs")
+                val conn = openSchoolHttpConnection(url).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("x-user-role", currentRole.value.name)
+                    setRequestProperty("x-user-name", activeStudent.value.fullName.ifBlank { "School Admin" })
+                }
+                val payload = JSONObject().apply {
+                    put("category", category)
+                    put("badge_text", badgeText)
+                    put("title", title)
+                    put("subtitle", subtitle)
+                    put("description", description)
+                    put("fee_text", feeText)
+                    put("schedule_text", scheduleText)
+                    put("target_classes", targetClasses.ifBlank { "All Classes" })
+                    put("image_url", uploadedUrl)
+                    put("cta_label", ctaLabel.ifBlank { "Join Now" })
+                    put("duration_days", durationDays.coerceIn(1, 365))
+                    put("is_active", true)
+                    put("notify_parents", notifyParents)
+                }
+                OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
+                val code = conn.responseCode
+                val respText = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                    ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (code in 200..299) {
+                    fetchSchoolProgramsFromBackend(includeAll = true, scope = scope)
+                    withContext(Dispatchers.Main) {
+                        onResult(true, "Program banner published for $durationDays days!")
+                    }
+                } else {
+                    val err = runCatching { JSONObject(respText).optString("error") }.getOrNull().orEmpty()
+                    withContext(Dispatchers.Main) {
+                        onResult(false, err.ifBlank { "Failed to publish banner (HTTP $code)" })
+                    }
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    onResult(false, "Network error: ${e.message ?: "Unable to publish"}")
+                }
+            }
+        }
+    }
+
+    fun updateProgramBanner(
+        programId: String,
+        isActive: Boolean? = null,
+        durationDays: Int? = null,
+        resetExpiry: Boolean = false,
+        title: String? = null,
+        subtitle: String? = null,
+        description: String? = null,
+        feeText: String? = null,
+        scheduleText: String? = null,
+        scope: CoroutineScope = ioScope,
+        onResult: (Boolean, String) -> Unit
+    ) {
+        if (currentRole.value != AppRole.ADMIN) {
+            onResult(false, "Only School Admin can update banners")
+            return
+        }
+        scope.launch(Dispatchers.IO) {
+            try {
+                val url = URL("$BASE_URL/admin/programs/$programId")
+                val conn = openSchoolHttpConnection(url).apply {
+                    requestMethod = "PUT"
+                    connectTimeout = 6000
+                    readTimeout = 6000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("x-user-role", currentRole.value.name)
+                }
+                val payload = JSONObject().apply {
+                    if (isActive != null) put("is_active", isActive)
+                    if (durationDays != null && durationDays > 0) put("duration_days", durationDays.coerceIn(1, 365))
+                    if (resetExpiry) put("reset_expiry", true)
+                    if (title != null) put("title", title)
+                    if (subtitle != null) put("subtitle", subtitle)
+                    if (description != null) put("description", description)
+                    if (feeText != null) put("fee_text", feeText)
+                    if (scheduleText != null) put("schedule_text", scheduleText)
+                }
+                OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
+                val code = conn.responseCode
+                if (code in 200..299) {
+                    fetchSchoolProgramsFromBackend(includeAll = true, scope = scope)
+                    withContext(Dispatchers.Main) { onResult(true, "Banner updated") }
+                } else {
+                    withContext(Dispatchers.Main) { onResult(false, "Failed to update banner (HTTP $code)") }
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) { onResult(false, "Error: ${e.message}") }
+            }
+        }
+    }
+
+    fun deleteProgramBanner(
+        programId: String,
+        scope: CoroutineScope = ioScope,
+        onResult: (Boolean, String) -> Unit
+    ) {
+        if (currentRole.value != AppRole.ADMIN) {
+            onResult(false, "Only School Admin can delete banners")
+            return
+        }
+        scope.launch(Dispatchers.IO) {
+            try {
+                val url = URL("$BASE_URL/admin/programs/$programId")
+                val conn = openSchoolHttpConnection(url).apply {
+                    requestMethod = "DELETE"
+                    connectTimeout = 6000
+                    readTimeout = 6000
+                    setRequestProperty("x-user-role", currentRole.value.name)
+                }
+                val code = conn.responseCode
+                if (code in 200..299) {
+                    withContext(Dispatchers.Main) {
+                        _programBanners.value = _programBanners.value.filterNot { it.id == programId }
+                        _programEnrollments.value = _programEnrollments.value.filterNot { it.programId == programId }
+                        onResult(true, "Banner deleted")
+                    }
+                } else {
+                    withContext(Dispatchers.Main) { onResult(false, "Failed to delete banner (HTTP $code)") }
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) { onResult(false, "Error: ${e.message}") }
+            }
+        }
+    }
+
+    fun enrollInSchoolProgram(
+        programId: String,
+        note: String = "",
+        scope: CoroutineScope = ioScope,
+        onResult: (Boolean, String) -> Unit
+    ) {
+        val student = activeStudent.value
+        scope.launch(Dispatchers.IO) {
+            try {
+                val url = URL("$BASE_URL/school/programs/$programId/enroll")
+                val conn = openSchoolHttpConnection(url).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 6000
+                    readTimeout = 6000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("x-user-role", currentRole.value.name)
+                    setRequestProperty("x-user-id", student.id)
+                }
+                val payload = JSONObject().apply {
+                    put("student_id", student.id)
+                    put("student_name", student.fullName)
+                    put("class_name", "${student.className}-${student.section}".trim('-'))
+                    put("parent_name", "Parent of ${student.fullName}")
+                    put("parent_phone", student.parentPhone)
+                    put("note", note.trim())
+                }
+                OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
+                val code = conn.responseCode
+                val respText = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                    ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (code in 200..299) {
+                    withContext(Dispatchers.Main) {
+                        _programBanners.value = _programBanners.value.map {
+                            if (it.id == programId) it.copy(
+                                hasEnrolled = true,
+                                myEnrollmentStatus = "INTERESTED",
+                                enrollmentCount = it.enrollmentCount + if (it.hasEnrolled) 0 else 1
+                            ) else it
+                        }
+                        onResult(true, "Interest registered! School office will confirm shortly.")
+                    }
+                } else {
+                    val err = runCatching { JSONObject(respText).optString("error") }.getOrNull().orEmpty()
+                    withContext(Dispatchers.Main) {
+                        onResult(false, err.ifBlank { "Unable to join program (HTTP $code)" })
+                    }
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    onResult(false, "Network error: ${e.message ?: "Please try again"}")
+                }
+            }
+        }
+    }
+
+    fun fetchProgramEnrollmentsFromBackend(
+        programId: String? = null,
+        scope: CoroutineScope = ioScope,
+        onDone: ((Boolean) -> Unit)? = null
+    ) {
+        if (currentRole.value != AppRole.ADMIN) {
+            onDone?.invoke(false)
+            return
+        }
+        scope.launch(Dispatchers.IO) {
+            try {
+                val query = if (!programId.isNullOrBlank()) "?program_id=${URLEncoder.encode(programId, "UTF-8")}" else ""
+                val url = URL("$BASE_URL/admin/programs/enrollments$query")
+                val conn = openSchoolHttpConnection(url).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 6000
+                    readTimeout = 6000
+                    setRequestProperty("x-user-role", currentRole.value.name)
+                }
+                if (conn.responseCode in 200..299) {
+                    val body = conn.inputStream.bufferedReader().use { it.readText() }
+                    val arr = JSONObject(body).optJSONObject("data")?.optJSONArray("enrollments")
+                    val parsed = mutableListOf<ProgramEnrollmentRecord>()
+                    if (arr != null) {
+                        for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            parsed.add(
+                                ProgramEnrollmentRecord(
+                                    id = o.optString("id"),
+                                    programId = o.optString("program_id"),
+                                    programTitle = o.optString("program_title"),
+                                    programCategory = o.optString("program_category", "COURSE"),
+                                    studentId = o.optString("student_id"),
+                                    studentName = o.optString("student_name"),
+                                    className = o.optString("class_name"),
+                                    parentName = o.optString("parent_name"),
+                                    parentPhone = o.optString("parent_phone"),
+                                    note = o.optString("note"),
+                                    status = o.optString("status", "INTERESTED"),
+                                    createdAt = o.optString("created_at")
+                                )
+                            )
+                        }
+                    }
+                    withContext(Dispatchers.Main) {
+                        _programEnrollments.value = parsed
+                        onDone?.invoke(true)
+                    }
+                } else {
+                    withContext(Dispatchers.Main) { onDone?.invoke(false) }
+                }
+            } catch (_: Exception) {
+                withContext(Dispatchers.Main) { onDone?.invoke(false) }
+            }
+        }
+    }
+
+    fun updateProgramEnrollmentStatus(
+        enrollmentId: String,
+        status: String,
+        note: String = "",
+        scope: CoroutineScope = ioScope,
+        onResult: (Boolean, String) -> Unit
+    ) {
+        if (currentRole.value != AppRole.ADMIN) {
+            onResult(false, "Only School Admin can update enrollment status")
+            return
+        }
+        scope.launch(Dispatchers.IO) {
+            try {
+                val url = URL("$BASE_URL/admin/programs/enrollments/$enrollmentId")
+                val conn = openSchoolHttpConnection(url).apply {
+                    requestMethod = "PUT"
+                    connectTimeout = 6000
+                    readTimeout = 6000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("x-user-role", currentRole.value.name)
+                }
+                val payload = JSONObject().apply {
+                    put("status", status)
+                    if (note.isNotBlank()) put("note", note)
+                }
+                OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
+                if (conn.responseCode in 200..299) {
+                    withContext(Dispatchers.Main) {
+                        _programEnrollments.value = _programEnrollments.value.map {
+                            if (it.id == enrollmentId) it.copy(status = status) else it
+                        }
+                        onResult(true, "Updated to $status")
+                    }
+                } else {
+                    withContext(Dispatchers.Main) { onResult(false, "Failed to update status") }
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) { onResult(false, "Error: ${e.message}") }
+            }
+        }
+    }
 }
+
+data class SchoolProgramBanner(
+    val id: String,
+    val category: String,
+    val badgeText: String,
+    val title: String,
+    val subtitle: String,
+    val description: String,
+    val feeText: String,
+    val scheduleText: String,
+    val targetClasses: String,
+    val imageUrl: String,
+    val ctaLabel: String,
+    val durationDays: Int,
+    val expiresAt: String,
+    val daysRemaining: Int,
+    val isExpired: Boolean,
+    val isActive: Boolean,
+    val createdBy: String,
+    val enrollmentCount: Int,
+    val enrolledCount: Int,
+    val hasEnrolled: Boolean,
+    val myEnrollmentStatus: String
+)
+
+data class ProgramEnrollmentRecord(
+    val id: String,
+    val programId: String,
+    val programTitle: String,
+    val programCategory: String,
+    val studentId: String,
+    val studentName: String,
+    val className: String,
+    val parentName: String,
+    val parentPhone: String,
+    val note: String,
+    val status: String,
+    val createdAt: String
+)
