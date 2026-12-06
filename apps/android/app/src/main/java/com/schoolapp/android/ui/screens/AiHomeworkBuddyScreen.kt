@@ -275,7 +275,6 @@ fun AiHomeworkBuddyScreen(
     }
 
     var selectedSubject by remember { mutableStateOf(availableSubjects.firstOrNull() ?: "Mathematics") }
-    var topicText by remember { mutableStateOf("") }
     var doubtText by remember { mutableStateOf("") }
 
     // Customizations
@@ -320,7 +319,6 @@ fun AiHomeworkBuddyScreen(
         targetClassName,
         effectiveBoardLabel,
         selectedSubject,
-        topicText,
         doubtText,
         selectedFormat,
         selectedExample,
@@ -329,7 +327,7 @@ fun AiHomeworkBuddyScreen(
         buildStudentDoubtPrompt(
             studentClass = targetClassName,
             subject = selectedSubject,
-            topic = topicText,
+            topic = "",
             doubt = doubtText,
             answerStyle = selectedFormat.title,
             hasPhoto = hasPhoto,
@@ -340,7 +338,6 @@ fun AiHomeworkBuddyScreen(
 
     fun launchChatGptWithDoubt() {
         val finalSubject = selectedSubject
-        val finalTopic = topicText.trim()
         val finalDoubt = doubtText.trim()
         val allShareUris = selectedImageUris + createTransientShareUris(context, capturedBitmaps)
 
@@ -352,7 +349,7 @@ fun AiHomeworkBuddyScreen(
         val finalPrompt = buildStudentDoubtPrompt(
             studentClass = targetClassName,
             subject = finalSubject,
-            topic = finalTopic,
+            topic = "",
             doubt = finalDoubt,
             answerStyle = selectedFormat.title,
             hasPhoto = allShareUris.isNotEmpty(),
@@ -743,39 +740,6 @@ fun AiHomeworkBuddyScreen(
                                     }
                                 )
                             }
-
-                            OutlinedTextField(
-                                value = topicText,
-                                onValueChange = { topicText = it },
-                                placeholder = {
-                                    Text(
-                                        text = "Chapter / Topic (Optional) — e.g., Fractions, Light, Tenses",
-                                        fontSize = 12.sp,
-                                        color = GenesisColors.TextSecondary
-                                    )
-                                },
-                                singleLine = true,
-                                shape = RoundedCornerShape(12.dp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = brand.primary,
-                                    unfocusedBorderColor = GenesisColors.Border,
-                                    focusedContainerColor = Color.White,
-                                    unfocusedContainerColor = Color(0xFFFAFCFF)
-                                ),
-                                trailingIcon = {
-                                    if (topicText.isNotEmpty()) {
-                                        IconButton(onClick = { topicText = "" }) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Close,
-                                                contentDescription = "Clear topic",
-                                                tint = GenesisColors.TextSecondary,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            )
 
                             OutlinedTextField(
                                 value = doubtText,
