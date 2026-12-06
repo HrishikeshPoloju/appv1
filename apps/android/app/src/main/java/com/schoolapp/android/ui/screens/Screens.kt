@@ -804,13 +804,8 @@ fun HomeScreen(
                                     }
                                     "Sibling Leads" -> subRoute = HomeSubRoute.ADMIN_SIBLINGS
                                     "Student Control" -> subRoute = HomeSubRoute.SECTION_VERIFICATION
-                                    "Staff HR" -> {
-                                        staffHrInitialTab = 0
-                                        subRoute = HomeSubRoute.STAFF_HR
-                                    }
                                     "Fee Structure" -> subRoute = HomeSubRoute.FEE_STRUCTURE
                                     "Calendar" -> subRoute = HomeSubRoute.CALENDAR
-                                    "Substitutions" -> subRoute = HomeSubRoute.SUBSTITUTION_HUB
                                 }
                             }
                         )
@@ -1122,16 +1117,14 @@ private data class ShortcutTileData(
 private fun AdminShortcutTilesGrid(
     onShortcutClick: (String) -> Unit
 ) {
-    // Clean Admin-focused operations tiles including date-wise Class & Teacher Attendance
+    // Clean Admin-focused operations tiles (Campus Intelligence, Admissions CRM, Substitution Hub & Transport removed)
     val tiles = listOf(
         ShortcutTileData("Class Attendance", Icons.Rounded.HowToReg, GenesisColors.Primary, GenesisColors.LightBlue, badgeText = "Date"),
         ShortcutTileData("Teacher Attendance", Icons.Rounded.Badge, GenesisColors.Teal, Color(0xFFCCFBF1), badgeText = "Admin"),
         ShortcutTileData("Student Control", Icons.Rounded.VerifiedUser, GenesisColors.Primary, GenesisColors.LightBlue),
         ShortcutTileData("Sibling Leads", Icons.Rounded.FamilyRestroom, GenesisColors.Primary, GenesisColors.LightBlue, badgeText = "Leads"),
         ShortcutTileData("Fee Structure", Icons.Rounded.CurrencyRupee, GenesisColors.Primary, GenesisColors.LightBlue),
-        ShortcutTileData("Calendar", Icons.Rounded.EventNote, GenesisColors.Teal, Color(0xFFCCFBF1)),
-        ShortcutTileData("Substitutions", Icons.Rounded.SwapHoriz, GenesisColors.Teal, Color(0xFFCCFBF1)),
-        ShortcutTileData("Staff HR", Icons.Rounded.Groups, GenesisColors.Teal, Color(0xFFCCFBF1))
+        ShortcutTileData("Calendar", Icons.Rounded.EventNote, GenesisColors.Teal, Color(0xFFCCFBF1))
     )
     ShortcutTileGridContent(tiles = tiles, onShortcutClick = onShortcutClick, cleanSimpleStyle = true)
 }
@@ -4364,14 +4357,6 @@ fun FormsScreen(
                                     staffHrInitialTab = 2
                                     subRoute = FormsSubRoute.STAFF_HR
                                 }
-                            )
-                            ServiceMenuCard(
-                                title = "Teacher Substitution Hub",
-                                subtitle = "Assign free substitute teachers for absent staff periods",
-                                icon = Icons.Rounded.SwapHoriz,
-                                useSimpleVectorIcon = true,
-                                isSecondaryAccent = true,
-                                onClick = { subRoute = FormsSubRoute.SUBSTITUTION_HUB }
                             )
                             ServiceMenuCard(
                                 title = "Holiday Calendar Publisher",

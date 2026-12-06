@@ -108,7 +108,7 @@ fun StudentFirstTimeLoginScreen(
     var employeeId by remember { mutableStateOf("") }
     var department by remember { mutableStateOf("") }
     // Admin-specific
-    var designation by remember { mutableStateOf("Principal") }
+    var designation by remember { mutableStateOf("Administrator") }
 
     var isSubmittingAuth by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -844,42 +844,7 @@ fun StudentFirstTimeLoginScreen(
                                     )
                                 }
                                 AppRole.ADMIN -> {
-                                    Spacer(modifier = Modifier.height(14.dp))
-                                    Text(
-                                        text = "Designation *",
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp,
-                                        color = GenesisColors.TextPrimary
-                                    )
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    listOf("Principal", "Vice Principal", "School Owner", "Administrator").chunked(2).forEach { row ->
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            row.forEach { d ->
-                                                val sel = designation == d
-                                                Surface(
-                                                    color = if (sel) brandColor else Color(0xFFF8FAFC),
-                                                    shape = RoundedCornerShape(10.dp),
-                                                    border = BorderStroke(1.dp, if (sel) brandColor else GenesisColors.Border),
-                                                    modifier = Modifier
-                                                        .weight(1f)
-                                                        .height(40.dp)
-                                                        .clickable { designation = d }
-                                                ) {
-                                                    Box(contentAlignment = Alignment.Center) {
-                                                        Text(
-                                                            text = d,
-                                                            color = if (sel) Color.White else GenesisColors.TextPrimary,
-                                                            fontSize = 12.sp,
-                                                            fontWeight = FontWeight.Bold
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
+                                    // Designation picker removed to simplify Admin registration (defaults to Administrator)
                                 }
                                 AppRole.STUDENT -> {}
                             }

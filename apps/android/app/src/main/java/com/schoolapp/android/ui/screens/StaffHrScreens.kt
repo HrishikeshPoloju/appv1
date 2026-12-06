@@ -1682,15 +1682,7 @@ private fun AdminLeaveApprovalsTab(onOpenSubstitutionHub: () -> Unit) {
             LeaveRequestCard(
                 leave = leave,
                 showStaffName = true,
-                actions = {
-                    if (leave.substituteRequested) {
-                        TextButton(onClick = onOpenSubstitutionHub) {
-                            Icon(Icons.Default.SwapHoriz, contentDescription = null, tint = GenesisColors.Primary, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("View Substitutes", color = GenesisColors.Primary, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
+                actions = {}
             )
         }
     }
