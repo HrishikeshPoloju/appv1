@@ -4573,7 +4573,7 @@ fun FormsScreen(
                         item {
                             ServiceMenuCard(
                                 title = "Fee Structure",
-                                subtitle = "Term fee ₹ %,d • View term-wise fee breakdown".format(activeStudent.totalFeeInr),
+                                subtitle = "View official term-wise fee breakdown published by your school",
                                 icon = Icons.Default.CurrencyRupee,
                                 onClick = { subRoute = FormsSubRoute.FEES }
                             )

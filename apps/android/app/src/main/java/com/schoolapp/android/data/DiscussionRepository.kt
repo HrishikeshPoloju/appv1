@@ -4382,8 +4382,14 @@ object DiscussionRepository {
         }.getOrDefault(false)
     }
 
+    private var lastFeeStructuresSchoolId: String = ""
+
     fun fetchFeeStructuresFromBackend(scope: CoroutineScope = ioScope, forceRefresh: Boolean = false) {
         val schoolId = _activeSchool.value.id
+        if (lastFeeStructuresSchoolId != schoolId) {
+            lastFeeStructuresSchoolId = schoolId
+            _feeStructures.value = emptyList()
+        }
         scope.launch(Dispatchers.IO) {
             if (!forceRefresh) {
                 readSchoolCache(schoolId, "fee_structures", FEED_CACHE_TTL_MS)?.let { applyFeeStructuresPayload(it) }
@@ -4402,7 +4408,7 @@ object DiscussionRepository {
                 }
                 if (conn.responseCode in 200..299) {
                     val body = conn.inputStream.bufferedReader().use { it.readText() }
-                    if (applyFeeStructuresPayload(body)) {
+                    if (_activeSchool.value.id == schoolId && applyFeeStructuresPayload(body)) {
                         writeSchoolCache(schoolId, "fee_structures", body)
                         ok = true
                     }
