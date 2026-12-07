@@ -1583,27 +1583,6 @@ fun StudentLockedProfileDialog(
                         Text("Got It", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     }
                 }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                TextButton(
-                    onClick = onSelectNewYearClass,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Upgrade,
-                        contentDescription = null,
-                        tint = GenesisColors.Primary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "New Academic Year / Promoted? Select New Class & Section",
-                        color = GenesisColors.Primary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
             }
         }
     }
