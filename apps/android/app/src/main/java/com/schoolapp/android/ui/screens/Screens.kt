@@ -3400,11 +3400,11 @@ private fun AskDoubtScreen(
     onAskAI: (String, List<Uri>) -> Unit
 ) {
     BackHandler { onBack() }
+    val brand = LocalSchoolBrand.current
     var selectedSubject by remember(availableSubjects) {
         mutableStateOf(availableSubjects.firstOrNull() ?: "Mathematics")
     }
-    var title by remember { mutableStateOf("") }
-    var details by remember { mutableStateOf("") }
+    var doubtText by remember { mutableStateOf("") }
     var selectedImageUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
     val context = LocalContext.current
 
@@ -3432,171 +3432,287 @@ private fun AskDoubtScreen(
     }
 
     val hasAttachedImg = selectedImageUris.isNotEmpty()
+    val canSubmitDoubt = doubtText.isNotBlank() || hasAttachedImg
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(GenesisColors.Background)
-    ) {
-        SubScreenTopBar(title = "Ask a Doubt", onBack = onBack)
+    Scaffold(
+        containerColor = GenesisColors.Background,
+        topBar = {
+            SubScreenTopBar(title = "Ask a Doubt", onBack = onBack)
+        },
+        bottomBar = {
+            Surface(
+                color = Color.White,
+                shadowElevation = 8.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            if (canSubmitDoubt) {
+                                val cleanDoubt = doubtText.trim()
+                                val derivedTitle = if (cleanDoubt.isNotBlank()) {
+                                    val firstLine = cleanDoubt.lineSequence().firstOrNull()?.trim().orEmpty()
+                                    if (firstLine.length > 72) firstLine.take(69).trimEnd() + "..." else firstLine
+                                } else {
+                                    "$selectedSubject Photo Doubt"
+                                }
+                                val finalDetails = cleanDoubt.ifBlank { "Please check the attached question image(s)." }
+                                val finalUris = selectedImageUris.map { it.toString() }
+                                onPostToClass(selectedSubject, derivedTitle, finalDetails, hasAttachedImg, finalUris)
+                            }
+                        },
+                        enabled = canSubmitDoubt,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(50.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = brand.primary,
+                            disabledContainerColor = Color(0xFFE2E8F0)
+                        )
+                    ) {
+                        Icon(Icons.Rounded.Send, contentDescription = null, tint = Color.White, modifier = Modifier.size(17.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Post to Class", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    }
 
+                    Button(
+                        onClick = {
+                            if (!canSubmitDoubt) {
+                                Toast.makeText(context, "Please type, speak, or attach a photo of your doubt", Toast.LENGTH_SHORT).show()
+                                return@Button
+                            }
+                            val activeStudent = DiscussionRepository.activeStudent.value
+                            val selectedCls = DiscussionRepository.selectedClass.value
+                            val currentRole = DiscussionRepository.currentRole.value
+                            val studentClass = if (currentRole == AppRole.STUDENT) {
+                                activeStudent.className.ifBlank { selectedCls.className.ifBlank { selectedCls.name.substringBefore("–").trim() } }
+                            } else {
+                                selectedCls.className.ifBlank { selectedCls.name.substringBefore("–").trim() }
+                            }
+                            val prompt = buildStudentDoubtPrompt(
+                                studentClass = studentClass,
+                                subject = selectedSubject,
+                                topic = "",
+                                doubt = doubtText.trim(),
+                                hasPhoto = selectedImageUris.isNotEmpty()
+                            )
+                            onAskAI(prompt, selectedImageUris)
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(50.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = GenesisColors.AiGreen)
+                    ) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(17.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Ask AI", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    }
+                }
+            }
+        }
+    ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Text("Choose Subject", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = GenesisColors.TextSecondary)
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            // Subtle Branded Header Hint Card
+            Surface(
+                color = brand.softTint,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, brand.borderTint.copy(alpha = 0.5f)),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                availableSubjects.forEach { s ->
-                    SubjectChip(label = s, selected = selectedSubject == s, onClick = { selectedSubject = s })
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Question Title", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                VoiceCaptureChipButton(
-                    label = "Voice Title",
-                    promptHint = "Speak chapter or question title...",
-                    onResultText = { spoken -> title = spoken.removeSuffix("?") }
-                )
-            }
-            Spacer(modifier = Modifier.height(6.dp))
-            OutlinedTextField(
-                value = title,
-                onValueChange = { title = it },
-                placeholder = { Text("Eg: Quadratic Equations Ex 4.2 Q3", fontSize = 13.sp) },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp)
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Question Details", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                VoiceCaptureChipButton(
-                    label = "Voice Doubt",
-                    promptHint = "Speak your doubt clearly...",
-                    onResultText = { spoken -> details = mergeVoiceText(details, spoken) }
-                )
-            }
-            Spacer(modifier = Modifier.height(6.dp))
-            OutlinedTextField(
-                value = details,
-                onValueChange = { details = it },
-                placeholder = { Text("Type or speak your doubt...", fontSize = 13.sp) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(120.dp),
-                maxLines = 5,
-                shape = RoundedCornerShape(12.dp)
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Text("Attach Image (Optional)", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                OutlinedButton(
-                    onClick = { cameraLauncher.launch() },
-                    modifier = Modifier.weight(1f).height(48.dp),
-                    shape = RoundedCornerShape(12.dp)
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Default.PhotoCamera, contentDescription = "Camera", tint = GenesisColors.Primary)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Camera", color = GenesisColors.Primary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                }
-                OutlinedButton(
-                    onClick = { galleryLauncher.launch("image/*") },
-                    modifier = Modifier.weight(1f).height(48.dp),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(Icons.Default.PhotoLibrary, contentDescription = "Gallery", tint = GenesisColors.Primary)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Gallery", color = GenesisColors.Primary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                }
-            }
-
-            if (hasAttachedImg) {
-                Spacer(modifier = Modifier.height(12.dp))
-                MultiPhotoPreviewStrip(
-                    imageUris = selectedImageUris,
-                    subtitle = "Students & teachers in your section will see all attached photos",
-                    accentColor = GenesisColors.Success,
-                    onRemoveUri = { uri -> selectedImageUris = selectedImageUris - uri },
-                    onClearAll = { selectedImageUris = emptyList() }
-                )
-            }
-
-            Spacer(modifier = Modifier.height(28.dp))
-
-            val canSubmitDoubt = title.isNotBlank() && (details.isNotBlank() || hasAttachedImg)
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Button(
-                    onClick = {
-                        if (canSubmitDoubt) {
-                            val finalUris = selectedImageUris.map { it.toString() }
-                            val finalDetails = details.ifBlank { "Please check the attached question image(s)." }
-                            onPostToClass(selectedSubject, title, finalDetails, hasAttachedImg, finalUris)
-                        }
-                    },
-                    enabled = canSubmitDoubt,
-                    modifier = Modifier.weight(1f).height(50.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = GenesisColors.Primary)
-                ) {
-                    Text("Post to Class", color = Color.White, fontWeight = FontWeight.Bold)
-                }
-
-                Button(
-                    onClick = {
-                        val activeStudent = DiscussionRepository.activeStudent.value
-                        val selectedCls = DiscussionRepository.selectedClass.value
-                        val currentRole = DiscussionRepository.currentRole.value
-                        val studentClass = if (currentRole == AppRole.STUDENT) {
-                            activeStudent.className.ifBlank { selectedCls.className.ifBlank { selectedCls.name.substringBefore("–").trim() } }
-                        } else {
-                            selectedCls.className.ifBlank { selectedCls.name.substringBefore("–").trim() }
-                        }
-                        val doubtBody = listOf(title.trim(), details.trim())
-                            .filter { it.isNotBlank() }
-                            .joinToString(" — ")
-                        val prompt = buildStudentDoubtPrompt(
-                            studentClass = studentClass,
-                            subject = selectedSubject,
-                            topic = title.trim(),
-                            doubt = doubtBody,
-                            hasPhoto = selectedImageUris.isNotEmpty()
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .background(brand.primary.copy(alpha = 0.14f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Forum,
+                            contentDescription = null,
+                            tint = brand.primary,
+                            modifier = Modifier.size(20.dp)
                         )
-                        onAskAI(prompt, selectedImageUris)
-                    },
-                    modifier = Modifier.weight(1f).height(50.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = GenesisColors.AiGreen)
-                ) {
-                    Text("Ask AI", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = "Stuck on a question?",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = GenesisColors.TextPrimary
+                        )
+                        Text(
+                            text = "Type, speak, or snap a photo — post to your class teacher or ask AI instantly.",
+                            fontSize = 12.sp,
+                            color = GenesisColors.TextSecondary,
+                            lineHeight = 16.sp
+                        )
+                    }
+                }
+            }
+
+            // Card 1: Choose Subject
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, GenesisColors.Border),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "Subject",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.5.sp,
+                        color = GenesisColors.TextPrimary
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        availableSubjects.forEach { s ->
+                            SubjectChip(label = s, selected = selectedSubject == s, onClick = { selectedSubject = s })
+                        }
+                    }
+                }
+            }
+
+            // Card 2: Single Ask Doubt Box (Write or Speak — No separate Title & Details)
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, GenesisColors.Border),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Your Doubt",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = GenesisColors.TextPrimary
+                        )
+                        VoiceCaptureChipButton(
+                            label = "Speak Doubt",
+                            promptHint = "Speak your $selectedSubject doubt clearly...",
+                            isAcademicText = true,
+                            onResultText = { spoken -> doubtText = mergeVoiceText(doubtText, spoken) }
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = doubtText,
+                        onValueChange = { doubtText = it },
+                        placeholder = {
+                            Text(
+                                text = "Type or speak your doubt here...\ne.g. How do we derive the area of a circle?",
+                                fontSize = 13.sp,
+                                color = GenesisColors.TextSecondary,
+                                lineHeight = 19.sp
+                            )
+                        },
+                        minLines = 4,
+                        maxLines = 7,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = brand.primary,
+                            unfocusedBorderColor = GenesisColors.Border,
+                            focusedContainerColor = Color.White,
+                            unfocusedContainerColor = Color(0xFFFAFCFF)
+                        ),
+                        trailingIcon = {
+                            if (doubtText.isNotEmpty()) {
+                                IconButton(onClick = { doubtText = "" }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Clear doubt",
+                                        tint = GenesisColors.TextSecondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
+            // Card 3: Attach Photo (Optional)
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, GenesisColors.Border),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "Attach Question Photo (Optional)",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.5.sp,
+                        color = GenesisColors.TextPrimary
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { cameraLauncher.launch() },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, brand.primary.copy(alpha = 0.45f))
+                        ) {
+                            Icon(Icons.Default.PhotoCamera, contentDescription = "Camera", tint = brand.primary, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Camera", color = brand.primary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        }
+                        OutlinedButton(
+                            onClick = { galleryLauncher.launch("image/*") },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, brand.primary.copy(alpha = 0.45f))
+                        ) {
+                            Icon(Icons.Default.PhotoLibrary, contentDescription = "Gallery", tint = brand.primary, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Gallery", color = brand.primary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        }
+                    }
+
+                    if (hasAttachedImg) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        MultiPhotoPreviewStrip(
+                            imageUris = selectedImageUris,
+                            subtitle = "Students & teachers in your section will see all attached photos",
+                            accentColor = GenesisColors.Success,
+                            onRemoveUri = { uri -> selectedImageUris = selectedImageUris - uri },
+                            onClearAll = { selectedImageUris = emptyList() }
+                        )
+                    }
                 }
             }
         }
