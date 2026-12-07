@@ -360,9 +360,7 @@ fun AdminStudentExplorerScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     val subMeta = buildString {
-                                        if (stu.rollNo.isNotBlank()) append("Roll #${stu.rollNo}")
                                         if (stu.studentCode.isNotBlank()) {
-                                            if (isNotEmpty()) append(" • ")
                                             append(stu.studentCode)
                                         }
                                         if (stu.parentPhone.isNotBlank()) {
@@ -484,7 +482,6 @@ private fun AdminStudentDetailContent(
                     }
                 }
                 HorizontalDivider(color = GenesisColors.Border)
-                ExplorerInfoRow("Roll No", rollNo.ifBlank { "—" })
                 ExplorerInfoRow("Admission / Code", code.ifBlank { "—" })
                 ExplorerInfoRow("Parent Mobile", parentPhone.ifBlank { "—" })
                 if (!profile?.phone.isNullOrBlank() && profile?.phone != parentPhone) {

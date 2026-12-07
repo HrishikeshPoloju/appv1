@@ -8033,6 +8033,14 @@ object DiscussionRepository {
     private val _programEnrollments = MutableStateFlow<List<ProgramEnrollmentRecord>>(emptyList())
     val programEnrollments: StateFlow<List<ProgramEnrollmentRecord>> = _programEnrollments.asStateFlow()
 
+    // Reactive trigger so Home profile card and Digital ID update immediately when local photo changes (zero API/cloud)
+    private val _localAvatarVersion = MutableStateFlow(0)
+    val localAvatarVersion: StateFlow<Int> = _localAvatarVersion.asStateFlow()
+
+    fun notifyLocalAvatarChanged() {
+        _localAvatarVersion.value = _localAvatarVersion.value + 1
+    }
+
     fun fetchSchoolProgramsFromBackend(
         includeAll: Boolean = currentRole.value == AppRole.ADMIN,
         scope: CoroutineScope = ioScope,

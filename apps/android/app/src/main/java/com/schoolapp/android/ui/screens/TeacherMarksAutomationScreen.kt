@@ -1839,7 +1839,7 @@ fun TeacherMarksAutomationScreen(
                                                 fileNameBase = "ReportCard_${sheet.rollNo}_${sheet.studentName.replace(" ", "_")}",
                                                 documentCategory = "Official Auto-Generated Report Card • AY 2026-27",
                                                 documentTitle = "${sheet.examName} Results",
-                                                subtitleLine = "${sheet.studentName} (Roll #${sheet.rollNo})  |  ${selectedClass.name}",
+                                                subtitleLine = "${sheet.studentName}  |  ${selectedClass.name}",
                                                 metaLines = listOf(
                                                     "History: ${sheet.performanceTrend}",
                                                     "Approval Status: ${if (sheet.isApproved) "Approved & Published (${sheet.approvedBy})" else "Draft Preview (Pending Approval)"}"

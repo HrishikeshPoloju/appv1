@@ -16,12 +16,14 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -217,6 +219,14 @@ fun AdminProfileCard(
     }
 }
 
+internal fun getLocalStudentPhotoFile(
+    context: android.content.Context,
+    student: StudentProfile
+): java.io.File {
+    val safeStudentKey = (student.id.ifBlank { student.studentCode }).replace(Regex("[^A-Za-z0-9_-]"), "_")
+    return java.io.File(context.filesDir, "local_student_id_photo_${safeStudentKey}.jpg")
+}
+
 @Composable
 fun ActiveProfileBanner(
     student: StudentProfile,
@@ -224,6 +234,16 @@ fun ActiveProfileBanner(
     onClick: () -> Unit = {}
 ) {
     val brand = LocalSchoolBrand.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val avatarVersion by DiscussionRepository.localAvatarVersion.collectAsState()
+    val localPhotoFile = remember(student.id, student.studentCode) {
+        getLocalStudentPhotoFile(context, student)
+    }
+    val localBitmap = remember(localPhotoFile.absolutePath, avatarVersion) {
+        if (localPhotoFile.exists() && localPhotoFile.length() > 0L) {
+            runCatching { android.graphics.BitmapFactory.decodeFile(localPhotoFile.absolutePath) }.getOrNull()
+        } else null
+    }
     Surface(
         color = Color.White,
         shape = RoundedCornerShape(20.dp),
@@ -248,18 +268,26 @@ fun ActiveProfileBanner(
                 Box(
                     modifier = Modifier
                         .size(48.dp)
-                        .background(brand.softTint, CircleShape)
-                        .border(1.5.dp, brand.borderTint, CircleShape)
-                        .padding(2.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFE2E8F0))
+                        .border(1.5.dp, brand.borderTint, CircleShape),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Image(
-                        painter = painterResource(R.drawable.avatar_student_3d),
-                        contentDescription = student.fullName,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(CircleShape)
-                    )
+                    if (localBitmap != null) {
+                        Image(
+                            bitmap = localBitmap.asImageBitmap(),
+                            contentDescription = student.fullName,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Person,
+                            contentDescription = student.fullName,
+                            tint = Color(0xFF94A3B8),
+                            modifier = Modifier.size(30.dp)
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -273,7 +301,7 @@ fun ActiveProfileBanner(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "${student.classTitle} • Roll No: ${student.studentCode.ifBlank { student.rollNo }}",
+                        text = student.classTitle,
                         color = Color(0xFF475569),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium

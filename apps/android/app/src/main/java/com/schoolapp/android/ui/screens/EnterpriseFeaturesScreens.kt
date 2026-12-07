@@ -1405,10 +1405,6 @@ private fun ClassAttendanceCalendarViewer(
                                 if (scopeMode == "ALL" && rec.className.isNotBlank()) {
                                     append("${rec.className}-${rec.section}")
                                 }
-                                if (rec.rollNo.isNotBlank()) {
-                                    if (isNotEmpty()) append(" • ")
-                                    append("Roll #${rec.rollNo}")
-                                }
                                 if (rec.parentPhone.isNotBlank()) {
                                     if (isNotEmpty()) append(" • ")
                                     append(rec.parentPhone)
@@ -2247,20 +2243,33 @@ fun DigitalStudentIdCardScreen(
     val brand = LocalSchoolBrand.current
     val activeSchool by DiscussionRepository.activeSchool.collectAsState()
 
-    // 100% local phone storage for optional student ID photo (zero API / zero cloud storage)
-    val safeStudentKey = remember(student.id, student.studentCode) {
-        (student.id.ifBlank { student.studentCode }).replace(Regex("[^A-Za-z0-9_-]"), "_")
+    // 100% local phone storage for optional student ID & Home profile photo (zero API / zero cloud storage)
+    val localPhotoFile = remember(student.id, student.studentCode) {
+        getLocalStudentPhotoFile(context, student)
     }
-    val localPhotoFile = remember(safeStudentKey) {
-        java.io.File(context.filesDir, "local_student_id_photo_${safeStudentKey}.jpg")
-    }
-    var photoVersion by remember(safeStudentKey) { mutableIntStateOf(0) }
+    val avatarVersion by DiscussionRepository.localAvatarVersion.collectAsState()
     var showPhotoOptionsDialog by remember { mutableStateOf(false) }
 
-    val localBitmap = remember(localPhotoFile.absolutePath, photoVersion) {
+    val localBitmap = remember(localPhotoFile.absolutePath, avatarVersion) {
         if (localPhotoFile.exists() && localPhotoFile.length() > 0L) {
             runCatching { android.graphics.BitmapFactory.decodeFile(localPhotoFile.absolutePath) }.getOrNull()
         } else null
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicturePreview()
+    ) { bmp: android.graphics.Bitmap? ->
+        if (bmp != null) {
+            runCatching {
+                localPhotoFile.outputStream().use { out ->
+                    bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, out)
+                }
+                DiscussionRepository.notifyLocalAvatarChanged()
+                Toast.makeText(context, "Photo captured & saved on this device", Toast.LENGTH_SHORT).show()
+            }.onFailure {
+                Toast.makeText(context, "Could not save camera photo", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
@@ -2273,7 +2282,7 @@ fun DigitalStudentIdCardScreen(
                         input.copyTo(output)
                     }
                 }
-                photoVersion++
+                DiscussionRepository.notifyLocalAvatarChanged()
                 Toast.makeText(context, "Photo saved on this device", Toast.LENGTH_SHORT).show()
             }.onFailure {
                 Toast.makeText(context, "Could not load selected photo", Toast.LENGTH_SHORT).show()
@@ -2284,35 +2293,58 @@ fun DigitalStudentIdCardScreen(
     if (showPhotoOptionsDialog) {
         AlertDialog(
             onDismissRequest = { showPhotoOptionsDialog = false },
-            title = { Text("Student ID Photo", fontWeight = FontWeight.Bold, color = GenesisColors.TextPrimary) },
+            title = { Text("Student Profile Photo", fontWeight = FontWeight.Bold, color = GenesisColors.TextPrimary) },
             text = {
-                Text(
-                    "Your photo is stored only on this phone — no cloud upload is used.",
-                    fontSize = 13.sp,
-                    color = GenesisColors.TextSecondary
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showPhotoOptionsDialog = false
-                        photoPickerLauncher.launch("image/*")
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = brand.headerStart)
-                ) {
-                    Text("Change Photo", color = Color.White, fontWeight = FontWeight.Bold)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Saved only in your phone's local storage (used for both Digital ID and Home profile — no cloud upload).",
+                        fontSize = 12.5.sp,
+                        color = GenesisColors.TextSecondary
+                    )
+                    Button(
+                        onClick = {
+                            showPhotoOptionsDialog = false
+                            cameraLauncher.launch(null)
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = brand.headerStart),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().height(46.dp)
+                    ) {
+                        Icon(Icons.Rounded.PhotoCamera, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Take Photo (Camera)", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showPhotoOptionsDialog = false
+                            photoPickerLauncher.launch("image/*")
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().height(46.dp)
+                    ) {
+                        Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, tint = brand.headerStart, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Choose from Gallery", color = brand.headerStart, fontWeight = FontWeight.Bold)
+                    }
+                    if (localBitmap != null) {
+                        TextButton(
+                            onClick = {
+                                showPhotoOptionsDialog = false
+                                runCatching { if (localPhotoFile.exists()) localPhotoFile.delete() }
+                                DiscussionRepository.notifyLocalAvatarChanged()
+                                Toast.makeText(context, "Photo removed", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Remove Photo", color = GenesisColors.Emergency, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
                 }
             },
+            confirmButton = {},
             dismissButton = {
-                TextButton(
-                    onClick = {
-                        showPhotoOptionsDialog = false
-                        runCatching { if (localPhotoFile.exists()) localPhotoFile.delete() }
-                        photoVersion++
-                        Toast.makeText(context, "Photo removed", Toast.LENGTH_SHORT).show()
-                    }
-                ) {
-                    Text("Remove Photo", color = GenesisColors.Emergency, fontWeight = FontWeight.SemiBold)
+                TextButton(onClick = { showPhotoOptionsDialog = false }) {
+                    Text("Cancel", color = GenesisColors.TextSecondary)
                 }
             }
         )
@@ -2395,13 +2427,7 @@ fun DigitalStudentIdCardScreen(
                             Box(
                                 modifier = Modifier
                                     .size(98.dp)
-                                    .clickable {
-                                        if (localBitmap != null) {
-                                            showPhotoOptionsDialog = true
-                                        } else {
-                                            photoPickerLauncher.launch("image/*")
-                                        }
-                                    },
+                                    .clickable { showPhotoOptionsDialog = true },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Box(

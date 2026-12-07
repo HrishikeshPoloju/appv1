@@ -3648,7 +3648,7 @@ private fun shareProudParentCardBitmapToWhatsApp(
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
-        canvas.drawText("${student.classTitle}  •  Roll #${student.rollNo}", width / 2f, 455f, classPaint)
+        canvas.drawText(student.classTitle, width / 2f, 455f, classPaint)
 
         val metricPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.parseColor("#86EFAC")
