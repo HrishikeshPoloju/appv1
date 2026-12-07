@@ -2603,17 +2603,22 @@ fun AssignmentsAndProjectsScreen(onBack: () -> Unit) {
     BackHandler { onBack() }
     val context = LocalContext.current
     val currentRole by DiscussionRepository.currentRole.collectAsState()
+    val activeStudent by DiscussionRepository.activeStudent.collectAsState()
     val homeworkList by DiscussionRepository.homeworkList.collectAsState()
     val selectedClass by DiscussionRepository.selectedClass.collectAsState()
     val availableClasses by DiscussionRepository.availableClassesFlow.collectAsState()
     val classSubjectsMap by DiscussionRepository.classSubjectsMap.collectAsState()
 
+    val isTeacherOrAdmin = currentRole == AppRole.TEACHER || currentRole == AppRole.ADMIN
     var selectedTab by remember { mutableStateOf("All") } // "All", "Assignments", "Projects"
     var classDropdownExpanded by remember { mutableStateOf(false) }
-    var currentClassFilter by remember { mutableStateOf(selectedClass.id) }
+    var currentClassFilter by remember(selectedClass.id, activeStudent.classId, isTeacherOrAdmin) {
+        mutableStateOf(if (isTeacherOrAdmin) selectedClass.id else activeStudent.classId.ifBlank { selectedClass.id })
+    }
+    val effectiveClassId = if (isTeacherOrAdmin) currentClassFilter else activeStudent.classId.ifBlank { selectedClass.id }
 
-    LaunchedEffect(currentClassFilter) {
-        DiscussionRepository.fetchClassSubjectsFromBackend(currentClassFilter, forceRefresh = true)
+    LaunchedEffect(effectiveClassId) {
+        DiscussionRepository.fetchClassSubjectsFromBackend(effectiveClassId, forceRefresh = true)
     }
 
     // Dialog states
@@ -2621,12 +2626,10 @@ fun AssignmentsAndProjectsScreen(onBack: () -> Unit) {
     var showModifyDialog by remember { mutableStateOf<HomeworkItem?>(null) }
     var showDeadlineDialog by remember { mutableStateOf<HomeworkItem?>(null) }
 
-    val isTeacherOrAdmin = currentRole == AppRole.TEACHER || currentRole == AppRole.ADMIN
-
     // Filtered items
-    val filteredList = remember(homeworkList, currentClassFilter, selectedTab) {
+    val filteredList = remember(homeworkList, effectiveClassId, selectedTab) {
         homeworkList.filter { item ->
-            val matchClass = item.classId.equals(currentClassFilter, ignoreCase = true) || item.classId.isBlank()
+            val matchClass = item.classId.equals(effectiveClassId, ignoreCase = true) || item.classId.isBlank()
             val matchTab = when (selectedTab) {
                 "Assignments" -> item.projectType.equals("Assignment", ignoreCase = true)
                 "Projects" -> item.projectType.equals("Project", ignoreCase = true)
@@ -2663,52 +2666,69 @@ fun AssignmentsAndProjectsScreen(onBack: () -> Unit) {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Select Class & Section:",
+                                text = if (isTeacherOrAdmin) "Select Class & Section:" else "Class & Section:",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = GenesisColors.TextSecondary
                             )
-                            Box {
-                                val currentClassObj = availableClasses.find { it.id.equals(currentClassFilter, ignoreCase = true) }
-                                    ?: selectedClass
-                                Surface(
-                                    color = Color(0xFFF1F5F9),
-                                    shape = RoundedCornerShape(8.dp),
-                                    border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
-                                    modifier = Modifier.clickable { classDropdownExpanded = true }
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                            val currentClassObj = availableClasses.find { it.id.equals(effectiveClassId, ignoreCase = true) }
+                                ?: selectedClass
+                            val studentClassLabel = activeStudent.classTitle.ifBlank { currentClassObj.name }
+                            if (isTeacherOrAdmin) {
+                                Box {
+                                    Surface(
+                                        color = Color(0xFFF1F5F9),
+                                        shape = RoundedCornerShape(8.dp),
+                                        border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+                                        modifier = Modifier.clickable { classDropdownExpanded = true }
                                     ) {
-                                        Text(
-                                            text = currentClassObj.name,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = GenesisColors.TextPrimary
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Icon(
-                                            Icons.Default.ArrowDropDown,
-                                            contentDescription = null,
-                                            tint = GenesisColors.TextSecondary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = currentClassObj.name,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = GenesisColors.TextPrimary
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Icon(
+                                                Icons.Default.ArrowDropDown,
+                                                contentDescription = null,
+                                                tint = GenesisColors.TextSecondary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                    DropdownMenu(
+                                        expanded = classDropdownExpanded,
+                                        onDismissRequest = { classDropdownExpanded = false }
+                                    ) {
+                                        availableClasses.forEach { opt ->
+                                            DropdownMenuItem(
+                                                text = { Text(opt.name) },
+                                                onClick = {
+                                                    currentClassFilter = opt.id
+                                                    classDropdownExpanded = false
+                                                }
+                                            )
+                                        }
                                     }
                                 }
-                                DropdownMenu(
-                                    expanded = classDropdownExpanded,
-                                    onDismissRequest = { classDropdownExpanded = false }
+                            } else {
+                                Surface(
+                                    color = GenesisColors.LightBlue,
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(1.dp, GenesisColors.Primary.copy(alpha = 0.25f))
                                 ) {
-                                    availableClasses.forEach { opt ->
-                                        DropdownMenuItem(
-                                            text = { Text(opt.name) },
-                                            onClick = {
-                                                currentClassFilter = opt.id
-                                                classDropdownExpanded = false
-                                            }
-                                        )
-                                    }
+                                    Text(
+                                        text = studentClassLabel,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = GenesisColors.Primary,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
                                 }
                             }
                         }
@@ -3410,19 +3430,22 @@ fun ExaminationScheduleScreen(onBack: () -> Unit) {
     BackHandler { onBack() }
     val context = LocalContext.current
     val currentRole by DiscussionRepository.currentRole.collectAsState()
+    val activeStudent by DiscussionRepository.activeStudent.collectAsState()
     val examSchedules by DiscussionRepository.examSchedules.collectAsState()
     val selectedClass by DiscussionRepository.selectedClass.collectAsState()
     val availableClasses by DiscussionRepository.availableClassesFlow.collectAsState()
 
+    val isTeacherOrAdmin = currentRole == AppRole.TEACHER || currentRole == AppRole.ADMIN
     var selectedExamName by remember { mutableStateOf("Half-Yearly Exam") }
     var classDropdownExpanded by remember { mutableStateOf(false) }
-    var currentClassFilter by remember { mutableStateOf(selectedClass.id) }
+    var currentClassFilter by remember(selectedClass.id, activeStudent.classId, isTeacherOrAdmin) {
+        mutableStateOf(if (isTeacherOrAdmin) selectedClass.id else activeStudent.classId.ifBlank { selectedClass.id })
+    }
+    val effectiveClassId = if (isTeacherOrAdmin) currentClassFilter else activeStudent.classId.ifBlank { selectedClass.id }
 
     // Dialog states
     var showAddExamDialog by remember { mutableStateOf(false) }
     var showModifyExamDialog by remember { mutableStateOf<ExamScheduleItem?>(null) }
-
-    val isTeacherOrAdmin = currentRole == AppRole.TEACHER || currentRole == AppRole.ADMIN
 
     // Available exams
     val examNames = remember(examSchedules) {
@@ -3430,9 +3453,9 @@ fun ExaminationScheduleScreen(onBack: () -> Unit) {
         if (list.isEmpty()) listOf("Half-Yearly Exam", "Final Annual Exam", "Unit Test 1") else list
     }
 
-    val filteredSchedules = remember(examSchedules, currentClassFilter, selectedExamName) {
+    val filteredSchedules = remember(examSchedules, effectiveClassId, selectedExamName) {
         examSchedules.filter {
-            it.classId.equals(currentClassFilter, ignoreCase = true) &&
+            it.classId.equals(effectiveClassId, ignoreCase = true) &&
             it.examName.equals(selectedExamName, ignoreCase = true)
         }
     }
@@ -3464,52 +3487,69 @@ fun ExaminationScheduleScreen(onBack: () -> Unit) {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Select Class & Section:",
+                                text = if (isTeacherOrAdmin) "Select Class & Section:" else "Class & Section:",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = GenesisColors.TextSecondary
                             )
-                            Box {
-                                val currentClassObj = availableClasses.find { it.id.equals(currentClassFilter, ignoreCase = true) }
-                                    ?: selectedClass
-                                Surface(
-                                    color = Color(0xFFF1F5F9),
-                                    shape = RoundedCornerShape(8.dp),
-                                    border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
-                                    modifier = Modifier.clickable { classDropdownExpanded = true }
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                            val currentClassObj = availableClasses.find { it.id.equals(effectiveClassId, ignoreCase = true) }
+                                ?: selectedClass
+                            val studentClassLabel = activeStudent.classTitle.ifBlank { currentClassObj.name }
+                            if (isTeacherOrAdmin) {
+                                Box {
+                                    Surface(
+                                        color = Color(0xFFF1F5F9),
+                                        shape = RoundedCornerShape(8.dp),
+                                        border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+                                        modifier = Modifier.clickable { classDropdownExpanded = true }
                                     ) {
-                                        Text(
-                                            text = currentClassObj.name,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = GenesisColors.TextPrimary
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Icon(
-                                            Icons.Default.ArrowDropDown,
-                                            contentDescription = null,
-                                            tint = GenesisColors.TextSecondary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = currentClassObj.name,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = GenesisColors.TextPrimary
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Icon(
+                                                Icons.Default.ArrowDropDown,
+                                                contentDescription = null,
+                                                tint = GenesisColors.TextSecondary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                    DropdownMenu(
+                                        expanded = classDropdownExpanded,
+                                        onDismissRequest = { classDropdownExpanded = false }
+                                    ) {
+                                        availableClasses.forEach { opt ->
+                                            DropdownMenuItem(
+                                                text = { Text(opt.name) },
+                                                onClick = {
+                                                    currentClassFilter = opt.id
+                                                    classDropdownExpanded = false
+                                                }
+                                            )
+                                        }
                                     }
                                 }
-                                DropdownMenu(
-                                    expanded = classDropdownExpanded,
-                                    onDismissRequest = { classDropdownExpanded = false }
+                            } else {
+                                Surface(
+                                    color = GenesisColors.LightBlue,
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(1.dp, GenesisColors.Primary.copy(alpha = 0.25f))
                                 ) {
-                                    availableClasses.forEach { opt ->
-                                        DropdownMenuItem(
-                                            text = { Text(opt.name) },
-                                            onClick = {
-                                                currentClassFilter = opt.id
-                                                classDropdownExpanded = false
-                                            }
-                                        )
-                                    }
+                                    Text(
+                                        text = studentClassLabel,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = GenesisColors.Primary,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
                                 }
                             }
                         }
