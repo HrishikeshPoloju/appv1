@@ -155,6 +155,25 @@ func (c *CleanupService) RunFullRetentionCleanup(ctx context.Context) CleanupRep
 	// 1. Expired Latest Notices + their Cloud Storage images/attachments
 	report.ExpiredNoticesDeleted, report.NoticeMediaDeleted = c.PurgeExpiredNotices(cleanupCtx)
 
+	// 1b. Expired Classroom Doubts (4-day sliding TTL with no replies/interactions) + their Cloud Storage images
+	if discRows, err := c.db.Pool.Query(cleanupCtx, `
+		DELETE FROM discussions
+		WHERE expires_at IS NOT NULL AND expires_at <= NOW()
+		RETURNING COALESCE(image_url, '')
+	`); err == nil {
+		var discMedia []string
+		for discRows.Next() {
+			var img string
+			if discRows.Scan(&img) == nil && img != "" {
+				discMedia = append(discMedia, img)
+			}
+		}
+		discRows.Close()
+		if len(discMedia) > 0 {
+			c.DeleteMediaURLs(cleanupCtx, discMedia...)
+		}
+	}
+
 	// 2. Old one-time daily homework (> 30 days) + their Cloud Storage attachments
 	if hwRows, err := c.db.Pool.Query(cleanupCtx, `
 		DELETE FROM homework_assignments

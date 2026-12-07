@@ -31,7 +31,9 @@ func (h *DiscussionHandler) ListDiscussions(w http.ResponseWriter, r *http.Reque
 	query := `
 		SELECT id, school_id, class_id, author_id, author_name, subject_name, topic_title, content, image_url, created_at
 		FROM discussions
-		WHERE school_id = $1 AND (class_id = $2 OR $2 = '' OR $2 = 'all')
+		WHERE school_id = $1
+		  AND (class_id = $2 OR $2 = '' OR $2 = 'all')
+		  AND (expires_at IS NULL OR expires_at > NOW())
 		ORDER BY created_at DESC
 		LIMIT 50
 	`
@@ -221,6 +223,13 @@ func (h *DiscussionHandler) AddReply(w http.ResponseWriter, r *http.Request) {
 		sendJSON(w, http.StatusInternalServerError, models.ApiResponse{Success: false, Error: "Failed to save reply: " + err.Error()})
 		return
 	}
+
+	// Sliding 4-day TTL: any comment/interaction extends this doubt's expiry by 4 more days (zero background cost)
+	_, _ = h.db.Pool.Exec(r.Context(), `
+		UPDATE discussions
+		SET expires_at = NOW() + INTERVAL '4 days'
+		WHERE id = $1::uuid AND school_id = $2
+	`, discID, schoolID)
 
 	sendJSON(w, http.StatusCreated, models.ApiResponse{
 		Success: true,

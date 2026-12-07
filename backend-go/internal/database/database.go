@@ -498,6 +498,10 @@ func (db *DB) InitSchema(ctx context.Context) error {
 	);
 	CREATE INDEX IF NOT EXISTS school_program_enrollments_idx ON school_program_enrollments(school_id, program_id, status);
 
+	-- Zero-cost 4-day sliding TTL for classroom doubts (auto-extended +4 days on any reply/edit)
+	ALTER TABLE discussions ADD COLUMN IF NOT EXISTS expires_at timestamptz NOT NULL DEFAULT (now() + interval '4 days');
+	CREATE INDEX IF NOT EXISTS discussions_expires_at_idx ON discussions(school_id, expires_at);
+
 	INSERT INTO schools (id, name, slug, school_code, tagline, primary_color, accent_color, student_access_code, teacher_access_code, admin_access_code)
 	VALUES ('00000000-0000-0000-0000-000000000001', 'Genesis School Beeramguda', 'genesis-high-school', 'GENESIS', 'Official Student & Parent Portal', '#1E40AF', '#38BDF8', 'GEN-STU-2026', 'GEN-TCH-2026', 'GEN-ADM-2026')
 	ON CONFLICT (slug) DO UPDATE SET

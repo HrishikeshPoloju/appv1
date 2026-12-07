@@ -2711,19 +2711,37 @@ private fun ClassroomDoubtCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            Text(
-                text = doubt.title,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                color = GenesisColors.TextPrimary
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = doubt.content,
-                fontSize = 13.sp,
-                color = GenesisColors.TextSecondary,
-                lineHeight = 19.sp
-            )
+            val cleanTitle = doubt.title.trim()
+            val cleanContent = doubt.content.trim()
+            val isDuplicateTitleAndBody = cleanContent.isBlank() ||
+                cleanTitle.equals(cleanContent, ignoreCase = true) ||
+                (cleanTitle.endsWith("...") && cleanContent.startsWith(cleanTitle.removeSuffix("...").trim(), ignoreCase = true))
+
+            if (isDuplicateTitleAndBody) {
+                Text(
+                    text = cleanContent.ifBlank { cleanTitle },
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = GenesisColors.TextPrimary,
+                    lineHeight = 22.sp
+                )
+            } else {
+                if (cleanTitle.isNotBlank()) {
+                    Text(
+                        text = cleanTitle,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = GenesisColors.TextPrimary
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                }
+                Text(
+                    text = cleanContent,
+                    fontSize = 13.5.sp,
+                    color = GenesisColors.TextSecondary,
+                    lineHeight = 19.sp
+                )
+            }
 
             // Uploaded Doubt Image Preview (from Camera or Gallery)
             if (!doubt.imageUri.isNullOrBlank()) {
