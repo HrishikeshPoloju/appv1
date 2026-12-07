@@ -2302,17 +2302,30 @@ fun MyClassScreen(
                                 }
 
                                 items(classScopedNotes, key = { it.id }) { note ->
+                                    var isDownloadingThis by remember(note.id) { mutableStateOf(false) }
+                                    var savedOffline by remember(note.id, note.isDownloaded) {
+                                        mutableStateOf(isClassNoteSavedLocally(context, note) || note.isDownloaded)
+                                    }
                                     PdfNoteItemCard(
                                         note = note,
+                                        isSavedOffline = savedOffline,
+                                        isDownloading = isDownloadingThis,
                                         onDownload = {
-                                            val saved = downloadAndOpenClassNotePdf(
+                                            if (isDownloadingThis) return@PdfNoteItemCard
+                                            isDownloadingThis = !savedOffline
+                                            openOrDownloadClassNotePdfOffline(
                                                 context = context,
                                                 note = note,
                                                 classNameLabel = selectedClass.name,
-                                                autoOpen = true
-                                            )
-                                            if (saved != null && !note.isDownloaded) {
-                                                DiscussionRepository.toggleNoteDownloaded(note.id)
+                                                scope = coroutineScope
+                                            ) { ok ->
+                                                isDownloadingThis = false
+                                                if (ok) {
+                                                    savedOffline = true
+                                                    if (!note.isDownloaded) {
+                                                        DiscussionRepository.toggleNoteDownloaded(note.id)
+                                                    }
+                                                }
                                             }
                                         }
                                     )
@@ -3121,11 +3134,11 @@ private fun DoubtReplyBubble(
 @Composable
 private fun PdfNoteItemCard(
     note: ClassNote,
+    isSavedOffline: Boolean = note.isDownloaded,
+    isDownloading: Boolean = false,
     onDownload: () -> Unit
 ) {
-    val context = LocalContext.current
     val isDummySample = note.title.contains("Sample_Dummy", ignoreCase = true)
-    var isListening by remember { mutableStateOf(false) }
 
     Card(
         colors = CardDefaults.cardColors(
@@ -3227,65 +3240,43 @@ private fun PdfNoteItemCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Action Buttons Row: [READ] and [LISTEN] (Image 1 Style)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            // Single full-width Action Button: Download once & open strictly from local storage (LISTEN removed)
+            Button(
+                onClick = onDownload,
+                enabled = !isDownloading,
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (isSavedOffline) GenesisColors.Success else GenesisColors.Primary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(40.dp)
             ) {
-                Button(
-                    onClick = onDownload,
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (note.isDownloaded) GenesisColors.Success else GenesisColors.Primary
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(38.dp)
-                ) {
-                    Icon(
-                        imageVector = if (note.isDownloaded) Icons.Default.CheckCircle else Icons.Default.MenuBook,
-                        contentDescription = "Read",
-                        tint = Color.White,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = if (note.isDownloaded) "Open PDF" else "READ NOTES",
+                if (isDownloading) {
+                    CircularProgressIndicator(
                         color = Color.White,
-                        fontSize = 11.sp,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "DOWNLOADING TO DEVICE...",
+                        color = Color.White,
+                        fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold
                     )
-                }
-
-                OutlinedButton(
-                    onClick = {
-                        isListening = !isListening
-                        Toast.makeText(
-                            context,
-                            if (isListening) "Playing audio summary for ${note.title}..." else "Audio summary stopped",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, if (isListening) GenesisColors.Success else Color(0xFFCBD5E1)),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = if (isListening) Color(0xFFECFDF5) else Color.White
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(38.dp)
-                ) {
+                } else {
                     Icon(
-                        imageVector = if (isListening) Icons.Default.GraphicEq else Icons.Default.Headphones,
-                        contentDescription = "Listen",
-                        tint = if (isListening) GenesisColors.Success else GenesisColors.TextPrimary,
-                        modifier = Modifier.size(15.dp)
+                        imageVector = if (isSavedOffline) Icons.Default.CheckCircle else Icons.Default.MenuBook,
+                        contentDescription = "Read Notes",
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (isListening) "LISTENING" else "LISTEN",
-                        color = if (isListening) GenesisColors.Success else GenesisColors.TextPrimary,
-                        fontSize = 11.sp,
+                        text = if (isSavedOffline) "OPEN OFFLINE PDF" else "READ NOTES",
+                        color = Color.White,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }

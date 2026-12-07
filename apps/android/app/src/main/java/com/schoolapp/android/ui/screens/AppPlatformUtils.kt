@@ -560,6 +560,134 @@ private fun decodeScaledBitmapFromUri(
     }
 }
 
+fun getOfflineNoteFile(context: Context, note: ClassNote): File {
+    val dir = File(context.filesDir, "offline_notes").apply { if (!exists()) mkdirs() }
+    val rawKey = note.id.ifBlank { "${note.subject}_${note.title}" }
+    val safeKey = rawKey.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(64)
+    return File(dir, "note_${safeKey}.pdf")
+}
+
+fun isClassNoteSavedLocally(context: Context, note: ClassNote): Boolean {
+    val file = getOfflineNoteFile(context, note)
+    return file.exists() && file.length() > 0L
+}
+
+fun openOrDownloadClassNotePdfOffline(
+    context: Context,
+    note: ClassNote,
+    classNameLabel: String,
+    scope: kotlinx.coroutines.CoroutineScope,
+    onDone: (Boolean) -> Unit = {}
+) {
+    val offlineFile = getOfflineNoteFile(context, note)
+
+    // 1. ALREADY SAVED LOCALLY: Open directly from phone storage — ZERO API / ZERO Cloud Storage calls
+    if (offlineFile.exists() && offlineFile.length() > 0L) {
+        val providerUri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            offlineFile
+        )
+        openPdfUri(context, providerUri)
+        onDone(true)
+        return
+    }
+
+    val rawUriStr = note.localPdfUri?.trim().orEmpty()
+    val resolvedUrl = if (rawUriStr.isNotBlank() && !rawUriStr.startsWith("content://") && !rawUriStr.startsWith("file://")) {
+        com.schoolapp.android.data.DiscussionRepository.resolveRenderableMediaUrl(rawUriStr) ?: rawUriStr
+    } else rawUriStr
+
+    // 2. REMOTE CLOUD URL: Download ONCE to local phone storage, then always reuse locally
+    if (resolvedUrl.startsWith("http://", ignoreCase = true) || resolvedUrl.startsWith("https://", ignoreCase = true)) {
+        Toast.makeText(context, "Downloading note for offline reading...", Toast.LENGTH_SHORT).show()
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            var success = false
+            try {
+                val conn = (java.net.URL(resolvedUrl).openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 10_000
+                    readTimeout = 20_000
+                    instanceFollowRedirects = true
+                }
+                if (conn.responseCode in 200..299) {
+                    val tempFile = File(offlineFile.parentFile, "${offlineFile.name}.tmp")
+                    conn.inputStream.use { input ->
+                        FileOutputStream(tempFile).use { output ->
+                            input.copyTo(output)
+                        }
+                    }
+                    if (tempFile.exists() && tempFile.length() > 0L) {
+                        if (offlineFile.exists()) offlineFile.delete()
+                        tempFile.renameTo(offlineFile)
+                        success = true
+                    } else {
+                        tempFile.delete()
+                    }
+                }
+            } catch (_: Exception) {
+                success = false
+            }
+
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                if (success && offlineFile.exists() && offlineFile.length() > 0L) {
+                    val providerUri = FileProvider.getUriForFile(
+                        context,
+                        "${context.packageName}.fileprovider",
+                        offlineFile
+                    )
+                    Toast.makeText(context, "Saved offline on your phone!", Toast.LENGTH_SHORT).show()
+                    openPdfUri(context, providerUri)
+                    onDone(true)
+                } else {
+                    Toast.makeText(context, "Unable to download note. Please check your connection.", Toast.LENGTH_LONG).show()
+                    onDone(false)
+                }
+            }
+        }
+        return
+    }
+
+    // 3. LOCAL CONTENT / FILE URI (e.g., freshly uploaded from this device): copy once to offline_notes
+    if (rawUriStr.startsWith("content://", ignoreCase = true) || rawUriStr.startsWith("file://", ignoreCase = true)) {
+        val copied = runCatching {
+            val uri = Uri.parse(rawUriStr)
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(offlineFile).use { output -> input.copyTo(output) }
+            }
+            offlineFile.exists() && offlineFile.length() > 0L
+        }.getOrDefault(false)
+
+        if (copied) {
+            val providerUri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                offlineFile
+            )
+            openPdfUri(context, providerUri)
+            onDone(true)
+            return
+        }
+    }
+
+    // 4. FALLBACK: Generate local PDF once and store in offline_notes
+    val generated = downloadAndOpenClassNotePdf(context, note, classNameLabel, autoOpen = false)
+    if (generated != null) {
+        runCatching {
+            context.contentResolver.openInputStream(generated.openableUri)?.use { input ->
+                FileOutputStream(offlineFile).use { output -> input.copyTo(output) }
+            }
+        }
+        val uriToOpen = if (offlineFile.exists() && offlineFile.length() > 0L) {
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", offlineFile)
+        } else generated.openableUri
+        openPdfUri(context, uriToOpen)
+        onDone(true)
+    } else {
+        onDone(false)
+    }
+}
+
 fun downloadAndOpenClassNotePdf(context: Context, note: ClassNote, classNameLabel: String, autoOpen: Boolean = true): SavedPdfResult? {
     if (!note.localPdfUri.isNullOrBlank()) {
         val localUri = runCatching { Uri.parse(note.localPdfUri) }.getOrNull()
