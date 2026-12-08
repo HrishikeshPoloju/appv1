@@ -3249,196 +3249,327 @@ fun AssignmentsAndProjectsScreen(onBack: () -> Unit) {
             )
         }
 
-        Dialog(onDismissRequest = {
-            showAddDialog = false
-            showModifyDialog = null
-        }) {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp)
-            ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    Text(
-                        text = if (editingItem != null) "Edit Assignment Details" else "Add New Assignment / Project",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp,
-                        color = GenesisColors.TextPrimary
+        Dialog(
+            onDismissRequest = {
+                showAddDialog = false
+                showModifyDialog = null
+            },
+            properties = androidx.compose.ui.window.DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = true
+            )
+        ) {
+            Scaffold(
+                containerColor = GenesisColors.Background,
+                topBar = {
+                    SubScreenTopBar(
+                        title = if (editingItem != null) "Edit Assignment" else "New Assignment / Project",
+                        onBack = {
+                            showAddDialog = false
+                            showModifyDialog = null
+                        }
                     )
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // Type Selector
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("Assignment", "Project").forEach { type ->
-                            val sel = projectType == type
-                            FilterChip(
-                                selected = sel,
-                                onClick = { projectType = type },
-                                label = { Text(type, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal) },
-                                modifier = Modifier.weight(1f)
+                },
+                bottomBar = {
+                    Surface(
+                        color = Color.White,
+                        shadowElevation = 8.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    showAddDialog = false
+                                    showModifyDialog = null
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, GenesisColors.Border),
+                                modifier = Modifier
+                                    .weight(0.85f)
+                                    .height(50.dp)
+                            ) {
+                                Text("Cancel", color = GenesisColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            }
+                            Button(
+                                onClick = {
+                                    if (title.isBlank()) {
+                                        Toast.makeText(context, "Please enter a title", Toast.LENGTH_SHORT).show()
+                                        return@Button
+                                    }
+                                    showConfirmAssign = true
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = GenesisColors.Primary),
+                                modifier = Modifier
+                                    .weight(1.65f)
+                                    .height(50.dp)
+                            ) {
+                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (editingItem != null) "Update Assignment" else "Publish Assignment",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.5.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            ) { innerPadding ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    // Card 1: Type & Title
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, GenesisColors.Border),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text("1. Type & Title", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = GenesisColors.TextPrimary)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                listOf("Assignment", "Project").forEach { type ->
+                                    val sel = projectType == type
+                                    Surface(
+                                        color = if (sel) GenesisColors.Primary else Color(0xFFF8FAFC),
+                                        shape = RoundedCornerShape(12.dp),
+                                        border = BorderStroke(1.dp, if (sel) GenesisColors.Primary else GenesisColors.Border),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(44.dp)
+                                            .clickable { projectType = type }
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(
+                                                text = type,
+                                                color = if (sel) Color.White else GenesisColors.TextPrimary,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.5.sp
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            OutlinedTextField(
+                                value = title,
+                                onValueChange = { title = it },
+                                label = { Text("Title *") },
+                                placeholder = { Text("e.g. Chapter 4 Practice Sheet") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = title,
-                        onValueChange = { title = it },
-                        label = { Text("Title *") },
-                        singleLine = true,
+                    // Card 2: Subject
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, GenesisColors.Border),
                         modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    val assignmentClassSubjects = classSubjectsMap[currentClassFilter]
-                        ?.takeIf { it.isNotEmpty() }
-                        ?: DiscussionRepository.getSubjectsForClass(currentClassFilter)
-                    if (assignmentClassSubjects.isNotEmpty()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            assignmentClassSubjects.forEach { subj ->
-                                val isPicked = subject.equals(subj, ignoreCase = true)
-                                Surface(
-                                    color = if (isPicked) GenesisColors.Primary else Color(0xFFF1F5F9),
-                                    shape = RoundedCornerShape(999.dp),
-                                    border = BorderStroke(1.dp, if (isPicked) GenesisColors.Primary else GenesisColors.Border),
-                                    modifier = Modifier.clickable { subject = subj }
+                            Text("2. Subject", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = GenesisColors.TextPrimary)
+                            val assignmentClassSubjects = classSubjectsMap[currentClassFilter]
+                                ?.takeIf { it.isNotEmpty() }
+                                ?: DiscussionRepository.getSubjectsForClass(currentClassFilter)
+                            if (assignmentClassSubjects.isNotEmpty()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Text(
-                                        text = subj,
-                                        fontSize = 11.sp,
-                                        fontWeight = if (isPicked) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isPicked) Color.White else GenesisColors.TextPrimary,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                    )
+                                    assignmentClassSubjects.forEach { subj ->
+                                        val isPicked = subject.equals(subj, ignoreCase = true)
+                                        Surface(
+                                            color = if (isPicked) GenesisColors.Primary else Color(0xFFF1F5F9),
+                                            shape = RoundedCornerShape(999.dp),
+                                            border = BorderStroke(1.dp, if (isPicked) GenesisColors.Primary else GenesisColors.Border),
+                                            modifier = Modifier.clickable { subject = subj }
+                                        ) {
+                                            Text(
+                                                text = subj,
+                                                fontSize = 12.sp,
+                                                fontWeight = if (isPicked) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (isPicked) Color.White else GenesisColors.TextPrimary,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
+                            OutlinedTextField(
+                                value = subject,
+                                onValueChange = { subject = it },
+                                label = { Text("Subject Name") },
+                                placeholder = { Text("e.g. Mathematics, Physics") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
-                        Spacer(modifier = Modifier.height(8.dp))
                     }
-                    OutlinedTextField(
-                        value = subject,
-                        onValueChange = { subject = it },
-                        label = { Text("Subject (e.g. Mathematics, Physics)") },
-                        singleLine = true,
+
+                    // Card 3: Due Date & Max Marks
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, GenesisColors.Border),
                         modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = { openEndDatePicker() },
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.weight(1.2f).height(56.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(Icons.Default.CalendarToday, contentDescription = null, tint = GenesisColors.Primary, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Column(horizontalAlignment = Alignment.Start) {
-                                Text("End Date", fontSize = 10.sp, color = GenesisColors.TextSecondary)
-                                Text(deadlineIso, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = GenesisColors.TextPrimary)
-                            }
-                        }
-                        OutlinedTextField(
-                            value = maxMarksStr,
-                            onValueChange = { maxMarksStr = it.filter { ch -> ch.isDigit() }.take(3) },
-                            label = { Text("Marks") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.weight(0.8f)
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text("Attach PDF or Photos (Optional)", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = GenesisColors.TextSecondary)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = { pdfPickerLauncher.launch("application/pdf") },
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.weight(1f).height(44.dp)
-                        ) {
-                            Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = GenesisColors.Emergency, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Upload PDF", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = GenesisColors.TextPrimary)
-                        }
-                        OutlinedButton(
-                            onClick = { multiImagePickerLauncher.launch("image/*") },
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.weight(1f).height(44.dp)
-                        ) {
-                            Icon(Icons.Default.PhotoLibrary, contentDescription = null, tint = GenesisColors.Primary, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Add Photos", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = GenesisColors.TextPrimary)
-                        }
-                    }
-                    if (selectedPdfUri != null || selectedImageUris.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Surface(
-                            color = Color(0xFFEFF6FF),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
+                            Text("3. Due Date & Marks", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = GenesisColors.TextPrimary)
                             Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = buildString {
-                                        if (selectedPdfUri != null) append("PDF: $attachedDocName")
-                                        if (selectedImageUris.isNotEmpty()) {
-                                            if (isNotEmpty()) append(" • ")
-                                            append("${selectedImageUris.size} photo(s) selected")
-                                        }
-                                    },
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = GenesisColors.Primary,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                TextButton(
-                                    onClick = {
-                                        selectedPdfUri = null
-                                        selectedImageUris = emptyList()
-                                        attachedDocName = ""
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                                OutlinedButton(
+                                    onClick = { openEndDatePicker() },
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, GenesisColors.Border),
+                                    modifier = Modifier
+                                        .weight(1.3f)
+                                        .height(56.dp)
                                 ) {
-                                    Text("Clear", fontSize = 11.sp, color = GenesisColors.Emergency, fontWeight = FontWeight.Bold)
+                                    Icon(Icons.Default.CalendarToday, contentDescription = null, tint = GenesisColors.Primary, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column(horizontalAlignment = Alignment.Start) {
+                                        Text("End Date", fontSize = 10.5.sp, color = GenesisColors.TextSecondary)
+                                        Text(deadlineIso, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = GenesisColors.TextPrimary, maxLines = 1)
+                                    }
                                 }
+                                OutlinedTextField(
+                                    value = maxMarksStr,
+                                    onValueChange = { maxMarksStr = it.filter { ch -> ch.isDigit() }.take(3) },
+                                    label = { Text("Max Marks") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(0.9f)
+                                )
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = instructions,
-                        onValueChange = { instructions = it },
-                        label = { Text("Instructions / Details") },
-                        minLines = 3,
-                        modifier = Modifier.fillMaxWidth()
-                    )
 
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        TextButton(onClick = {
-                            showAddDialog = false
-                            showModifyDialog = null
-                        }) {
-                            Text("Cancel")
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Button(
-                            onClick = {
-                                if (title.isBlank()) {
-                                    Toast.makeText(context, "Please enter a title", Toast.LENGTH_SHORT).show()
-                                    return@Button
-                                }
-                                showConfirmAssign = true
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = GenesisColors.Primary)
+                    // Card 4: Attachments & Instructions
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, GenesisColors.Border),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Text(if (editingItem != null) "Update" else "Create", color = Color.White, fontWeight = FontWeight.Bold)
+                            Text("4. Attachments & Instructions", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = GenesisColors.TextPrimary)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { pdfPickerLauncher.launch("application/pdf") },
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, GenesisColors.Border),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                ) {
+                                    Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = GenesisColors.Emergency, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Upload PDF", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = GenesisColors.TextPrimary, maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = { multiImagePickerLauncher.launch("image/*") },
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, GenesisColors.Border),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                ) {
+                                    Icon(Icons.Default.PhotoLibrary, contentDescription = null, tint = GenesisColors.Primary, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Add Photos", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = GenesisColors.TextPrimary, maxLines = 1)
+                                }
+                            }
+
+                            if (selectedPdfUri != null || selectedImageUris.isNotEmpty()) {
+                                Surface(
+                                    color = Color(0xFFEFF6FF),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = buildString {
+                                                if (selectedPdfUri != null) append("PDF: $attachedDocName")
+                                                if (selectedImageUris.isNotEmpty()) {
+                                                    if (isNotEmpty()) append(" • ")
+                                                    append("${selectedImageUris.size} photo(s) selected")
+                                                }
+                                            },
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = GenesisColors.Primary,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        TextButton(
+                                            onClick = {
+                                                selectedPdfUri = null
+                                                selectedImageUris = emptyList()
+                                                attachedDocName = ""
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                        ) {
+                                            Text("Clear", fontSize = 12.sp, color = GenesisColors.Emergency, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+
+                            OutlinedTextField(
+                                value = instructions,
+                                onValueChange = { instructions = it },
+                                label = { Text("Instructions / Details") },
+                                placeholder = { Text("Add clear instructions or submission notes for students...") },
+                                minLines = 4,
+                                maxLines = 7,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
                     }
                 }
