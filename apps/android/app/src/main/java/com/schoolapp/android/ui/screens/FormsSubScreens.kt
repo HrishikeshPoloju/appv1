@@ -1492,37 +1492,6 @@ fun ComplaintSuggestionScreen(onBack: () -> Unit) {
                 ) {
                     Text("Submit to Principal's Desk", color = Color.White, fontWeight = FontWeight.Bold)
                 }
-
-                if (tickets.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(24.dp))
-                    Text("Tracked Helpdesk Tickets", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    tickets.forEach { t ->
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = Color.White),
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, GenesisColors.Border),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp)
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text("#${t.ticketId} • ${t.category}", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = GenesisColors.Primary)
-                                    StatusChip(if (t.status == "Resolved") "Approved" else "Pending Review")
-                                }
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(t.message, fontSize = 12.sp, color = GenesisColors.TextPrimary)
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text("Priority: ${t.priority} • Logged: ${t.createdDate}", fontSize = 11.sp, color = GenesisColors.TextSecondary)
-                            }
-                        }
-                    }
-                }
             }
         }
     }

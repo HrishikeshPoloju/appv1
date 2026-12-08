@@ -4709,20 +4709,8 @@ fun FormsScreen(
                                 onClick = { showAddSiblingsDialog = true }
                             )
                             ServiceMenuCard(
-                                title = "Student & Parent Contact Profile",
-                                subtitle = "Parent mobile (${activeStudent.parentPhone}), email & GPS address",
-                                icon = Icons.Default.Person,
-                                onClick = { subRoute = FormsSubRoute.PROFILE }
-                            )
-                            ServiceMenuCard(
-                                title = "Bus Transport & Boarding Pass",
-                                subtitle = "${activeStudent.busRoute} • Pickup ${activeStudent.pickupTime}",
-                                icon = Icons.Default.DirectionsBus,
-                                onClick = { subRoute = FormsSubRoute.TRANSPORT }
-                            )
-                            ServiceMenuCard(
                                 title = "Parent Helpdesk & Suggestions",
-                                subtitle = "Raise tracked tickets with Principal & Administration",
+                                subtitle = "Share concerns or suggestions directly with Principal & Administration",
                                 icon = Icons.Default.SupportAgent,
                                 onClick = { subRoute = FormsSubRoute.COMPLAINT }
                             )
