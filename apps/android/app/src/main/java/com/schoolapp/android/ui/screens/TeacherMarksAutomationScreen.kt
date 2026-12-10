@@ -1137,38 +1137,6 @@ fun TeacherMarksAutomationScreen(
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(6.dp))
-
-                // Quick Button to open the Grading Scale & Marks Range pop-up for the selected exam
-                Surface(
-                    color = Color(0xFFF0FDF4),
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, Color(0xFFBBF7D0)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { showGradeScaleDialog = true }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Grade, contentDescription = null, tint = Color(0xFF15803D), modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Grading Scale & Marks Range ($selectedExam)",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF166534)
-                            )
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("View", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF15803D))
-                            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color(0xFF15803D), modifier = Modifier.size(16.dp))
-                        }
-                    }
-                }
                 Spacer(modifier = Modifier.height(10.dp))
             }
 
@@ -1502,39 +1470,6 @@ fun TeacherMarksAutomationScreen(
 
                         Spacer(modifier = Modifier.height(10.dp))
                     }
-
-                    Surface(
-                        color = Color(0xFFEFF6FF),
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, Color(0xFFBFDBFE)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { showGradeScaleDialog = true }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Default.Bolt, contentDescription = null, tint = GenesisColors.Primary, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Enter marks once — totals, %, school grades, PDF report cards & student history update automatically.",
-                                    fontSize = 12.sp,
-                                    color = GenesisColors.MeteorBlack,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                Spacer(modifier = Modifier.height(3.dp))
-                                Text(
-                                    text = "Tap to view Grade Rules & Marks Range for $selectedExam ➔",
-                                    fontSize = 11.sp,
-                                    color = GenesisColors.Primary,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(12.dp))
                 }
 
                 if (classRoster.isEmpty()) {
@@ -1695,20 +1630,6 @@ fun TeacherMarksAutomationScreen(
             } else {
                 // TAB 1: AUTO-GENERATED REPORT CARDS, HISTORY & APPROVAL WORKFLOW
                 item {
-                    Surface(
-                        color = Color(0xFFF8FAFC),
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, GenesisColors.Border),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text("School Grading Rule", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = GenesisColors.TextPrimary)
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(SchoolGradingPolicy.ruleSummary, fontSize = 11.sp, color = GenesisColors.TextSecondary)
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
-
                     val pendingCount = classSheetsForExam.count { !it.isApproved }
                     if (pendingCount > 0) {
                         Button(
