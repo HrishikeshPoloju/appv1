@@ -97,7 +97,9 @@ private enum class HomeSubRoute {
     CLASS_YEAR_MANAGER,
     MISTAKE_ANALYSIS,
     ADMIN_SIBLINGS,
-    PROGRAM_BANNERS
+    PROGRAM_BANNERS,
+    MANAGE_SUBJECTS,
+    ADD_CLASS_SECTION
 }
 
 @Composable
@@ -608,6 +610,16 @@ fun HomeScreen(
                 onBack = { subRoute = HomeSubRoute.FEED }
             )
         }
+        HomeSubRoute.MANAGE_SUBJECTS -> {
+            TeacherManageSubjectsScreen(
+                onBack = { subRoute = HomeSubRoute.FEED }
+            )
+        }
+        HomeSubRoute.ADD_CLASS_SECTION -> {
+            TeacherAddClassSectionScreen(
+                onBack = { subRoute = HomeSubRoute.FEED }
+            )
+        }
         HomeSubRoute.MARKS_AUTOMATION -> {
             TeacherMarksAutomationScreen(
                 onBack = { subRoute = HomeSubRoute.FEED },
@@ -867,6 +879,8 @@ fun HomeScreen(
                                         onNavigateToTab(1)
                                     }
                                     "Holidays" -> subRoute = HomeSubRoute.CALENDAR
+                                    "Add Subject" -> subRoute = HomeSubRoute.MANAGE_SUBJECTS
+                                    "Add Class & Sec" -> subRoute = HomeSubRoute.ADD_CLASS_SECTION
                                 }
                             }
                         )
@@ -1309,7 +1323,9 @@ private fun TeacherShortcutTilesGrid(
         ShortcutTileData("Staff Leave", Icons.Rounded.EventBusy, GenesisColors.Teal, Color.Transparent, iconRes = R.drawable.ic_teacher_staff_leave),
         ShortcutTileData("Class Doubts", Icons.Rounded.Forum, GenesisColors.Teal, Color.Transparent, iconRes = R.drawable.ic_teacher_class_doubts),
         ShortcutTileData("Upload Notes", Icons.Rounded.Description, GenesisColors.Primary, Color.Transparent, iconRes = R.drawable.ic_teacher_upload_notes),
-        ShortcutTileData("Holidays", Icons.Rounded.EventNote, GenesisColors.Teal, Color.Transparent, iconRes = R.drawable.ic_teacher_holidays)
+        ShortcutTileData("Holidays", Icons.Rounded.EventNote, GenesisColors.Teal, Color.Transparent, iconRes = R.drawable.ic_teacher_holidays),
+        ShortcutTileData("Add Subject", Icons.Rounded.LibraryAdd, GenesisColors.Primary, GenesisColors.LightBlue),
+        ShortcutTileData("Add Class & Sec", Icons.Rounded.DomainAdd, GenesisColors.Teal, Color(0xFFCCFBF1))
     )
 
     Column(
@@ -2120,57 +2136,6 @@ fun MyClassScreen(
                             )
                         }
                         HorizontalDivider(color = GenesisColors.Border, thickness = 0.6.dp)
-                    }
-
-                    // Teacher Quick Action Bar (Verify Students | Subjects | Classes & Promote)
-                    if (canSwitchClasses) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(Color(0xFFF8FAFC))
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Button(
-                                onClick = { subRoute = MyClassSubRoute.VERIFY_SECTION_STUDENTS },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(38.dp),
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = GenesisColors.ClassroomPurple),
-                                contentPadding = PaddingValues(horizontal = 8.dp)
-                            ) {
-                                Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text("Verify Students", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            }
-                            Button(
-                                onClick = { showManageSubjectsDialog = true },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(38.dp),
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = GenesisColors.Primary),
-                                contentPadding = PaddingValues(horizontal = 8.dp)
-                            ) {
-                                Icon(Icons.Default.LibraryAdd, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text("Subjects", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            }
-                            Button(
-                                onClick = { subRoute = MyClassSubRoute.CLASS_YEAR_MANAGER },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(38.dp),
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0F172A)),
-                                contentPadding = PaddingValues(horizontal = 8.dp)
-                            ) {
-                                Icon(Icons.Default.AddBusiness, contentDescription = null, tint = GenesisColors.SkyAccent, modifier = Modifier.size(15.dp))
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text("Classes & Promote", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
                     }
 
                     // Internal Section Selector: Doubts | Notes
@@ -4345,7 +4310,7 @@ private fun HowItWorksStep(number: Int, text: String) {
 private enum class FormsSubRoute {
     SERVICES, FEES, TRANSPORT, PROFILE, COMPLAINT, ADMIN_REVIEW, PROUD_PARENT_QR, STAFF_HR,
     MARKS_AUTOMATION, STUDENT_CONTROL, ROLL_CALL, CALENDAR, CLASS_MANAGER, SUBSTITUTION_HUB, AI_ASSISTANT,
-    ADMIN_SIBLINGS, STUDENT_EXPLORER, PROGRAM_BANNERS
+    ADMIN_SIBLINGS, STUDENT_EXPLORER, PROGRAM_BANNERS, MANAGE_SUBJECTS, ADD_CLASS_SECTION
 }
 
 @Composable
@@ -4453,6 +4418,12 @@ fun FormsScreen(
         }
         FormsSubRoute.CLASS_MANAGER -> {
             AcademicYearAndClassManagementScreen(onBack = { subRoute = FormsSubRoute.SERVICES })
+        }
+        FormsSubRoute.MANAGE_SUBJECTS -> {
+            TeacherManageSubjectsScreen(onBack = { subRoute = FormsSubRoute.SERVICES })
+        }
+        FormsSubRoute.ADD_CLASS_SECTION -> {
+            TeacherAddClassSectionScreen(onBack = { subRoute = FormsSubRoute.SERVICES })
         }
         FormsSubRoute.ADMIN_SIBLINGS -> {
             AdminSiblingsHubScreen(onBack = { subRoute = FormsSubRoute.SERVICES })
@@ -4636,6 +4607,21 @@ fun FormsScreen(
                                 icon = Icons.Rounded.HowToReg,
                                 useSimpleVectorIcon = true,
                                 onClick = { subRoute = FormsSubRoute.ROLL_CALL }
+                            )
+                            ServiceMenuCard(
+                                title = "Add & Manage Subjects",
+                                subtitle = "Select class & section to add or delete subjects with confirmation",
+                                icon = Icons.Rounded.LibraryAdd,
+                                useSimpleVectorIcon = true,
+                                onClick = { subRoute = FormsSubRoute.MANAGE_SUBJECTS }
+                            )
+                            ServiceMenuCard(
+                                title = "Add Class & Section",
+                                subtitle = "Create a new class or add a new section to any existing class",
+                                icon = Icons.Rounded.DomainAdd,
+                                useSimpleVectorIcon = true,
+                                isSecondaryAccent = true,
+                                onClick = { subRoute = FormsSubRoute.ADD_CLASS_SECTION }
                             )
                         }
                     } else if (currentRole == AppRole.ADMIN) {
