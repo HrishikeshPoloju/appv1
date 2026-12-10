@@ -1125,22 +1125,21 @@ private fun ClassAttendanceCalendarViewer(
                         }
                     }
 
-                    // Class & Section Picker (Entire School OR Specific Class + Section)
+                    // Class & Section Picker — same dropdown as Mark Roll Call (+ optional Entire School view)
                     HorizontalDivider(color = GenesisColors.Border)
-                    Text("Class & Section", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = GenesisColors.TextPrimary)
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Text("Class & Section", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = GenesisColors.TextPrimary)
                         val allSelected = scopeMode == "ALL"
                         FilterChip(
                             selected = allSelected,
-                            onClick = { scopeMode = "ALL" },
+                            onClick = { scopeMode = if (allSelected) "CLASS_SECTION" else "ALL" },
                             label = {
                                 Text(
-                                    text = "All School",
+                                    text = "Entire School",
                                     fontSize = 12.sp,
                                     maxLines = 1,
                                     softWrap = false,
@@ -1148,52 +1147,20 @@ private fun ClassAttendanceCalendarViewer(
                                 )
                             }
                         )
-                        distinctClasses.forEach { cls ->
-                            val sel = scopeMode == "CLASS_SECTION" && selectedClassName.equals(cls, true)
-                            FilterChip(
-                                selected = sel,
-                                onClick = {
-                                    scopeMode = "CLASS_SECTION"
-                                    selectedClassName = cls
-                                },
-                                label = {
-                                    Text(
-                                        text = cls,
-                                        fontSize = 12.sp,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        color = if (sel) GenesisColors.Primary else GenesisColors.TextPrimary
-                                    )
-                                }
-                            )
-                        }
                     }
 
-                    if (scopeMode == "CLASS_SECTION" && sectionsForClass.isNotEmpty()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            sectionsForClass.forEach { sec ->
-                                val secLabel = sec.name.substringAfter("Section", "A").trim().ifBlank { "A" }
-                                val sel = selectedSectionClass?.id == sec.id
-                                FilterChip(
-                                    selected = sel,
-                                    onClick = { selectedSectionClass = sec },
-                                    label = {
-                                        Text(
-                                            text = "Section $secLabel",
-                                            fontSize = 11.5.sp,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            color = if (sel) GenesisColors.Primary else GenesisColors.TextPrimary
-                                        )
-                                    }
-                                )
-                            }
-                        }
+                    if (scopeMode == "CLASS_SECTION") {
+                        val dropdownSelected = selectedSectionClass ?: initialClass
+                        ClassSectionDropdownButton(
+                            selectedClass = dropdownSelected,
+                            availableClasses = availableClasses,
+                            onClassSelected = { cls ->
+                                selectedClassName = cls.name.substringBefore("–").substringBefore("-").trim()
+                                selectedSectionClass = cls
+                            },
+                            label = null,
+                            allowClassManagement = false
+                        )
                     }
                 }
             }
