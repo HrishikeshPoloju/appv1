@@ -1719,8 +1719,47 @@ fun MyClassScreen(
     val context = LocalContext.current
 
     val canSwitchClasses = currentRole == AppRole.TEACHER || currentRole == AppRole.ADMIN
-    val activeClassSubjects = classSubjectsMap[selectedClass.id]
-        ?: DiscussionRepository.getSubjectsForClass(selectedClass.id)
+    var selectedClassFilter by remember {
+        mutableStateOf(selectedClass.className.ifBlank { selectedClass.name.substringBefore("–").substringBefore("-").trim() })
+    }
+    var selectedSectionFilter by remember {
+        mutableStateOf(selectedClass.section.ifBlank { selectedClass.name.substringAfter("Section", "A").trim() })
+    }
+    val matchingClasses = remember(canSwitchClasses, availableClasses, selectedClass, selectedClassFilter, selectedSectionFilter) {
+        if (!canSwitchClasses) {
+            listOf(selectedClass)
+        } else {
+            resolveMatchingClasses(availableClasses, selectedClassFilter, selectedSectionFilter)
+                .ifEmpty { listOf(selectedClass) }
+        }
+    }
+    val matchingClassIds = remember(matchingClasses) { matchingClasses.map { it.id }.toSet() }
+    val isMultiClassScope = canSwitchClasses && (
+        selectedClassFilter.equals(ALL_CLASSES_OPTION, ignoreCase = true) ||
+            selectedSectionFilter.equals(ALL_SECTIONS_OPTION, ignoreCase = true)
+    )
+    val activeScopeLabel = remember(canSwitchClasses, selectedClass, selectedClassFilter, selectedSectionFilter) {
+        if (!canSwitchClasses) {
+            selectedClass.name
+        } else when {
+            selectedClassFilter.equals(ALL_CLASSES_OPTION, true) && selectedSectionFilter.equals(ALL_SECTIONS_OPTION, true) ->
+                "All Classes – All Sections"
+            selectedClassFilter.equals(ALL_CLASSES_OPTION, true) ->
+                "All Classes – Section $selectedSectionFilter"
+            selectedSectionFilter.equals(ALL_SECTIONS_OPTION, true) ->
+                "$selectedClassFilter – All Sections"
+            else -> "$selectedClassFilter – Section $selectedSectionFilter"
+        }
+    }
+    val activeClassSubjects = remember(matchingClasses, classSubjectsMap, selectedClass.id, isMultiClassScope) {
+        if (!isMultiClassScope) {
+            classSubjectsMap[selectedClass.id] ?: DiscussionRepository.getSubjectsForClass(selectedClass.id)
+        } else {
+            matchingClasses.flatMap { cls ->
+                classSubjectsMap[cls.id] ?: DiscussionRepository.getSubjectsForClass(cls.id)
+            }.distinct()
+        }
+    }
     val filterSubjects = remember(activeClassSubjects) { listOf("All") + activeClassSubjects }
 
     if (showManageSubjectsDialog) {
@@ -1857,26 +1896,28 @@ fun MyClassScreen(
         }
     }
 
-    val classScopedDiscussions = remember(discussions, selectedClass.id, selectedSubjectFilter) {
+    val classScopedDiscussions = remember(discussions, matchingClassIds, selectedSubjectFilter) {
         discussions.filter {
-            it.classId == selectedClass.id &&
+            it.classId in matchingClassIds &&
                 (selectedSubjectFilter == "All" || it.subject.equals(selectedSubjectFilter, ignoreCase = true))
         }
     }
 
-    val classScopedNotes = remember(notes, selectedClass.id, selectedSubjectFilter) {
+    val classScopedNotes = remember(notes, matchingClassIds, selectedSubjectFilter) {
         notes.filter {
-            it.classId == selectedClass.id &&
+            it.classId in matchingClassIds &&
                 (selectedSubjectFilter == "All" || it.subject.equals(selectedSubjectFilter, ignoreCase = true))
         }
     }
 
-    // Load Notes, Doubts & Live Class Subjects strictly for the student's/teacher's class & section
-    LaunchedEffect(selectedClass.id) {
-        val targetClass = if (currentRole == AppRole.TEACHER || currentRole == AppRole.ADMIN) selectedClass.id else activeStudent.classId
-        DiscussionRepository.fetchDiscussionsFromBackend(targetClass, coroutineScope)
-        DiscussionRepository.fetchNotesFromBackend(targetClass, coroutineScope)
-        DiscussionRepository.fetchClassSubjectsFromBackend(targetClass, coroutineScope, forceRefresh = true)
+    // Load Notes, Doubts & Live Class Subjects for all matching classes/sections
+    LaunchedEffect(matchingClassIds, currentRole, activeStudent.classId) {
+        val targetIds = if (canSwitchClasses) matchingClassIds.toList() else listOf(activeStudent.classId.ifBlank { selectedClass.id })
+        targetIds.forEach { targetClass ->
+            DiscussionRepository.fetchDiscussionsFromBackend(targetClass, coroutineScope)
+            DiscussionRepository.fetchNotesFromBackend(targetClass, coroutineScope)
+            DiscussionRepository.fetchClassSubjectsFromBackend(targetClass, coroutineScope, forceRefresh = targetIds.size == 1)
+        }
     }
 
     when (subRoute) {
@@ -1911,17 +1952,28 @@ fun MyClassScreen(
                 availableSubjects = activeClassSubjects,
                 onBack = { subRoute = MyClassSubRoute.MAIN },
                 onUpload = { subj, chapter, title, localPdfUri, pageCount ->
-                    DiscussionRepository.postStudyNote(
-                        classId = selectedClass.id,
-                        subject = subj,
-                        title = title,
-                        chapter = chapter,
-                        teacherName = "Mrs. Gupta",
-                        localPdfUri = localPdfUri,
-                        pageCount = pageCount,
-                        scope = coroutineScope
-                    )
-                    Toast.makeText(context, "Study material uploaded to ${selectedClass.name}", Toast.LENGTH_SHORT).show()
+                    val targetClasses = if (canSwitchClasses &&
+                        !selectedClassFilter.equals(ALL_CLASSES_OPTION, true) &&
+                        selectedSectionFilter.equals(ALL_SECTIONS_OPTION, true)
+                    ) {
+                        matchingClasses
+                    } else {
+                        listOf(selectedClass)
+                    }
+                    targetClasses.forEach { targetCls ->
+                        DiscussionRepository.postStudyNote(
+                            classId = targetCls.id,
+                            subject = subj,
+                            title = title,
+                            chapter = chapter,
+                            teacherName = "Mrs. Gupta",
+                            localPdfUri = localPdfUri,
+                            pageCount = pageCount,
+                            scope = coroutineScope
+                        )
+                    }
+                    val targetLabel = if (targetClasses.size > 1) "$selectedClassFilter – All Sections (${targetClasses.size})" else selectedClass.name
+                    Toast.makeText(context, "Study material uploaded to $targetLabel", Toast.LENGTH_SHORT).show()
                     subRoute = MyClassSubRoute.MAIN
                 }
             )
@@ -2001,7 +2053,6 @@ fun MyClassScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable(enabled = canSwitchClasses) { showClassSwitcherMenu = true }
                                     .padding(horizontal = 16.dp, vertical = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
@@ -2019,73 +2070,56 @@ fun MyClassScreen(
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Column {
                                         Text(
-                                            text = selectedClass.name,
+                                            text = activeScopeLabel,
                                             fontSize = 16.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = Color.White
                                         )
                                         Text(
-                                            text = if (canSwitchClasses) "Tap to switch class" else "Assigned Classroom",
+                                            text = if (canSwitchClasses) "Doubts & Study Notes" else "Assigned Classroom",
                                             fontSize = 11.sp,
                                             color = brand.skyAccent
                                         )
                                     }
                                 }
-                                if (canSwitchClasses) {
-                                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Switch Class", tint = Color.White)
-                                } else {
+                                if (!canSwitchClasses) {
                                     Icon(Icons.Rounded.Lock, contentDescription = "Locked Class", tint = brand.skyAccent, modifier = Modifier.size(16.dp))
                                 }
                             }
-
-                            DropdownMenu(
-                                expanded = showClassSwitcherMenu,
-                                onDismissRequest = { showClassSwitcherMenu = false }
-                            ) {
-                                availableClasses.forEach { cls ->
-                                    DropdownMenuItem(
-                                        text = { Text("${cls.name} (${cls.studentCount} Students)") },
-                                        onClick = {
-                                            DiscussionRepository.switchClass(cls, coroutineScope)
-                                            showClassSwitcherMenu = false
-                                        }
-                                    )
-                                }
-                                HorizontalDivider()
-                                DropdownMenuItem(
-                                    leadingIcon = {
-                                        Icon(Icons.Default.AddCircleOutline, contentDescription = null, tint = GenesisColors.Primary)
-                                    },
-                                    text = {
-                                        Text(
-                                            text = "➕ Create Class or Section",
-                                            color = GenesisColors.Primary,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    },
-                                    onClick = {
-                                        showClassSwitcherMenu = false
-                                        subRoute = MyClassSubRoute.CLASS_YEAR_MANAGER
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    leadingIcon = {
-                                        Icon(Icons.Default.MenuBook, contentDescription = null, tint = GenesisColors.Primary)
-                                    },
-                                    text = {
-                                        Text(
-                                            text = "📚 Manage Subjects for ${selectedClass.name}",
-                                            color = GenesisColors.Primary,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    },
-                                    onClick = {
-                                        showClassSwitcherMenu = false
-                                        showManageSubjectsDialog = true
-                                    }
-                                )
-                            }
                         }
+                    }
+
+                    // Class & Section Dropdown right below the top blue header bar (Teacher/Admin)
+                    if (canSwitchClasses) {
+                        Surface(
+                            color = Color.White,
+                            shadowElevation = 1.dp,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            ClassSectionDropdownButton(
+                                selectedClass = selectedClass,
+                                availableClasses = availableClasses,
+                                onClassSelected = { cls ->
+                                    DiscussionRepository.switchClass(cls, coroutineScope)
+                                },
+                                label = null,
+                                allowClassManagement = false,
+                                allowAllOptions = true,
+                                selectedClassFilter = selectedClassFilter,
+                                selectedSectionFilter = selectedSectionFilter,
+                                onFilterChanged = { clsName, secName, matched ->
+                                    selectedClassFilter = clsName
+                                    selectedSectionFilter = secName
+                                    if (matched != null) {
+                                        DiscussionRepository.switchClass(matched, coroutineScope)
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                            )
+                        }
+                        HorizontalDivider(color = GenesisColors.Border, thickness = 0.6.dp)
                     }
 
                     // Teacher Quick Action Bar (Verify Students | Subjects | Classes & Promote)
@@ -2198,6 +2232,16 @@ fun MyClassScreen(
                                 }
 
                                 items(classScopedDiscussions, key = { it.id }) { post ->
+                                    if (isMultiClassScope) {
+                                        val postClassLabel = availableClasses.find { it.id == post.classId }?.name ?: post.classId
+                                        Text(
+                                            text = postClassLabel,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = GenesisColors.Primary,
+                                            modifier = Modifier.padding(start = 20.dp, top = 6.dp, bottom = 2.dp)
+                                        )
+                                    }
                                     ClassroomDoubtCard(
                                         doubt = post,
                                         activeStudent = activeStudent,
@@ -2291,7 +2335,7 @@ fun MyClassScreen(
                                     item {
                                         EmptyStateIllustrationCard(
                                             title = "No Study Notes Uploaded Yet",
-                                            subtitle = "Chapter PDFs, revision sheets, and teacher lecture slides for ${selectedClass.name} will appear here.",
+                                            subtitle = "Chapter PDFs, revision sheets, and teacher lecture slides for $activeScopeLabel will appear here.",
                                             illustrationType = EmptyStateIllustrationType.NOTES,
                                             actionLabel = if (currentRole == AppRole.TEACHER || currentRole == AppRole.ADMIN) "Upload Study Notes" else null,
                                             onAction = if (currentRole == AppRole.TEACHER || currentRole == AppRole.ADMIN) {
@@ -2302,6 +2346,16 @@ fun MyClassScreen(
                                 }
 
                                 items(classScopedNotes, key = { it.id }) { note ->
+                                    val noteClassLabel = availableClasses.find { it.id == note.classId }?.name ?: selectedClass.name
+                                    if (isMultiClassScope) {
+                                        Text(
+                                            text = noteClassLabel,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = GenesisColors.Primary,
+                                            modifier = Modifier.padding(start = 20.dp, top = 6.dp, bottom = 2.dp)
+                                        )
+                                    }
                                     var isDownloadingThis by remember(note.id) { mutableStateOf(false) }
                                     var savedOffline by remember(note.id, note.isDownloaded) {
                                         mutableStateOf(isClassNoteSavedLocally(context, note) || note.isDownloaded)
@@ -2316,7 +2370,7 @@ fun MyClassScreen(
                                             openOrDownloadClassNotePdfOffline(
                                                 context = context,
                                                 note = note,
-                                                classNameLabel = selectedClass.name,
+                                                classNameLabel = noteClassLabel,
                                                 scope = coroutineScope
                                             ) { ok ->
                                                 isDownloadingThis = false

@@ -618,9 +618,30 @@ fun SectionStudentVerificationScreen(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val selectedClass by DiscussionRepository.selectedClass.collectAsState()
+    val availableClasses by DiscussionRepository.availableClassesFlow.collectAsState()
     val allSectionRoster by DiscussionRepository.sectionStudentRoster.collectAsState()
-    val currentSectionStudents = remember(allSectionRoster, selectedClass.id) {
-        allSectionRoster.filter { it.classId == selectedClass.id }
+    var selectedClassFilter by remember {
+        mutableStateOf(selectedClass.className.ifBlank { selectedClass.name.substringBefore("–").substringBefore("-").trim() })
+    }
+    var selectedSectionFilter by remember {
+        mutableStateOf(selectedClass.section.ifBlank { selectedClass.name.substringAfter("Section", "A").trim() })
+    }
+    val matchingClasses = remember(availableClasses, selectedClass, selectedClassFilter, selectedSectionFilter) {
+        resolveMatchingClasses(availableClasses, selectedClassFilter, selectedSectionFilter)
+            .ifEmpty { listOf(selectedClass) }
+    }
+    val matchingClassIds = remember(matchingClasses) { matchingClasses.map { it.id }.toSet() }
+    val activeRosterTitle = when {
+        selectedClassFilter.equals(ALL_CLASSES_OPTION, true) && selectedSectionFilter.equals(ALL_SECTIONS_OPTION, true) ->
+            "All Classes – All Sections"
+        selectedClassFilter.equals(ALL_CLASSES_OPTION, true) ->
+            "All Classes – Section $selectedSectionFilter"
+        selectedSectionFilter.equals(ALL_SECTIONS_OPTION, true) ->
+            "$selectedClassFilter – All Sections"
+        else -> selectedClass.name
+    }
+    val currentSectionStudents = remember(allSectionRoster, matchingClassIds) {
+        allSectionRoster.filter { it.classId in matchingClassIds }
     }
 
     var statusFilter by remember { mutableStateOf("ALL") } // ALL, PENDING, VERIFIED, BLOCKED
@@ -928,17 +949,25 @@ fun SectionStudentVerificationScreen(
         ) {
             // Section Selector Dropdown Button
             item {
-                val pendingForCurrent = allSectionRoster.count {
-                    it.classId == selectedClass.id && it.verificationStatus == "PENDING"
+                val pendingForCurrent = currentSectionStudents.count {
+                    it.verificationStatus == "PENDING"
                 }
                 ClassSectionDropdownButton(
                     selectedClass = selectedClass,
-                    availableClasses = DiscussionRepository.availableClasses,
+                    availableClasses = availableClasses,
                     onClassSelected = { cls ->
                         DiscussionRepository.switchClass(cls, coroutineScope)
                     },
                     label = "Class & Section:",
-                    badgeText = if (pendingForCurrent > 0) "$pendingForCurrent Pending" else null
+                    badgeText = if (pendingForCurrent > 0) "$pendingForCurrent Pending" else null,
+                    allowAllOptions = true,
+                    selectedClassFilter = selectedClassFilter,
+                    selectedSectionFilter = selectedSectionFilter,
+                    onFilterChanged = { clsName, secName, matched ->
+                        selectedClassFilter = clsName
+                        selectedSectionFilter = secName
+                        if (matched != null) DiscussionRepository.switchClass(matched, coroutineScope)
+                    }
                 )
                 Spacer(modifier = Modifier.height(12.dp))
             }
@@ -957,7 +986,7 @@ fun SectionStudentVerificationScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "${selectedClass.name} Roster",
+                                text = "$activeRosterTitle Roster",
                                 color = Color.White,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold
@@ -985,10 +1014,12 @@ fun SectionStudentVerificationScreen(
                             Spacer(modifier = Modifier.height(12.dp))
                             Button(
                                 onClick = {
-                                    DiscussionRepository.verifyAllSectionStudents(
-                                        classId = selectedClass.id,
-                                        scope = coroutineScope
-                                    )
+                                    matchingClassIds.forEach { cid ->
+                                        DiscussionRepository.verifyAllSectionStudents(
+                                            classId = cid,
+                                            scope = coroutineScope
+                                        )
+                                    }
                                     Toast.makeText(
                                         context,
                                         "Verified all $pendingCount pending student(s)",

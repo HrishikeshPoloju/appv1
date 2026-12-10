@@ -1370,6 +1370,25 @@ fun rememberTeacherGeofenceFingerprintCheckIn(
 // 6. GLOBAL CLASS & SECTION DROPDOWN BUTTON COMPOSABLE
 // ============================================================================
 
+const val ALL_CLASSES_OPTION = "All Classes"
+const val ALL_SECTIONS_OPTION = "All Sections"
+
+fun resolveMatchingClasses(
+    availableClasses: List<SchoolClass>,
+    classFilter: String,
+    sectionFilter: String
+): List<SchoolClass> {
+    val allCls = classFilter.equals(ALL_CLASSES_OPTION, ignoreCase = true)
+    val allSec = sectionFilter.equals(ALL_SECTIONS_OPTION, ignoreCase = true)
+    return availableClasses.filter { sc ->
+        val cName = sc.className.ifBlank { sc.name.substringBefore("–").substringBefore("-").trim() }
+        val sName = sc.section.ifBlank { sc.name.substringAfter("Section", "A").trim() }
+        val matchClass = allCls || cName.equals(classFilter, ignoreCase = true)
+        val matchSec = allSec || sName.equals(sectionFilter, ignoreCase = true)
+        matchClass && matchSec
+    }
+}
+
 @Composable
 fun ClassSectionDropdownButton(
     selectedClass: SchoolClass,
@@ -1378,7 +1397,11 @@ fun ClassSectionDropdownButton(
     modifier: Modifier = Modifier,
     label: String? = "Select Class & Section",
     badgeText: String? = null,
-    allowClassManagement: Boolean = true
+    allowClassManagement: Boolean = true,
+    allowAllOptions: Boolean = false,
+    selectedClassFilter: String? = null,
+    selectedSectionFilter: String? = null,
+    onFilterChanged: ((className: String, sectionName: String, matchedClass: SchoolClass?) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -1673,9 +1696,18 @@ fun ClassSectionDropdownButton(
         }
         map
     }
-    val currentClassName = selectedClass.className.ifBlank { selectedClass.name.substringBefore("–").trim() }
+    val currentClassName = selectedClass.className.ifBlank { selectedClass.name.substringBefore("–").substringBefore("-").trim() }
     val currentSectionName = selectedClass.section.ifBlank { selectedClass.name.substringAfter("Section", "A").trim() }
-    val sectionsForClass = groupedByClass[currentClassName].orEmpty()
+    val activeClassDisplay = if (allowAllOptions && !selectedClassFilter.isNullOrBlank()) selectedClassFilter else currentClassName
+    val activeSectionRaw = if (allowAllOptions && !selectedSectionFilter.isNullOrBlank()) selectedSectionFilter else currentSectionName
+    val isAllClassesSelected = allowAllOptions && activeClassDisplay.equals(ALL_CLASSES_OPTION, ignoreCase = true)
+    val isAllSectionsSelected = allowAllOptions && activeSectionRaw.equals(ALL_SECTIONS_OPTION, ignoreCase = true)
+    val sectionsForClass = groupedByClass[activeClassDisplay].orEmpty()
+    val allDistinctSections = remember(availableClasses) {
+        availableClasses.map { it.section.ifBlank { it.name.substringAfter("Section", "A").trim() } }
+            .filter { it.isNotBlank() }
+            .distinct()
+    }
 
     var classMenuExpanded by remember { mutableStateOf(false) }
     var sectionMenuExpanded by remember { mutableStateOf(false) }
@@ -1734,10 +1766,10 @@ fun ClassSectionDropdownButton(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Class", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = GenesisColors.TextSecondary)
                             Text(
-                                text = currentClassName,
+                                text = activeClassDisplay,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp,
-                                color = GenesisColors.TextPrimary,
+                                color = if (isAllClassesSelected) GenesisColors.Primary else GenesisColors.TextPrimary,
                                 maxLines = 1
                             )
                         }
@@ -1763,8 +1795,28 @@ fun ClassSectionDropdownButton(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
                     )
                     HorizontalDivider(color = GenesisColors.Border, thickness = 0.5.dp)
+                    if (allowAllOptions) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = ALL_CLASSES_OPTION,
+                                    fontWeight = if (isAllClassesSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                    color = if (isAllClassesSelected) GenesisColors.Primary else GenesisColors.TextPrimary,
+                                    fontSize = 14.sp
+                                )
+                            },
+                            trailingIcon = if (isAllClassesSelected) {
+                                { Icon(Icons.Default.Check, contentDescription = null, tint = GenesisColors.Primary, modifier = Modifier.size(16.dp)) }
+                            } else null,
+                            onClick = {
+                                classMenuExpanded = false
+                                onFilterChanged?.invoke(ALL_CLASSES_OPTION, ALL_SECTIONS_OPTION, null)
+                            }
+                        )
+                        HorizontalDivider(color = GenesisColors.Border, thickness = 0.5.dp)
+                    }
                     groupedByClass.keys.forEach { clsName ->
-                        val isSel = clsName.equals(currentClassName, ignoreCase = true)
+                        val isSel = !isAllClassesSelected && clsName.equals(activeClassDisplay, ignoreCase = true)
                         DropdownMenuItem(
                             text = {
                                 Text(
@@ -1780,8 +1832,16 @@ fun ClassSectionDropdownButton(
                             onClick = {
                                 classMenuExpanded = false
                                 val list = groupedByClass[clsName].orEmpty()
-                                val match = list.find { it.section.equals(currentSectionName, ignoreCase = true) } ?: list.firstOrNull()
-                                if (match != null) onClassSelected(match)
+                                if (allowAllOptions && isAllSectionsSelected) {
+                                    val first = list.firstOrNull()
+                                    if (first != null) onClassSelected(first)
+                                    onFilterChanged?.invoke(clsName, ALL_SECTIONS_OPTION, first)
+                                } else {
+                                    val match = list.find { it.section.equals(activeSectionRaw, ignoreCase = true) } ?: list.firstOrNull()
+                                    val resolvedSec = match?.section?.ifBlank { match.name.substringAfter("Section", "A").trim() } ?: ALL_SECTIONS_OPTION
+                                    if (match != null) onClassSelected(match)
+                                    onFilterChanged?.invoke(clsName, resolvedSec, match)
+                                }
                             }
                         )
                     }
@@ -1808,10 +1868,10 @@ fun ClassSectionDropdownButton(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Section", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = GenesisColors.TextSecondary)
                             Text(
-                                text = "Sec $currentSectionName",
+                                text = if (isAllSectionsSelected) ALL_SECTIONS_OPTION else "Sec $activeSectionRaw",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp,
-                                color = GenesisColors.TextPrimary,
+                                color = if (isAllSectionsSelected) GenesisColors.Teal else GenesisColors.TextPrimary,
                                 maxLines = 1
                             )
                         }
@@ -1837,38 +1897,82 @@ fun ClassSectionDropdownButton(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
                     )
                     HorizontalDivider(color = GenesisColors.Border, thickness = 0.5.dp)
-                    sectionsForClass.forEach { sc ->
-                        val secLabel = sc.section.ifBlank { sc.name.substringAfter("Section", "A").trim() }
-                        val isSel = sc.id == selectedClass.id
+                    if (allowAllOptions) {
                         DropdownMenuItem(
                             text = {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
+                                Text(
+                                    text = ALL_SECTIONS_OPTION,
+                                    fontWeight = if (isAllSectionsSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                    color = if (isAllSectionsSelected) GenesisColors.Teal else GenesisColors.TextPrimary,
+                                    fontSize = 14.sp
+                                )
+                            },
+                            trailingIcon = if (isAllSectionsSelected) {
+                                { Icon(Icons.Default.Check, contentDescription = null, tint = GenesisColors.Teal, modifier = Modifier.size(16.dp)) }
+                            } else null,
+                            onClick = {
+                                sectionMenuExpanded = false
+                                onFilterChanged?.invoke(activeClassDisplay, ALL_SECTIONS_OPTION, null)
+                            }
+                        )
+                        HorizontalDivider(color = GenesisColors.Border, thickness = 0.5.dp)
+                    }
+                    if (isAllClassesSelected) {
+                        allDistinctSections.forEach { secLabel ->
+                            val isSel = !isAllSectionsSelected && secLabel.equals(activeSectionRaw, ignoreCase = true)
+                            DropdownMenuItem(
+                                text = {
                                     Text(
                                         text = "Section $secLabel",
                                         fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
                                         color = if (isSel) GenesisColors.Teal else GenesisColors.TextPrimary,
                                         fontSize = 14.sp
                                     )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = "${sc.studentCount}",
-                                        fontSize = 11.sp,
-                                        color = GenesisColors.TextSecondary
-                                    )
+                                },
+                                trailingIcon = if (isSel) {
+                                    { Icon(Icons.Default.Check, contentDescription = null, tint = GenesisColors.Teal, modifier = Modifier.size(16.dp)) }
+                                } else null,
+                                onClick = {
+                                    sectionMenuExpanded = false
+                                    onFilterChanged?.invoke(ALL_CLASSES_OPTION, secLabel, null)
                                 }
-                            },
-                            trailingIcon = if (isSel) {
-                                { Icon(Icons.Default.Check, contentDescription = null, tint = GenesisColors.Teal, modifier = Modifier.size(16.dp)) }
-                            } else null,
-                            onClick = {
-                                sectionMenuExpanded = false
-                                onClassSelected(sc)
-                            }
-                        )
+                            )
+                        }
+                    } else {
+                        sectionsForClass.forEach { sc ->
+                            val secLabel = sc.section.ifBlank { sc.name.substringAfter("Section", "A").trim() }
+                            val isSel = !isAllSectionsSelected && sc.id == selectedClass.id
+                            DropdownMenuItem(
+                                text = {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Section $secLabel",
+                                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (isSel) GenesisColors.Teal else GenesisColors.TextPrimary,
+                                            fontSize = 14.sp
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = "${sc.studentCount}",
+                                            fontSize = 11.sp,
+                                            color = GenesisColors.TextSecondary
+                                        )
+                                    }
+                                },
+                                trailingIcon = if (isSel) {
+                                    { Icon(Icons.Default.Check, contentDescription = null, tint = GenesisColors.Teal, modifier = Modifier.size(16.dp)) }
+                                } else null,
+                                onClick = {
+                                    sectionMenuExpanded = false
+                                    onClassSelected(sc)
+                                    onFilterChanged?.invoke(activeClassDisplay, secLabel, sc)
+                                }
+                            )
+                        }
                     }
                 }
             }

@@ -937,31 +937,29 @@ private fun ClassAttendanceCalendarViewer(
     var showDatePicker by remember { mutableStateOf(false) }
 
     // Class & Section selection ("ALL" for entire school, or specific Class + Section)
-    val distinctClasses = remember(availableClasses) {
-        availableClasses.map { it.name.substringBefore("–").substringBefore("-").trim() }
-            .filter { it.isNotBlank() }
-            .distinct()
+    val initialClassName = initialClass.className.ifBlank { initialClass.name.substringBefore("–").substringBefore("-").trim() }
+    val initialSectionName = initialClass.section.ifBlank { initialClass.name.substringAfter("Section", "A").trim() }
+    var selectedClassFilter by remember(initialClass.id) { mutableStateOf(initialClassName.ifBlank { ALL_CLASSES_OPTION }) }
+    var selectedSectionFilter by remember(initialClass.id) { mutableStateOf(initialSectionName.ifBlank { ALL_SECTIONS_OPTION }) }
+    var selectedSectionClass by remember(initialClass.id) { mutableStateOf<SchoolClass?>(initialClass) }
+
+    val isAllClasses = selectedClassFilter.equals(ALL_CLASSES_OPTION, ignoreCase = true)
+    val isAllSections = selectedSectionFilter.equals(ALL_SECTIONS_OPTION, ignoreCase = true)
+    val matchingClasses = remember(availableClasses, selectedClassFilter, selectedSectionFilter) {
+        resolveMatchingClasses(availableClasses, selectedClassFilter, selectedSectionFilter)
     }
-    var scopeMode by remember { mutableStateOf("CLASS_SECTION") } // "ALL" or "CLASS_SECTION"
-    var selectedClassName by remember(initialClass, distinctClasses) {
-        val base = initialClass.name.substringBefore("–").substringBefore("-").trim()
-        mutableStateOf(base.ifBlank { distinctClasses.firstOrNull() ?: "Class 1" })
-    }
-    val sectionsForClass = remember(availableClasses, selectedClassName) {
-        availableClasses.filter {
-            it.name.substringBefore("–").substringBefore("-").trim().equals(selectedClassName, ignoreCase = true)
-        }
-    }
-    var selectedSectionClass by remember(sectionsForClass, initialClass) {
-        mutableStateOf(
-            sectionsForClass.find { it.id == initialClass.id } ?: sectionsForClass.firstOrNull()
-        )
+    val matchingClassIds = remember(matchingClasses) { matchingClasses.map { it.id.lowercase() }.toSet() }
+    val activeScopeTitle = when {
+        isAllClasses && isAllSections -> "Entire School Attendance"
+        isAllClasses -> "All Classes – Section $selectedSectionFilter"
+        isAllSections -> "$selectedClassFilter – All Sections"
+        else -> selectedSectionClass?.name ?: "$selectedClassFilter – Section $selectedSectionFilter"
     }
 
-    val activeClassId = if (scopeMode == "ALL") {
+    val activeClassId = if (isAllClasses || isAllSections) {
         "ALL"
     } else {
-        selectedSectionClass?.id ?: DiscussionRepository.buildCanonicalClassId(selectedClassName, "A")
+        selectedSectionClass?.id ?: DiscussionRepository.buildCanonicalClassId(selectedClassFilter, selectedSectionFilter)
     }
 
     var report by remember { mutableStateOf<ClassDateAttendanceReport?>(null) }
@@ -1017,7 +1015,27 @@ private fun ClassAttendanceCalendarViewer(
         }
     }
 
-    val allRecords = report?.records.orEmpty()
+    val allRecords = remember(report, isAllClasses, isAllSections, matchingClassIds, selectedClassFilter, selectedSectionFilter) {
+        val raw = report?.records.orEmpty()
+        if (!isAllClasses && !isAllSections) {
+            raw
+        } else if (isAllClasses && isAllSections) {
+            raw
+        } else {
+            raw.filter { rec ->
+                val cid = rec.classId.lowercase()
+                if (cid.isNotBlank() && matchingClassIds.isNotEmpty()) {
+                    cid in matchingClassIds
+                } else {
+                    val recCls = rec.className.substringBefore("–").substringBefore("-").trim()
+                    val recSec = rec.className.substringAfter("Section", "").trim()
+                    val matchC = isAllClasses || recCls.equals(selectedClassFilter, ignoreCase = true)
+                    val matchS = isAllSections || recSec.equals(selectedSectionFilter, ignoreCase = true)
+                    matchC && matchS
+                }
+            }
+        }
+    }
     val filteredRecords = remember(allRecords, statusFilter, searchQuery) {
         val q = searchQuery.trim().lowercase()
         allRecords.filter { rec ->
@@ -1125,55 +1143,44 @@ private fun ClassAttendanceCalendarViewer(
                         }
                     }
 
-                    // Class & Section Picker — same dropdown as Mark Roll Call (+ optional Entire School view)
+                    // Class & Section Picker with All Classes & All Sections
                     HorizontalDivider(color = GenesisColors.Border)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Class & Section", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = GenesisColors.TextPrimary)
-                        val allSelected = scopeMode == "ALL"
-                        FilterChip(
-                            selected = allSelected,
-                            onClick = { scopeMode = if (allSelected) "CLASS_SECTION" else "ALL" },
-                            label = {
-                                Text(
-                                    text = "Entire School",
-                                    fontSize = 12.sp,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    color = if (allSelected) GenesisColors.Primary else GenesisColors.TextPrimary
-                                )
-                            }
-                        )
-                    }
-
-                    if (scopeMode == "CLASS_SECTION") {
-                        val dropdownSelected = selectedSectionClass ?: initialClass
-                        ClassSectionDropdownButton(
-                            selectedClass = dropdownSelected,
-                            availableClasses = availableClasses,
-                            onClassSelected = { cls ->
-                                selectedClassName = cls.name.substringBefore("–").substringBefore("-").trim()
-                                selectedSectionClass = cls
-                            },
-                            label = null,
-                            allowClassManagement = false
-                        )
-                    }
+                    val dropdownSelected = selectedSectionClass ?: initialClass
+                    ClassSectionDropdownButton(
+                        selectedClass = dropdownSelected,
+                        availableClasses = availableClasses,
+                        onClassSelected = { cls ->
+                            selectedSectionClass = cls
+                        },
+                        label = "Class & Section",
+                        allowClassManagement = false,
+                        allowAllOptions = true,
+                        selectedClassFilter = selectedClassFilter,
+                        selectedSectionFilter = selectedSectionFilter,
+                        onFilterChanged = { clsName, secName, matched ->
+                            selectedClassFilter = clsName
+                            selectedSectionFilter = secName
+                            if (matched != null) selectedSectionClass = matched
+                        }
+                    )
                 }
             }
         }
 
         // 2. Summary KPI Card for Selected Date & Class
         item {
-            val total = report?.totalStudents ?: 0
-            val present = report?.presentCount ?: 0
-            val absent = report?.absentCount ?: 0
-            val leave = report?.leaveCount ?: 0
-            val notMarked = report?.notMarkedCount ?: 0
-            val pct = report?.attendancePct ?: 0.0
+            val useScopedCounts = (isAllClasses != isAllSections)
+            val total = if (useScopedCounts) allRecords.size else (report?.totalStudents ?: 0)
+            val present = if (useScopedCounts) allRecords.count { it.status.equals("Present", true) || it.status.equals("Late", true) } else (report?.presentCount ?: 0)
+            val absent = if (useScopedCounts) allRecords.count { it.status.equals("Absent", true) } else (report?.absentCount ?: 0)
+            val leave = if (useScopedCounts) allRecords.count { it.status.equals("Leave", true) } else (report?.leaveCount ?: 0)
+            val notMarked = if (useScopedCounts) allRecords.count { it.status.equals("Not Marked", true) } else (report?.notMarkedCount ?: 0)
+            val pct = if (useScopedCounts) {
+                val marked = present + absent + leave
+                if (marked > 0) (present * 100.0) / marked else 0.0
+            } else {
+                report?.attendancePct ?: 0.0
+            }
 
             Card(
                 colors = CardDefaults.cardColors(containerColor = GenesisColors.MeteorBlack),
@@ -1188,7 +1195,7 @@ private fun ClassAttendanceCalendarViewer(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (scopeMode == "ALL") "Entire School Attendance" else (selectedSectionClass?.name ?: selectedClassName),
+                                text = activeScopeTitle,
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 15.sp
@@ -1369,7 +1376,7 @@ private fun ClassAttendanceCalendarViewer(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(rec.studentName, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = GenesisColors.TextPrimary)
                             val meta = buildString {
-                                if (scopeMode == "ALL" && rec.className.isNotBlank()) {
+                                if ((isAllClasses || isAllSections) && rec.className.isNotBlank()) {
                                     append("${rec.className}-${rec.section}")
                                 }
                                 if (rec.parentPhone.isNotBlank()) {
@@ -2604,11 +2611,26 @@ fun AssignmentsAndProjectsScreen(onBack: () -> Unit) {
 
     val isTeacherOrAdmin = currentRole == AppRole.TEACHER || currentRole == AppRole.ADMIN
     var selectedTab by remember { mutableStateOf("All") } // "All", "Assignments", "Projects"
-    var classDropdownExpanded by remember { mutableStateOf(false) }
+    var selectedClassFilter by remember {
+        mutableStateOf(selectedClass.className.ifBlank { selectedClass.name.substringBefore("–").substringBefore("-").trim() })
+    }
+    var selectedSectionFilter by remember {
+        mutableStateOf(selectedClass.section.ifBlank { selectedClass.name.substringAfter("Section", "A").trim() })
+    }
     var currentClassFilter by remember(selectedClass.id, activeStudent.classId, isTeacherOrAdmin) {
         mutableStateOf(if (isTeacherOrAdmin) selectedClass.id else activeStudent.classId.ifBlank { selectedClass.id })
     }
     val effectiveClassId = if (isTeacherOrAdmin) currentClassFilter else activeStudent.classId.ifBlank { selectedClass.id }
+    val matchingClassIds = remember(isTeacherOrAdmin, availableClasses, selectedClassFilter, selectedSectionFilter, effectiveClassId) {
+        if (!isTeacherOrAdmin) {
+            setOf(effectiveClassId.lowercase())
+        } else {
+            resolveMatchingClasses(availableClasses, selectedClassFilter, selectedSectionFilter)
+                .map { it.id.lowercase() }
+                .toSet()
+                .ifEmpty { setOf(effectiveClassId.lowercase()) }
+        }
+    }
 
     LaunchedEffect(effectiveClassId) {
         DiscussionRepository.fetchClassSubjectsFromBackend(effectiveClassId, forceRefresh = true)
@@ -2620,9 +2642,9 @@ fun AssignmentsAndProjectsScreen(onBack: () -> Unit) {
     var showDeadlineDialog by remember { mutableStateOf<HomeworkItem?>(null) }
 
     // Filtered items
-    val filteredList = remember(homeworkList, effectiveClassId, selectedTab) {
+    val filteredList = remember(homeworkList, matchingClassIds, selectedTab) {
         homeworkList.filter { item ->
-            val matchClass = item.classId.equals(effectiveClassId, ignoreCase = true) || item.classId.isBlank()
+            val matchClass = item.classId.lowercase() in matchingClassIds || item.classId.isBlank()
             val matchTab = when (selectedTab) {
                 "Assignments" -> item.projectType.equals("Assignment", ignoreCase = true)
                 "Projects" -> item.projectType.equals("Project", ignoreCase = true)
@@ -2653,63 +2675,39 @@ fun AssignmentsAndProjectsScreen(onBack: () -> Unit) {
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = if (isTeacherOrAdmin) "Select Class & Section:" else "Class & Section:",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = GenesisColors.TextSecondary
-                            )
-                            val currentClassObj = availableClasses.find { it.id.equals(effectiveClassId, ignoreCase = true) }
-                                ?: selectedClass
-                            val studentClassLabel = activeStudent.classTitle.ifBlank { currentClassObj.name }
-                            if (isTeacherOrAdmin) {
-                                Box {
-                                    Surface(
-                                        color = Color(0xFFF1F5F9),
-                                        shape = RoundedCornerShape(8.dp),
-                                        border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
-                                        modifier = Modifier.clickable { classDropdownExpanded = true }
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = currentClassObj.name,
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = GenesisColors.TextPrimary
-                                            )
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Icon(
-                                                Icons.Default.ArrowDropDown,
-                                                contentDescription = null,
-                                                tint = GenesisColors.TextSecondary,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    }
-                                    DropdownMenu(
-                                        expanded = classDropdownExpanded,
-                                        onDismissRequest = { classDropdownExpanded = false }
-                                    ) {
-                                        availableClasses.forEach { opt ->
-                                            DropdownMenuItem(
-                                                text = { Text(opt.name) },
-                                                onClick = {
-                                                    currentClassFilter = opt.id
-                                                    classDropdownExpanded = false
-                                                }
-                                            )
-                                        }
-                                    }
+                        val currentClassObj = availableClasses.find { it.id.equals(effectiveClassId, ignoreCase = true) }
+                            ?: selectedClass
+                        val studentClassLabel = activeStudent.classTitle.ifBlank { currentClassObj.name }
+                        if (isTeacherOrAdmin) {
+                            ClassSectionDropdownButton(
+                                selectedClass = currentClassObj,
+                                availableClasses = availableClasses,
+                                onClassSelected = { opt ->
+                                    currentClassFilter = opt.id
+                                },
+                                label = "Select Class & Section",
+                                allowClassManagement = false,
+                                allowAllOptions = true,
+                                selectedClassFilter = selectedClassFilter,
+                                selectedSectionFilter = selectedSectionFilter,
+                                onFilterChanged = { clsName, secName, matched ->
+                                    selectedClassFilter = clsName
+                                    selectedSectionFilter = secName
+                                    if (matched != null) currentClassFilter = matched.id
                                 }
-                            } else {
+                            )
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Class & Section:",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = GenesisColors.TextSecondary
+                                )
                                 Surface(
                                     color = GenesisColors.LightBlue,
                                     shape = RoundedCornerShape(8.dp),
@@ -3561,11 +3559,26 @@ fun ExaminationScheduleScreen(onBack: () -> Unit) {
 
     val isTeacherOrAdmin = currentRole == AppRole.TEACHER || currentRole == AppRole.ADMIN
     var selectedExamName by remember { mutableStateOf("Half-Yearly Exam") }
-    var classDropdownExpanded by remember { mutableStateOf(false) }
+    var selectedClassFilter by remember {
+        mutableStateOf(selectedClass.className.ifBlank { selectedClass.name.substringBefore("–").substringBefore("-").trim() })
+    }
+    var selectedSectionFilter by remember {
+        mutableStateOf(selectedClass.section.ifBlank { selectedClass.name.substringAfter("Section", "A").trim() })
+    }
     var currentClassFilter by remember(selectedClass.id, activeStudent.classId, isTeacherOrAdmin) {
         mutableStateOf(if (isTeacherOrAdmin) selectedClass.id else activeStudent.classId.ifBlank { selectedClass.id })
     }
     val effectiveClassId = if (isTeacherOrAdmin) currentClassFilter else activeStudent.classId.ifBlank { selectedClass.id }
+    val matchingClassIds = remember(isTeacherOrAdmin, availableClasses, selectedClassFilter, selectedSectionFilter, effectiveClassId) {
+        if (!isTeacherOrAdmin) {
+            setOf(effectiveClassId.lowercase())
+        } else {
+            resolveMatchingClasses(availableClasses, selectedClassFilter, selectedSectionFilter)
+                .map { it.id.lowercase() }
+                .toSet()
+                .ifEmpty { setOf(effectiveClassId.lowercase()) }
+        }
+    }
 
     // Dialog states
     var showAddExamDialog by remember { mutableStateOf(false) }
@@ -3577,9 +3590,9 @@ fun ExaminationScheduleScreen(onBack: () -> Unit) {
         if (list.isEmpty()) listOf("Half-Yearly Exam", "Final Annual Exam", "Unit Test 1") else list
     }
 
-    val filteredSchedules = remember(examSchedules, effectiveClassId, selectedExamName) {
+    val filteredSchedules = remember(examSchedules, matchingClassIds, selectedExamName) {
         examSchedules.filter {
-            it.classId.equals(effectiveClassId, ignoreCase = true) &&
+            it.classId.lowercase() in matchingClassIds &&
             it.examName.equals(selectedExamName, ignoreCase = true)
         }
     }
@@ -3605,63 +3618,39 @@ fun ExaminationScheduleScreen(onBack: () -> Unit) {
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = if (isTeacherOrAdmin) "Select Class & Section:" else "Class & Section:",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = GenesisColors.TextSecondary
-                            )
-                            val currentClassObj = availableClasses.find { it.id.equals(effectiveClassId, ignoreCase = true) }
-                                ?: selectedClass
-                            val studentClassLabel = activeStudent.classTitle.ifBlank { currentClassObj.name }
-                            if (isTeacherOrAdmin) {
-                                Box {
-                                    Surface(
-                                        color = Color(0xFFF1F5F9),
-                                        shape = RoundedCornerShape(8.dp),
-                                        border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
-                                        modifier = Modifier.clickable { classDropdownExpanded = true }
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = currentClassObj.name,
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = GenesisColors.TextPrimary
-                                            )
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Icon(
-                                                Icons.Default.ArrowDropDown,
-                                                contentDescription = null,
-                                                tint = GenesisColors.TextSecondary,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    }
-                                    DropdownMenu(
-                                        expanded = classDropdownExpanded,
-                                        onDismissRequest = { classDropdownExpanded = false }
-                                    ) {
-                                        availableClasses.forEach { opt ->
-                                            DropdownMenuItem(
-                                                text = { Text(opt.name) },
-                                                onClick = {
-                                                    currentClassFilter = opt.id
-                                                    classDropdownExpanded = false
-                                                }
-                                            )
-                                        }
-                                    }
+                        val currentClassObj = availableClasses.find { it.id.equals(effectiveClassId, ignoreCase = true) }
+                            ?: selectedClass
+                        val studentClassLabel = activeStudent.classTitle.ifBlank { currentClassObj.name }
+                        if (isTeacherOrAdmin) {
+                            ClassSectionDropdownButton(
+                                selectedClass = currentClassObj,
+                                availableClasses = availableClasses,
+                                onClassSelected = { opt ->
+                                    currentClassFilter = opt.id
+                                },
+                                label = "Select Class & Section",
+                                allowClassManagement = false,
+                                allowAllOptions = true,
+                                selectedClassFilter = selectedClassFilter,
+                                selectedSectionFilter = selectedSectionFilter,
+                                onFilterChanged = { clsName, secName, matched ->
+                                    selectedClassFilter = clsName
+                                    selectedSectionFilter = secName
+                                    if (matched != null) currentClassFilter = matched.id
                                 }
-                            } else {
+                            )
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Class & Section:",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = GenesisColors.TextSecondary
+                                )
                                 Surface(
                                     color = GenesisColors.LightBlue,
                                     shape = RoundedCornerShape(8.dp),
