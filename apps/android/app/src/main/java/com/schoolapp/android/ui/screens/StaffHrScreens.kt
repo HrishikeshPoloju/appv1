@@ -123,32 +123,59 @@ private fun MyStaffProfileTab() {
     val context = LocalContext.current
     val staffList by DiscussionRepository.staffDirectory.collectAsState()
     val currentStaffId by DiscussionRepository.currentStaffId.collectAsState()
-    val me = staffList.find { it.id == currentStaffId } ?: return
+    val activeStudent by DiscussionRepository.activeStudent.collectAsState()
+    val activeSchool by DiscussionRepository.activeSchool.collectAsState()
+    val localDepartment by DiscussionRepository.staffDepartment.collectAsState()
+    val localDesignation by DiscussionRepository.staffDesignation.collectAsState()
+    val localEmployeeId by DiscussionRepository.staffEmployeeId.collectAsState()
+
+    val directoryMatch = staffList.find { it.id == currentStaffId }
+    val me = remember(
+        directoryMatch,
+        currentStaffId,
+        activeStudent,
+        localDepartment,
+        localDesignation,
+        localEmployeeId
+    ) {
+        val resolvedName = activeStudent.fullName.ifBlank { directoryMatch?.name ?: "Teacher" }
+        val resolvedDept = localDepartment.ifBlank { directoryMatch?.department.orEmpty().ifBlank { directoryMatch?.subjects.orEmpty() } }
+        val resolvedDesig = localDesignation.ifBlank { directoryMatch?.designation.orEmpty().ifBlank { "Teacher" } }
+        val resolvedPhone = activeStudent.parentPhone.ifBlank { directoryMatch?.phone.orEmpty() }
+        val resolvedEmail = activeStudent.parentEmail.ifBlank { directoryMatch?.email.orEmpty() }
+        val resolvedEmpId = localEmployeeId.ifBlank { directoryMatch?.employeeId.orEmpty() }
+        StaffMemberRecord(
+            id = currentStaffId.ifBlank { activeStudent.id },
+            name = resolvedName,
+            designation = resolvedDesig,
+            department = resolvedDept,
+            attendanceStatus = directoryMatch?.attendanceStatus ?: "Active",
+            classesAssigned = directoryMatch?.classesAssigned.orEmpty(),
+            workloadPeriodsPerWeek = directoryMatch?.workloadPeriodsPerWeek ?: 0,
+            employeeId = resolvedEmpId,
+            phone = resolvedPhone,
+            email = resolvedEmail,
+            qualification = directoryMatch?.qualification.orEmpty(),
+            joiningDate = directoryMatch?.joiningDate.orEmpty(),
+            subjects = resolvedDept
+        )
+    }
     val colleagues = staffList.filter { it.id != me.id }
     var showEditDialog by remember { mutableStateOf(false) }
-    var selectedColleague by remember { mutableStateOf<StaffMemberRecord?>(null) }
 
     if (showEditDialog) {
         EditStaffContactDialog(
             staff = me,
             onDismiss = { showEditDialog = false },
-            onSave = { phone, email, qualification ->
-                DiscussionRepository.updateStaffContactProfile(me.id, phone, email, qualification)
+            onSave = { phone, email, dept ->
+                DiscussionRepository.updateLocalStaffContactProfile(
+                    context = context,
+                    phone = phone,
+                    email = email,
+                    department = dept
+                )
                 showEditDialog = false
-                Toast.makeText(context, "Profile updated", Toast.LENGTH_SHORT).show()
-            }
-        )
-    }
-
-    selectedColleague?.let { colleague ->
-        val live = staffList.find { it.id == colleague.id } ?: colleague
-        StaffProfileDetailDialog(
-            staff = live,
-            onDismiss = { selectedColleague = null },
-            onCall = {
-                if (live.phone.isNotBlank()) {
-                    context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${live.phone}")))
-                }
+                Toast.makeText(context, "Profile updated locally", Toast.LENGTH_SHORT).show()
             }
         )
     }
@@ -162,13 +189,20 @@ private fun MyStaffProfileTab() {
             Spacer(modifier = Modifier.height(16.dp))
         }
         item {
-            // Show ONLY the details provided by the teacher at login time
+            // Show ONLY the details provided by the teacher at login time (100% local, no API/cloud calls)
             SectionCard(title = "My Details") {
                 ProfileRow(Icons.Default.Person, "Full Name", me.name.ifBlank { "—" })
-                ProfileRow(Icons.Default.MenuBook, "Subject / Dept", me.department.ifBlank { me.subjects.ifBlank { "—" } })
+                if (activeSchool.name.isNotBlank()) {
+                    ProfileRow(Icons.Default.School, "School", activeSchool.name)
+                }
+                ProfileRow(Icons.Default.Badge, "Role", me.designation.ifBlank { "Teacher" })
+                ProfileRow(Icons.Default.MenuBook, "Department / Subject", me.department.ifBlank { me.subjects.ifBlank { "—" } })
                 ProfileRow(Icons.Default.Phone, "Mobile", me.phone.ifBlank { "—" })
                 if (me.email.isNotBlank()) {
                     ProfileRow(Icons.Default.Email, "Email", me.email)
+                }
+                if (me.employeeId.isNotBlank()) {
+                    ProfileRow(Icons.Default.Numbers, "Employee ID", me.employeeId)
                 }
             }
             Spacer(modifier = Modifier.height(14.dp))
@@ -186,14 +220,16 @@ private fun MyStaffProfileTab() {
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("Edit Contact Details", color = GenesisColors.Primary, fontWeight = FontWeight.Bold)
             }
-            Spacer(modifier = Modifier.height(20.dp))
-            Text(
-                text = "School Teachers (${colleagues.size})",
-                fontWeight = FontWeight.Bold,
-                fontSize = 16.sp,
-                color = GenesisColors.TextPrimary
-            )
-            Spacer(modifier = Modifier.height(8.dp))
+            if (colleagues.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(20.dp))
+                Text(
+                    text = "School Teachers (${colleagues.size})",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    color = GenesisColors.TextPrimary
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+            }
         }
         // Colleagues list: Name, Subject/Department, and Present/Absent badge ONLY (non-clickable — no private details popup)
         items(colleagues, key = { it.id }) { colleague ->
@@ -257,11 +293,11 @@ private fun MyStaffProfileTab() {
 private fun EditStaffContactDialog(
     staff: StaffMemberRecord,
     onDismiss: () -> Unit,
-    onSave: (phone: String, email: String, qualification: String) -> Unit
+    onSave: (phone: String, email: String, department: String) -> Unit
 ) {
     var phone by remember { mutableStateOf(staff.phone) }
     var email by remember { mutableStateOf(staff.email) }
-    var qualification by remember { mutableStateOf(staff.qualification) }
+    var department by remember { mutableStateOf(staff.department.ifBlank { staff.subjects }) }
     val phoneValid = phone.filter { it.isDigit() }.length >= 10
 
     Dialog(onDismissRequest = onDismiss) {
@@ -276,7 +312,7 @@ private fun EditStaffContactDialog(
                 OutlinedTextField(
                     value = phone,
                     onValueChange = { phone = it },
-                    label = { Text("Phone") },
+                    label = { Text("Mobile") },
                     singleLine = true,
                     isError = !phoneValid,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
@@ -293,9 +329,9 @@ private fun EditStaffContactDialog(
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 OutlinedTextField(
-                    value = qualification,
-                    onValueChange = { qualification = it },
-                    label = { Text("Qualification") },
+                    value = department,
+                    onValueChange = { department = it },
+                    label = { Text("Department / Subject") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -305,7 +341,7 @@ private fun EditStaffContactDialog(
                         Text("Cancel", color = GenesisColors.TextPrimary)
                     }
                     Button(
-                        onClick = { onSave(phone, email, qualification) },
+                        onClick = { onSave(phone, email, department) },
                         enabled = phoneValid,
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(containerColor = GenesisColors.Primary)

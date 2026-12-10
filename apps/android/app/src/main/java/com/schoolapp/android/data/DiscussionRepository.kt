@@ -1098,7 +1098,17 @@ object DiscussionRepository {
                     val branding = parseSchoolBranding(data?.optJSONObject("school"))
                     persistSchoolBranding(context, branding)
                     val userObj = data?.optJSONObject("user")
-                    applyAuthenticatedUserSession(context, userObj, role, branding, token, scope)
+                    applyAuthenticatedUserSession(
+                        context = context,
+                        userObj = userObj,
+                        role = role,
+                        branding = branding,
+                        token = token,
+                        scope = scope,
+                        fallbackDepartment = department.trim(),
+                        fallbackDesignation = designation.trim(),
+                        fallbackEmployeeId = employeeId.trim()
+                    )
                     withContext(Dispatchers.Main) {
                         onResult(true, json.optString("message", "Account created successfully"))
                     }
@@ -1192,7 +1202,13 @@ object DiscussionRepository {
             .remove("parent_phone")
             .remove("parent_email")
             .remove("address")
+            .remove("staff_department")
+            .remove("staff_designation")
+            .remove("staff_employee_id")
             .apply()
+        staffDepartment.value = ""
+        staffDesignation.value = ""
+        staffEmployeeId.value = ""
         _homeNotices.value = emptyList()
         lastLoadedHomeClassId = null
         currentRole.value = AppRole.STUDENT
@@ -1205,19 +1221,33 @@ object DiscussionRepository {
         role: AppRole,
         branding: SchoolBranding,
         token: String,
-        scope: CoroutineScope
+        scope: CoroutineScope,
+        fallbackDepartment: String = "",
+        fallbackDesignation: String = "",
+        fallbackEmployeeId: String = ""
     ) {
         val uid = userObj?.optString("id", "").orEmpty().ifBlank { "usr-${System.currentTimeMillis()}" }
         val fullName = userObj?.optString("full_name", "User").orEmpty()
         val className = userObj?.optString("class_name", "Class 10").orEmpty().ifBlank { "Class 10" }
         val section = userObj?.optString("section", "A").orEmpty().ifBlank { "A" }
         val parentPhone = userObj?.optString("parent_phone", userObj.optString("phone", "")).orEmpty()
-        val parentEmail = userObj?.optString("parent_email", "").orEmpty()
+        val parentEmail = userObj?.optString("parent_email", userObj.optString("email", "")).orEmpty()
         val address = userObj?.optString("address", "").orEmpty()
         val studentCode = userObj?.optString("student_code", "").orEmpty()
         val rollNo = userObj?.optString("roll_no", "").orEmpty()
+        val dept = userObj?.optString("department", "").orEmpty().ifBlank { fallbackDepartment }
+        val desig = userObj?.optString("designation", "").orEmpty().ifBlank {
+            fallbackDesignation.ifBlank { if (role == AppRole.ADMIN) "Administrator" else if (role == AppRole.TEACHER) "Teacher" else "" }
+        }
+        val empId = userObj?.optString("employee_id", "").orEmpty().ifBlank { fallbackEmployeeId }
 
         currentRole.value = role
+        staffDepartment.value = dept
+        staffDesignation.value = desig
+        staffEmployeeId.value = empId
+        if (role == AppRole.TEACHER || role == AppRole.ADMIN) {
+            currentStaffId.value = uid
+        }
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
             .putBoolean("is_logged_in", true)
             .putBoolean("role_auth_v2", true)
@@ -1233,6 +1263,9 @@ object DiscussionRepository {
             .putString("parent_phone", parentPhone)
             .putString("parent_email", parentEmail)
             .putString("address", address)
+            .putString("staff_department", dept)
+            .putString("staff_designation", desig)
+            .putString("staff_employee_id", empId)
             .apply()
 
         val resolvedClassId = userObj?.optString("class_id", "").orEmpty().ifBlank { buildCanonicalClassId(className, section) }
@@ -2603,6 +2636,34 @@ object DiscussionRepository {
 
     // The staff member signed in on this device when in Teacher / Staff mode
     val currentStaffId = MutableStateFlow("stf-3")
+    val staffDepartment = MutableStateFlow("")
+    val staffDesignation = MutableStateFlow("")
+    val staffEmployeeId = MutableStateFlow("")
+
+    fun updateLocalStaffContactProfile(
+        context: Context,
+        phone: String,
+        email: String,
+        department: String
+    ) {
+        val cleanPhone = phone.trim()
+        val cleanEmail = email.trim()
+        val cleanDept = department.trim()
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString("parent_phone", cleanPhone)
+            .putString("parent_email", cleanEmail)
+            .putString("staff_department", cleanDept)
+            .apply()
+        staffDepartment.value = cleanDept
+        activeStudent.value = activeStudent.value.copy(
+            parentPhone = cleanPhone,
+            parentEmail = cleanEmail
+        )
+        val staffId = currentStaffId.value
+        _staffDirectory.value = _staffDirectory.value.map { s ->
+            if (s.id == staffId) s.copy(phone = cleanPhone, email = cleanEmail, department = cleanDept, subjects = cleanDept) else s
+        }
+    }
 
     // Staff Attendance Register (Today + recent history)
     private val initialStaffAttendance = listOf(
@@ -2792,6 +2853,12 @@ object DiscussionRepository {
         val address = prefs.getString("address", "Beeramguda, Hyderabad") ?: "Beeramguda, Hyderabad"
         val classId = prefs.getString("class_id", buildCanonicalClassId(className, section))
             ?: buildCanonicalClassId(className, section)
+        staffDepartment.value = prefs.getString("staff_department", "") ?: ""
+        staffDesignation.value = prefs.getString("staff_designation", "") ?: ""
+        staffEmployeeId.value = prefs.getString("staff_employee_id", "") ?: ""
+        if (currentRole.value == AppRole.TEACHER || currentRole.value == AppRole.ADMIN) {
+            currentStaffId.value = studentId
+        }
         _isSiblingsFormSubmitted.value = prefs.getBoolean("siblings_form_submitted", false)
 
         applyStudentSessionLocally(

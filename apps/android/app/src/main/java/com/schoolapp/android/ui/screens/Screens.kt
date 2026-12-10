@@ -4550,7 +4550,10 @@ fun FormsScreen(
                                 Text(
                                     text = when (currentRole) {
                                         AppRole.ADMIN -> "${activeSchool.name} • ${selectedClass.name}"
-                                        AppRole.TEACHER -> "${meStaff?.name ?: "Faculty Member"} • ${meStaff?.designation ?: selectedClass.name}"
+                                        AppRole.TEACHER -> {
+                                            val teacherDisplayName = activeStudent.fullName.ifBlank { meStaff?.name ?: "Faculty Member" }
+                                            "$teacherDisplayName • ${meStaff?.designation?.ifBlank { selectedClass.name } ?: selectedClass.name}"
+                                        }
                                         else -> "${activeStudent.fullName} • ${activeStudent.classTitle}"
                                     },
                                     fontSize = 12.sp,
@@ -4633,30 +4636,6 @@ fun FormsScreen(
                                 icon = Icons.Rounded.HowToReg,
                                 useSimpleVectorIcon = true,
                                 onClick = { subRoute = FormsSubRoute.ROLL_CALL }
-                            )
-                            ServiceMenuCard(
-                                title = "Classes, Promotion & Section Data Cleanup",
-                                subtitle = "Create classes/sections, promote students & manage old section data",
-                                icon = Icons.Rounded.DomainAdd,
-                                useSimpleVectorIcon = true,
-                                isSecondaryAccent = true,
-                                onClick = { subRoute = FormsSubRoute.CLASS_MANAGER }
-                            )
-                            ServiceMenuCard(
-                                title = "Holiday Calendar Publisher",
-                                subtitle = "Declare Total School, Class-specific or Section-specific holidays",
-                                icon = Icons.Rounded.CalendarMonth,
-                                useSimpleVectorIcon = true,
-                                isSecondaryAccent = true,
-                                onClick = { subRoute = FormsSubRoute.CALENDAR }
-                            )
-                            ServiceMenuCard(
-                                title = "Service Request Approvals",
-                                subtitle = "Review and approve pending classroom requests",
-                                icon = Icons.Rounded.FactCheck,
-                                useSimpleVectorIcon = true,
-                                isSecondaryAccent = true,
-                                onClick = { subRoute = FormsSubRoute.ADMIN_REVIEW }
                             )
                         }
                     } else if (currentRole == AppRole.ADMIN) {
