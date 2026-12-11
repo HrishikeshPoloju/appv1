@@ -3325,19 +3325,30 @@ fun AssignmentsAndProjectsScreen(onBack: () -> Unit) {
             },
             properties = androidx.compose.ui.window.DialogProperties(
                 usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = true
+                decorFitsSystemWindows = false
             )
         ) {
             Scaffold(
                 containerColor = GenesisColors.Background,
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .imePadding(),
                 topBar = {
-                    SubScreenTopBar(
-                        title = if (editingItem != null) "Edit Assignment" else "New Assignment / Project",
-                        onBack = {
-                            showAddDialog = false
-                            showModifyDialog = null
-                        }
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(LocalSchoolBrand.current.headerStart)
+                            .statusBarsPadding()
+                    ) {
+                        SubScreenTopBar(
+                            title = if (editingItem != null) "Edit Assignment" else "New Assignment / Project",
+                            onBack = {
+                                showAddDialog = false
+                                showModifyDialog = null
+                            }
+                        )
+                    }
                 },
                 bottomBar = {
                     Surface(
@@ -3348,6 +3359,7 @@ fun AssignmentsAndProjectsScreen(onBack: () -> Unit) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .navigationBarsPadding()
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
@@ -3641,6 +3653,8 @@ fun AssignmentsAndProjectsScreen(onBack: () -> Unit) {
                             )
                         }
                     }
+
+                    Spacer(modifier = Modifier.height(16.dp))
                 }
             }
         }
