@@ -2011,7 +2011,7 @@ fun MyClassScreen(
             var fabExpanded by remember { mutableStateOf(true) }
             LaunchedEffect(selectedSectionTab) {
                 fabExpanded = true
-                kotlinx.coroutines.delay(5_000L)
+                kotlinx.coroutines.delay(3_000L)
                 fabExpanded = false
             }
 

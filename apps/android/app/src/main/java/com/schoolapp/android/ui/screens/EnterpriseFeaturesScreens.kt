@@ -2656,6 +2656,7 @@ fun AssignmentsAndProjectsScreen(onBack: () -> Unit) {
         }
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -3318,99 +3319,32 @@ fun AssignmentsAndProjectsScreen(onBack: () -> Unit) {
             )
         }
 
-        Dialog(
-            onDismissRequest = {
-                showAddDialog = false
-                showModifyDialog = null
-            },
-            properties = androidx.compose.ui.window.DialogProperties(
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false
-            )
+        BackHandler {
+            showAddDialog = false
+            showModifyDialog = null
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(GenesisColors.Background)
         ) {
-            Scaffold(
-                containerColor = GenesisColors.Background,
-                contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .imePadding(),
-                topBar = {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(LocalSchoolBrand.current.headerStart)
-                            .statusBarsPadding()
-                    ) {
-                        SubScreenTopBar(
-                            title = if (editingItem != null) "Edit Assignment" else "New Assignment / Project",
-                            onBack = {
-                                showAddDialog = false
-                                showModifyDialog = null
-                            }
-                        )
-                    }
-                },
-                bottomBar = {
-                    Surface(
-                        color = Color.White,
-                        shadowElevation = 8.dp,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .navigationBarsPadding()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = {
-                                    showAddDialog = false
-                                    showModifyDialog = null
-                                },
-                                shape = RoundedCornerShape(14.dp),
-                                border = BorderStroke(1.dp, GenesisColors.Border),
-                                modifier = Modifier
-                                    .weight(0.85f)
-                                    .height(50.dp)
-                            ) {
-                                Text("Cancel", color = GenesisColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                            }
-                            Button(
-                                onClick = {
-                                    if (title.isBlank()) {
-                                        Toast.makeText(context, "Please enter a title", Toast.LENGTH_SHORT).show()
-                                        return@Button
-                                    }
-                                    showConfirmAssign = true
-                                },
-                                shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = GenesisColors.Primary),
-                                modifier = Modifier
-                                    .weight(1.65f)
-                                    .height(50.dp)
-                            ) {
-                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = if (editingItem != null) "Update Assignment" else "Publish Assignment",
-                                    color = Color.White,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 14.5.sp
-                                )
-                            }
-                        }
-                    }
+            SubScreenTopBar(
+                title = if (editingItem != null) "Edit Assignment" else "New Assignment / Project",
+                onBack = {
+                    showAddDialog = false
+                    showModifyDialog = null
                 }
-            ) { innerPadding ->
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
+            )
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
                     // Card 1: Type & Title
                     Card(
                         colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -3654,7 +3588,58 @@ fun AssignmentsAndProjectsScreen(onBack: () -> Unit) {
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
+
+                // Always-visible bottom action bar pinned cleanly above the app bottom nav
+                Surface(
+                    color = Color.White,
+                    shadowElevation = 8.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                showAddDialog = false
+                                showModifyDialog = null
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, GenesisColors.Border),
+                            modifier = Modifier
+                                .weight(0.85f)
+                                .height(50.dp)
+                        ) {
+                            Text("Cancel", color = GenesisColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        }
+                        Button(
+                            onClick = {
+                                if (title.isBlank()) {
+                                    Toast.makeText(context, "Please enter a title", Toast.LENGTH_SHORT).show()
+                                    return@Button
+                                }
+                                showConfirmAssign = true
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = GenesisColors.Primary),
+                            modifier = Modifier
+                                .weight(1.65f)
+                                .height(50.dp)
+                        ) {
+                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (editingItem != null) "Update Assignment" else "Publish Assignment",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.5.sp
+                            )
+                        }
+                    }
                 }
             }
         }
