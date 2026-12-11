@@ -2008,6 +2008,13 @@ fun MyClassScreen(
             )
         }
         MyClassSubRoute.MAIN -> {
+            var fabExpanded by remember { mutableStateOf(true) }
+            LaunchedEffect(selectedSectionTab) {
+                fabExpanded = true
+                kotlinx.coroutines.delay(10_000L)
+                fabExpanded = false
+            }
+
             Scaffold(
                 containerColor = GenesisColors.Background,
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -2015,19 +2022,21 @@ fun MyClassScreen(
                     if (selectedSectionTab == 0) {
                         ExtendedFloatingActionButton(
                             onClick = { subRoute = MyClassSubRoute.ASK_DOUBT },
+                            expanded = fabExpanded,
                             containerColor = GenesisColors.Primary,
                             contentColor = Color.White,
                             shape = RoundedCornerShape(999.dp),
-                            icon = { Icon(Icons.Default.Add, contentDescription = null, tint = Color.White) },
+                            icon = { Icon(Icons.Default.Add, contentDescription = "Ask Doubt", tint = Color.White) },
                             text = { Text("Ask Doubt", color = Color.White, fontWeight = FontWeight.Bold) }
                         )
                     } else if (selectedSectionTab == 1 && (currentRole == AppRole.TEACHER || currentRole == AppRole.ADMIN)) {
                         ExtendedFloatingActionButton(
                             onClick = { subRoute = MyClassSubRoute.UPLOAD_NOTES },
-                            containerColor = GenesisColors.ClassroomPurple,
+                            expanded = fabExpanded,
+                            containerColor = GenesisColors.Primary,
                             contentColor = Color.White,
                             shape = RoundedCornerShape(999.dp),
-                            icon = { Icon(Icons.Default.Add, contentDescription = null, tint = Color.White) },
+                            icon = { Icon(Icons.Default.Add, contentDescription = "Upload Notes", tint = Color.White) },
                             text = { Text("Upload Notes", color = Color.White, fontWeight = FontWeight.Bold) }
                         )
                     }

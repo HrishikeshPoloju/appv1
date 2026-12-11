@@ -2640,6 +2640,8 @@ fun AssignmentsAndProjectsScreen(onBack: () -> Unit) {
     var showAddDialog by remember { mutableStateOf(false) }
     var showModifyDialog by remember { mutableStateOf<HomeworkItem?>(null) }
     var showDeadlineDialog by remember { mutableStateOf<HomeworkItem?>(null) }
+    var showDeleteDialog by remember { mutableStateOf<HomeworkItem?>(null) }
+    var deleteConfirmInput by remember { mutableStateOf("") }
 
     // Filtered items
     val filteredList = remember(homeworkList, matchingClassIds, selectedTab) {
@@ -2972,25 +2974,43 @@ fun AssignmentsAndProjectsScreen(onBack: () -> Unit) {
                             if (isTeacherOrAdmin) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     OutlinedButton(
                                         onClick = { showDeadlineDialog = item },
                                         modifier = Modifier.weight(1f).height(38.dp),
-                                        shape = RoundedCornerShape(8.dp)
+                                        shape = RoundedCornerShape(8.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                                     ) {
-                                        Icon(Icons.Default.Schedule, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Default.Schedule, contentDescription = null, modifier = Modifier.size(15.dp))
                                         Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Modify Deadline", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        Text("Deadline", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                                     }
                                     OutlinedButton(
                                         onClick = { showModifyDialog = item },
                                         modifier = Modifier.weight(1f).height(38.dp),
-                                        shape = RoundedCornerShape(8.dp)
+                                        shape = RoundedCornerShape(8.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                                     ) {
-                                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(15.dp))
                                         Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Edit Details", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        Text("Edit", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            deleteConfirmInput = ""
+                                            showDeleteDialog = item
+                                        },
+                                        modifier = Modifier.height(38.dp),
+                                        shape = RoundedCornerShape(8.dp),
+                                        border = BorderStroke(1.dp, GenesisColors.Emergency.copy(alpha = 0.6f)),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = GenesisColors.Emergency),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+                                    ) {
+                                        Icon(Icons.Default.DeleteOutline, contentDescription = "Delete", modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(3.dp))
+                                        Text("Delete", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                                     }
                                 }
                             } else {
@@ -3031,6 +3051,90 @@ fun AssignmentsAndProjectsScreen(onBack: () -> Unit) {
                 }
             }
         }
+    }
+
+    // Strict "Type DELETE" Confirmation Popup before deleting an Assignment or Project
+    showDeleteDialog?.let { targetItem ->
+        val isDeleteConfirmed = deleteConfirmInput.trim().equals("delete", ignoreCase = true)
+        AlertDialog(
+            onDismissRequest = {
+                showDeleteDialog = null
+                deleteConfirmInput = ""
+            },
+            containerColor = Color.White,
+            shape = RoundedCornerShape(20.dp),
+            icon = {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .background(Color(0xFFFEE2E2), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Default.DeleteForever, contentDescription = null, tint = GenesisColors.Emergency)
+                }
+            },
+            title = {
+                Text(
+                    text = "Delete ${targetItem.projectType.ifBlank { "Assignment" }}?",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp,
+                    color = GenesisColors.Emergency
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "You are about to permanently delete \"${targetItem.title}\".",
+                        fontSize = 13.sp,
+                        color = GenesisColors.TextSecondary,
+                        lineHeight = 19.sp
+                    )
+                    Text(
+                        text = "Type DELETE below to confirm:",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = GenesisColors.TextPrimary
+                    )
+                    OutlinedTextField(
+                        value = deleteConfirmInput,
+                        onValueChange = { deleteConfirmInput = it },
+                        placeholder = { Text("Type DELETE") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        DiscussionRepository.deleteHomework(targetItem.id)
+                        Toast.makeText(context, "Deleted \"${targetItem.title}\"", Toast.LENGTH_SHORT).show()
+                        showDeleteDialog = null
+                        deleteConfirmInput = ""
+                    },
+                    enabled = isDeleteConfirmed,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = GenesisColors.Emergency,
+                        disabledContainerColor = Color(0xFFFCA5A5)
+                    )
+                ) {
+                    Text("Delete", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = {
+                        showDeleteDialog = null
+                        deleteConfirmInput = ""
+                    },
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("Cancel", color = GenesisColors.TextPrimary)
+                }
+            }
+        )
     }
 
     // Dialog: Modify Deadline Date
