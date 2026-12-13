@@ -33,6 +33,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -3131,44 +3133,44 @@ fun ProudParentWhatsAppStatusAndQrScreen(
         livePct >= 71.0 -> "B1"
         else -> "B2"
     }
-    val topSubject = examResults.maxByOrNull { it.marksObtained }
-    val referralLeadsCount = enquiries.count {
-        it.source.contains("Referral", ignoreCase = true) || it.source.contains("QR", ignoreCase = true)
+    val activeSchool by DiscussionRepository.activeSchool.collectAsState()
+    val schoolDisplayName = activeSchool.name.ifBlank { "My School" }
+    val avatarVersion by DiscussionRepository.localAvatarVersion.collectAsState()
+    val localPhotoFile = remember(student.id, student.studentCode) {
+        getLocalStudentPhotoFile(context, student)
     }
+    val localBitmap = remember(localPhotoFile.absolutePath, avatarVersion) {
+        if (localPhotoFile.exists() && localPhotoFile.length() > 0L) {
+            runCatching { android.graphics.BitmapFactory.decodeFile(localPhotoFile.absolutePath) }.getOrNull()
+        } else null
+    }
+    val topSubject = examResults.maxByOrNull { it.marksObtained }
 
-    val templates = remember(student.fullName, student.classTitle, totalObtained, totalMax) {
+    val templates = remember(student.fullName, student.classTitle, totalObtained, totalMax, schoolDisplayName) {
         listOf(
             ProudParentCardTemplate(
                 id = "honour_roll",
-                chipLabel = "🏆 Class Rank & Marks",
-                badgeTitle = "TERM-1 HONOUR ROLL • CLASS TOP 3 RANK",
-                headline = "${student.fullName} (${student.classTitle})",
-                metricHighlight = "${"%.1f".format(livePct)}% ($totalObtained/$totalMax) • Grade $liveGrade Distinction",
-                quoteLine = "So proud of ${student.firstName}'s Term-1 Rank & ${topSubject?.subject ?: "Maths"} score (${topSubject?.marksObtained ?: 98}/100) at Genesis School Beeramguda!"
+                chipLabel = "🏆 Marks & Distinction",
+                badgeTitle = "PROUD PARENT • ACADEMIC EXCELLENCE",
+                headline = student.fullName,
+                metricHighlight = "${"%.1f".format(livePct)}% ($totalObtained/$totalMax) • Grade $liveGrade",
+                quoteLine = "So proud of ${student.firstName}'s achievement in ${topSubject?.subject ?: "academics"} at $schoolDisplayName!"
             ),
             ProudParentCardTemplate(
                 id = "star_attendance",
-                chipLabel = "🌟 94.2% Star Attendance",
-                badgeTitle = "STAR PUNCTUALITY & CONSISTENCY AWARD",
-                headline = "${student.fullName} (${student.classTitle})",
-                metricHighlight = "94.2% Attendance • 100% Homework Mastery",
-                quoteLine = "Discipline + daily progress tracking at Genesis School keeps our child ahead every single day!"
+                chipLabel = "🌟 Star Attendance",
+                badgeTitle = "STAR PUNCTUALITY & CONSISTENCY",
+                headline = student.fullName,
+                metricHighlight = "94.2% Attendance • Consistent Performer",
+                quoteLine = "Consistency and daily progress at $schoolDisplayName make us proud every single day!"
             ),
             ProudParentCardTemplate(
                 id = "olympiad_scholar",
                 chipLabel = "🚀 Subject Topper",
-                badgeTitle = "SUBJECT TOPPER & STEM SCHOLAR",
-                headline = "${student.fullName} (${student.classTitle})",
-                metricHighlight = "${topSubject?.subject ?: "Mathematics"} Topper: ${topSubject?.marksObtained ?: 98}/${topSubject?.maxMarks ?: 100} (Grade ${topSubject?.grade ?: "A1"})",
-                quoteLine = "Zero-doubt classroom + CBSE board clarity at Genesis School Beeramguda!"
-            ),
-            ProudParentCardTemplate(
-                id = "admissions_ambassador",
-                chipLabel = "🎓 Admissions Pass",
-                badgeTitle = "OFFICIAL PARENT ADMISSIONS AMBASSADOR",
-                headline = "Parent of ${student.fullName} (${student.classTitle})",
-                metricHighlight = "Scan QR for Priority Campus Tour + ₹5,000 Fee Waiver",
-                quoteLine = "Admissions Open for AY 2026–27 at Genesis School Beeramguda. Scan our family QR below!"
+                badgeTitle = "SUBJECT TOPPER & SCHOLAR",
+                headline = student.fullName,
+                metricHighlight = "${topSubject?.subject ?: "Mathematics"}: ${topSubject?.marksObtained ?: 98}/${topSubject?.maxMarks ?: 100} (Grade ${topSubject?.grade ?: "A1"})",
+                quoteLine = "Celebrating ${student.firstName}'s hard work and brilliance at $schoolDisplayName!"
             )
         )
     }
@@ -3181,7 +3183,7 @@ fun ProudParentWhatsAppStatusAndQrScreen(
             .background(GenesisColors.Background)
     ) {
         SubScreenTopBar(
-            title = "Proud Parent Status Card & QR",
+            title = "Proud Parent Status Card",
             onBack = onBack
         )
 
@@ -3191,64 +3193,9 @@ fun ProudParentWhatsAppStatusAndQrScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp)
         ) {
-            // 1. ROI & Referral Impact Banner
-            Card(
-                colors = CardDefaults.cardColors(containerColor = Color(0xFFECFDF5)),
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, Color(0xFF10B981)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "ORGANIC ADMISSIONS GROWTH ENGINE",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color(0xFF047857)
-                        )
-                        Text(
-                            text = "Share your child's achievement card to WhatsApp Status. When friends scan the Referral QR, both families get ₹5,000 fee scholarship!",
-                            fontSize = 11.sp,
-                            color = Color(0xFF065F46),
-                            lineHeight = 16.sp
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Surface(
-                        color = Color(0xFF047857),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                text = "$referralLeadsCount Leads",
-                                color = Color.White,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                            Text(
-                                text = "In CRM",
-                                color = Color(0xFFA7F3D0),
-                                fontSize = 9.sp
-                            )
-                        }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // 2. Achievement Template Selector
+            // 1. Achievement Template Selector
             Text(
-                text = "1. Choose Proud Parent Status Card Theme",
+                text = "Choose Achievement Theme",
                 fontWeight = FontWeight.Bold,
                 fontSize = 13.sp,
                 color = GenesisColors.TextPrimary
@@ -3272,12 +3219,12 @@ fun ProudParentWhatsAppStatusAndQrScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // 3. LIVE BRANDED WHATSAPP STATUS CARD PREVIEW (Meteor Black + Royal Gold + Scannable QR)
+            // 2. PREMIUM BRANDED WHATSAPP STATUS CARD (Local Student Photo + Marks & Achievements)
             Card(
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(containerColor = GenesisColors.MeteorBlack),
                 border = BorderStroke(2.dp, Color(0xFFF59E0B)),
-                elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -3286,22 +3233,22 @@ fun ProudParentWhatsAppStatusAndQrScreen(
                         .background(
                             Brush.verticalGradient(
                                 listOf(
-                                    GenesisColors.MeteorBlack,
-                                    Color(0xFF172554),
-                                    GenesisColors.MeteorBlack
+                                    Color(0xFF0F172A),
+                                    Color(0xFF1E3A8A),
+                                    Color(0xFF0F172A)
                                 )
                             )
                         )
-                        .padding(18.dp),
+                        .padding(22.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // Top School Crest & Verified Badge
+                    // Top School Header & Verified Badge
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                             Box(
                                 modifier = Modifier
                                     .size(34.dp)
@@ -3311,27 +3258,29 @@ fun ProudParentWhatsAppStatusAndQrScreen(
                                 Icon(
                                     Icons.Default.EmojiEvents,
                                     contentDescription = null,
-                                    tint = GenesisColors.MeteorBlack,
+                                    tint = Color(0xFF0F172A),
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
                             Spacer(modifier = Modifier.width(8.dp))
                             Column {
                                 Text(
-                                    text = "GENESIS SCHOOL BEERAMGUDA",
+                                    text = schoolDisplayName.uppercase(),
                                     color = Color.White,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = 0.5.sp
+                                    letterSpacing = 0.5.sp,
+                                    maxLines = 1
                                 )
                                 Text(
-                                    text = "CBSE Smart Campus • Proud Parent Status Card",
+                                    text = "Proud Parent Status Card",
                                     color = Color(0xFFFCD34D),
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
                         }
+                        Spacer(modifier = Modifier.width(6.dp))
                         Surface(
                             color = Color(0xFF14532D),
                             shape = RoundedCornerShape(999.dp),
@@ -3343,6 +3292,35 @@ fun ProudParentWhatsAppStatusAndQrScreen(
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(18.dp))
+
+                    // Student Local Profile Photo (100% local phone storage, zero cloud storage)
+                    Box(
+                        modifier = Modifier
+                            .size(104.dp)
+                            .background(Color(0xFFF59E0B), CircleShape)
+                            .padding(3.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFE2E8F0)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (localBitmap != null) {
+                            Image(
+                                bitmap = localBitmap.asImageBitmap(),
+                                contentDescription = student.fullName,
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize().clip(CircleShape)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.Person,
+                                contentDescription = "Student Photo",
+                                tint = Color(0xFF94A3B8),
+                                modifier = Modifier.size(56.dp)
                             )
                         }
                     }
@@ -3364,173 +3342,89 @@ fun ProudParentWhatsAppStatusAndQrScreen(
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
                     Text(
-                        text = selectedTemplate.headline,
+                        text = student.fullName,
                         color = Color.White,
-                        fontSize = 20.sp,
+                        fontSize = 22.sp,
                         fontWeight = FontWeight.ExtraBold,
                         textAlign = TextAlign.Center
                     )
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
                     Text(
-                        text = selectedTemplate.metricHighlight,
-                        color = GenesisColors.SkyAccent,
+                        text = student.classTitle,
+                        color = Color(0xFF93C5FD),
                         fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         textAlign = TextAlign.Center
                     )
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Surface(
+                        color = Color.White.copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = selectedTemplate.metricHighlight,
+                            color = Color(0xFF86EFAC),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
 
                     Text(
                         text = "\"${selectedTemplate.quoteLine}\"",
                         color = Color(0xFFE2E8F0),
-                        fontSize = 12.sp,
+                        fontSize = 12.5.sp,
                         textAlign = TextAlign.Center,
-                        lineHeight = 17.sp
+                        lineHeight = 18.sp
                     )
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
 
-                    // White Referral QR Code Box inside the Status Card
-                    Surface(
-                        color = Color.White,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            // Crisp Deterministic Scannable-Style QR Code Canvas
-                            ReferralQrCodeBox(
-                                seed = referralCode,
-                                modifier = Modifier.size(92.dp)
-                            )
-
-                            Spacer(modifier = Modifier.width(12.dp))
-
-                            Column(modifier = Modifier.weight(1f)) {
-                                Surface(
-                                    color = Color(0xFFFEF3C7),
-                                    shape = RoundedCornerShape(6.dp)
-                                ) {
-                                    Text(
-                                        text = "🎁 ₹5,000 FEE SCHOLARSHIP PASS",
-                                        color = Color(0xFFB45309),
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "Scan for Priority Admission",
-                                    color = GenesisColors.MeteorBlack,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
-                                Text(
-                                    text = "Referral Code: $referralCode",
-                                    color = GenesisColors.Primary,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
-                                Text(
-                                    text = "AY 2026-27 • Nursery to Class 10",
-                                    color = GenesisColors.TextSecondary,
-                                    fontSize = 10.sp
-                                )
-                            }
-                        }
-                    }
+                    Text(
+                        text = "Proudly powered by $schoolDisplayName",
+                        color = Color(0xFFFCD34D).copy(alpha = 0.85f),
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // 4. Primary Action Buttons: Share Branded PNG Image to WhatsApp Status / Copy Referral Link
+            // 3. Primary Action: Share Branded Status Card PNG to WhatsApp Status
             Button(
                 onClick = {
                     shareProudParentCardBitmapToWhatsApp(
                         context = context,
                         student = student,
+                        schoolName = schoolDisplayName,
                         template = selectedTemplate,
-                        referralCode = referralCode,
-                        referralUrl = referralUrl
+                        localStudentBitmap = localBitmap
                     )
                 },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp),
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A))
             ) {
                 Icon(Icons.Default.Share, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Share Branded Status Card + QR to WhatsApp",
+                    text = "Share Status Card to WhatsApp",
                     color = Color.White,
-                    fontSize = 13.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.ExtraBold
                 )
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedButton(
-                    onClick = {
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        clipboard.setPrimaryClip(ClipData.newPlainText("Genesis Referral Link", referralUrl))
-                        Toast.makeText(context, "Copied referral link: $referralUrl", Toast.LENGTH_SHORT).show()
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(46.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, GenesisColors.Primary)
-                ) {
-                    Icon(Icons.Default.ContentCopy, contentDescription = null, tint = GenesisColors.Primary, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Copy QR Link", color = GenesisColors.Primary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                }
-
-                Button(
-                    onClick = {
-                        val lead = DiscussionRepository.createAdmissionEnquiry(
-                            childName = "Aarav Verma (Referred by ${student.firstName})",
-                            parentName = "Vikram Verma",
-                            parentPhone = "+91 98490 ${(10000..99999).random()}",
-                            targetGrade = student.className,
-                            source = "WhatsApp Status QR ($referralCode)"
-                        )
-                        Toast.makeText(
-                            context,
-                            "QR Scan Simulated! ${lead.childName} added to Admissions CRM with code $referralCode.",
-                            Toast.LENGTH_LONG
-                        ).show()
-                        onOpenAdmissionsCrm()
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(46.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = GenesisColors.Primary)
-                ) {
-                    Icon(Icons.Default.QrCodeScanner, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Simulate QR Scan", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                }
             }
 
             Spacer(modifier = Modifier.height(24.dp))
@@ -3608,9 +3502,9 @@ private fun buildDeterministicQrMatrix(seed: String, size: Int = 21): Array<Bool
 private fun shareProudParentCardBitmapToWhatsApp(
     context: Context,
     student: StudentProfile,
+    schoolName: String,
     template: ProudParentCardTemplate,
-    referralCode: String,
-    referralUrl: String
+    localStudentBitmap: Bitmap?
 ) {
     try {
         val width = 1080
@@ -3618,9 +3512,18 @@ private fun shareProudParentCardBitmapToWhatsApp(
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = android.graphics.Canvas(bitmap)
 
-        // 1. Meteor Black Background + Royal Gold Outer Frame
+        // 1. Deep Royal Navy Background + Gold Outer Frame
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.parseColor("#0D0F14")
+            shader = android.graphics.LinearGradient(
+                0f, 0f, 0f, height.toFloat(),
+                intArrayOf(
+                    android.graphics.Color.parseColor("#0F172A"),
+                    android.graphics.Color.parseColor("#1E3A8A"),
+                    android.graphics.Color.parseColor("#0F172A")
+                ),
+                null,
+                android.graphics.Shader.TileMode.CLAMP
+            )
             style = Paint.Style.FILL
         }
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
@@ -3628,18 +3531,18 @@ private fun shareProudParentCardBitmapToWhatsApp(
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.parseColor("#F59E0B")
             style = Paint.Style.STROKE
-            strokeWidth = 10f
+            strokeWidth = 12f
         }
-        canvas.drawRoundRect(RectF(36f, 36f, width - 36f, height - 36f), 42f, 42f, borderPaint)
+        canvas.drawRoundRect(RectF(36f, 36f, width - 36f, height - 36f), 48f, 48f, borderPaint)
 
         // 2. School Header
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.WHITE
-            textSize = 42f
+            textSize = 44f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
-        canvas.drawText("GENESIS SCHOOL BEERAMGUDA", width / 2f, 130f, titlePaint)
+        canvas.drawText(schoolName.uppercase().take(34), width / 2f, 130f, titlePaint)
 
         val subHeaderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.parseColor("#FCD34D")
@@ -3647,14 +3550,57 @@ private fun shareProudParentCardBitmapToWhatsApp(
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
-        canvas.drawText("PROUD PARENT OFFICIAL ACHIEVEMENT CARD • AY 2026-27", width / 2f, 175f, subHeaderPaint)
+        canvas.drawText("PROUD PARENT OFFICIAL STATUS CARD", width / 2f, 180f, subHeaderPaint)
 
-        // 3. Achievement Badge Pill
+        // 3. Circular Student Photo (from local phone storage, zero cloud storage)
+        val cx = width / 2f
+        val cy = 370f
+        val photoRadius = 135f
+        val goldRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#F59E0B")
+            style = Paint.Style.FILL
+        }
+        canvas.drawCircle(cx, cy, photoRadius + 10f, goldRingPaint)
+
+        val avatarBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#E2E8F0")
+            style = Paint.Style.FILL
+        }
+        canvas.drawCircle(cx, cy, photoRadius, avatarBgPaint)
+
+        if (localStudentBitmap != null) {
+            val saveCount = canvas.save()
+            val clipPath = android.graphics.Path().apply {
+                addCircle(cx, cy, photoRadius, android.graphics.Path.Direction.CW)
+            }
+            canvas.clipPath(clipPath)
+            val srcSize = minOf(localStudentBitmap.width, localStudentBitmap.height)
+            val srcLeft = (localStudentBitmap.width - srcSize) / 2
+            val srcTop = (localStudentBitmap.height - srcSize) / 2
+            val srcRect = android.graphics.Rect(srcLeft, srcTop, srcLeft + srcSize, srcTop + srcSize)
+            val dstRect = RectF(cx - photoRadius, cy - photoRadius, cx + photoRadius, cy + photoRadius)
+            canvas.drawBitmap(localStudentBitmap, srcRect, dstRect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+            canvas.restoreToCount(saveCount)
+        } else {
+            val personPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.parseColor("#94A3B8")
+                style = Paint.Style.FILL
+            }
+            canvas.drawCircle(cx, cy - 34f, 44f, personPaint)
+            canvas.drawArc(RectF(cx - 80f, cy + 20f, cx + 80f, cy + 150f), 180f, 180f, true, personPaint)
+        }
+
+        // 4. Golden Achievement Pill
         val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.parseColor("#451A03")
             style = Paint.Style.FILL
         }
-        canvas.drawRoundRect(RectF(140f, 225f, width - 140f, 300f), 40f, 40f, pillPaint)
+        canvas.drawRoundRect(RectF(120f, 555f, width - 120f, 630f), 40f, 40f, pillPaint)
+        canvas.drawRoundRect(RectF(120f, 555f, width - 120f, 630f), 40f, 40f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#F59E0B")
+            style = Paint.Style.STROKE
+            strokeWidth = 3f
+        })
 
         val badgeTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.parseColor("#FDE68A")
@@ -3662,101 +3608,53 @@ private fun shareProudParentCardBitmapToWhatsApp(
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
-        canvas.drawText("★ ${template.badgeTitle} ★", width / 2f, 273f, badgeTextPaint)
+        canvas.drawText("★ ${template.badgeTitle} ★", width / 2f, 603f, badgeTextPaint)
 
-        // 4. Student Name & Metric Highlight
+        // 5. Student Name, Class & Metric Card
         val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.WHITE
-            textSize = 54f
+            textSize = 62f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
-        canvas.drawText(student.fullName, width / 2f, 400f, namePaint)
+        canvas.drawText(student.fullName, width / 2f, 735f, namePaint)
 
         val classPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.parseColor("#38BDF8")
-            textSize = 34f
+            color = android.graphics.Color.parseColor("#93C5FD")
+            textSize = 36f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
-        canvas.drawText(student.classTitle, width / 2f, 455f, classPaint)
+        canvas.drawText(student.classTitle, width / 2f, 795f, classPaint)
+
+        val metricBoxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#22FFFFFF")
+            style = Paint.Style.FILL
+        }
+        canvas.drawRoundRect(RectF(100f, 845f, width - 100f, 945f), 28f, 28f, metricBoxPaint)
 
         val metricPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.parseColor("#86EFAC")
-            textSize = 36f
+            textSize = 38f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
-        canvas.drawText(template.metricHighlight, width / 2f, 535f, metricPaint)
+        canvas.drawText(template.metricHighlight, width / 2f, 908f, metricPaint)
 
         val quotePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.parseColor("#CBD5E1")
-            textSize = 28f
+            color = android.graphics.Color.parseColor("#E2E8F0")
+            textSize = 30f
             textAlign = Paint.Align.CENTER
         }
-        canvas.drawText("\"${template.quoteLine.take(64)}\"", width / 2f, 610f, quotePaint)
-
-        // 5. White Referral QR Card at Bottom
-        val whiteBoxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.WHITE
-            style = Paint.Style.FILL
-        }
-        canvas.drawRoundRect(RectF(80f, 690f, width - 80f, 1240f), 36f, 36f, whiteBoxPaint)
-
-        // Draw QR Matrix on Left of White Box
-        val qrMatrix = buildDeterministicQrMatrix(referralCode, 21)
-        val qrLeft = 125f
-        val qrTop = 745f
-        val qrSizePx = 380f
-        val cellPx = qrSizePx / qrMatrix.size
-        val qrCellPaint = Paint().apply {
-            color = android.graphics.Color.parseColor("#0D0F14")
-            style = Paint.Style.FILL
-        }
-        for (r in qrMatrix.indices) {
-            for (c in qrMatrix[r].indices) {
-                if (qrMatrix[r][c]) {
-                    canvas.drawRect(
-                        qrLeft + c * cellPx,
-                        qrTop + r * cellPx,
-                        qrLeft + (c + 1) * cellPx + 1f,
-                        qrTop + (r + 1) * cellPx + 1f,
-                        qrCellPaint
-                    )
-                }
-            }
-        }
-
-        // Right-Side Referral Text inside White Box
-        val rightX = 545f
-        val offerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.parseColor("#B45309")
-            textSize = 26f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        }
-        canvas.drawText("₹5,000 SCHOLARSHIP PASS", rightX, 795f, offerPaint)
-
-        val scanTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.parseColor("#0D0F14")
-            textSize = 36f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        }
-        canvas.drawText("Scan QR for Priority", rightX, 855f, scanTitlePaint)
-        canvas.drawText("School Admission", rightX, 900f, scanTitlePaint)
-
-        val codePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.parseColor("#2563EB")
-            textSize = 40f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        }
-        canvas.drawText("Code: $referralCode", rightX, 980f, codePaint)
+        canvas.drawText("\"${template.quoteLine.take(58)}\"", width / 2f, 1040f, quotePaint)
 
         val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.parseColor("#475569")
-            textSize = 24f
+            color = android.graphics.Color.parseColor("#FCD34D")
+            textSize = 26f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
         }
-        canvas.drawText("Admissions Open AY 2026-27", rightX, 1045f, footerPaint)
-        canvas.drawText("Beeramguda Main Campus", rightX, 1085f, footerPaint)
+        canvas.drawText("Proudly powered by $schoolName", width / 2f, 1230f, footerPaint)
 
         val file = File(context.cacheDir, "proud_parent_card_${student.studentCode}.png")
         FileOutputStream(file).use { out ->
@@ -3768,9 +3666,8 @@ private fun shareProudParentCardBitmapToWhatsApp(
             file
         )
 
-        val shareCaption = "🏆 Proud Parent Moment at Genesis School Beeramguda!\n" +
-            "${student.fullName} (${student.classTitle}) — ${template.metricHighlight}.\n\n" +
-            "🎓 Admissions Open for AY 2026-27! Scan the QR on the card or use our Parent Referral Code *$referralCode* ($referralUrl) for a ₹5,000 Fee Scholarship!"
+        val shareCaption = "🏆 Proud Parent Moment at $schoolName!\n" +
+            "${student.fullName} (${student.classTitle}) — ${template.metricHighlight}."
 
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "image/png"
@@ -3778,9 +3675,9 @@ private fun shareProudParentCardBitmapToWhatsApp(
             putExtra(Intent.EXTRA_TEXT, shareCaption)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(intent, "Share Proud Parent Status Card & QR"))
+        context.startActivity(Intent.createChooser(intent, "Share Proud Parent Status Card"))
     } catch (e: Exception) {
-        Toast.makeText(context, "Sharing referral code $referralCode...", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "Unable to share status card", Toast.LENGTH_SHORT).show()
     }
 }
 

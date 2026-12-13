@@ -4319,7 +4319,7 @@ private fun HowItWorksStep(number: Int, text: String) {
 private enum class FormsSubRoute {
     SERVICES, FEES, TRANSPORT, PROFILE, COMPLAINT, ADMIN_REVIEW, PROUD_PARENT_QR, STAFF_HR,
     MARKS_AUTOMATION, STUDENT_CONTROL, ROLL_CALL, CALENDAR, CLASS_MANAGER, SUBSTITUTION_HUB, AI_ASSISTANT,
-    ADMIN_SIBLINGS, STUDENT_EXPLORER, PROGRAM_BANNERS, MANAGE_SUBJECTS, ADD_CLASS_SECTION
+    ADMIN_SIBLINGS, STUDENT_EXPLORER, PROGRAM_BANNERS, MANAGE_SUBJECTS, ADD_CLASS_SECTION, ADMISSION_REFERRAL
 }
 
 @Composable
@@ -4433,6 +4433,9 @@ fun FormsScreen(
         }
         FormsSubRoute.ADD_CLASS_SECTION -> {
             TeacherAddClassSectionScreen(onBack = { subRoute = FormsSubRoute.SERVICES })
+        }
+        FormsSubRoute.ADMISSION_REFERRAL -> {
+            AdmissionReferralScreen(onBack = { subRoute = FormsSubRoute.SERVICES })
         }
         FormsSubRoute.ADMIN_SIBLINGS -> {
             AdminSiblingsHubScreen(onBack = { subRoute = FormsSubRoute.SERVICES })
@@ -4721,6 +4724,14 @@ fun FormsScreen(
                                 icon = Icons.Default.CurrencyRupee,
                                 onClick = { subRoute = FormsSubRoute.FEES }
                             )
+                            ServiceMenuCard(
+                                title = "Admission Referral Drive",
+                                subtitle = "Trigger admissions referral notifications with optional custom benefit",
+                                icon = Icons.Rounded.Campaign,
+                                useSimpleVectorIcon = true,
+                                isSecondaryAccent = true,
+                                onClick = { subRoute = FormsSubRoute.ADMISSION_REFERRAL }
+                            )
                         }
                     } else {
                         item {
@@ -4737,32 +4748,25 @@ fun FormsScreen(
                                 onClick = { showAddSiblingsDialog = true }
                             )
                             ServiceMenuCard(
+                                title = "Admission Referral",
+                                subtitle = "Refer friends & neighbours for school admissions",
+                                icon = Icons.Rounded.GroupAdd,
+                                useSimpleVectorIcon = true,
+                                isSecondaryAccent = true,
+                                onClick = { subRoute = FormsSubRoute.ADMISSION_REFERRAL }
+                            )
+                            ServiceMenuCard(
+                                title = "Proud Parent Status Card",
+                                subtitle = "Share your child's marks & achievements to WhatsApp Status",
+                                icon = Icons.Rounded.EmojiEvents,
+                                useSimpleVectorIcon = true,
+                                onClick = { subRoute = FormsSubRoute.PROUD_PARENT_QR }
+                            )
+                            ServiceMenuCard(
                                 title = "Parent Helpdesk & Suggestions",
                                 subtitle = "Share concerns or suggestions directly with Principal & Administration",
                                 icon = Icons.Default.SupportAgent,
                                 onClick = { subRoute = FormsSubRoute.COMPLAINT }
-                            )
-                            ServiceMenuCard(
-                                title = "Proud Parent WhatsApp Status Card + QR",
-                                subtitle = "Share achievement card & Referral QR (Code GSB-${activeStudent.studentCode})",
-                                icon = Icons.Default.QrCode2,
-                                onClick = { subRoute = FormsSubRoute.PROUD_PARENT_QR }
-                            )
-                        }
-
-                        item {
-                            Spacer(modifier = Modifier.height(10.dp))
-                            ReferralTopCard(
-                                referralCode = "GSB-${activeStudent.studentCode}",
-                                onCopy = {
-                                    val code = "GSB-${activeStudent.studentCode}"
-                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    clipboard.setPrimaryClip(ClipData.newPlainText("School Referral Code", code))
-                                    Toast.makeText(context, "Referral code $code copied!", Toast.LENGTH_SHORT).show()
-                                },
-                                onOpenStatusCardGenerator = {
-                                    subRoute = FormsSubRoute.PROUD_PARENT_QR
-                                }
                             )
                         }
                     }

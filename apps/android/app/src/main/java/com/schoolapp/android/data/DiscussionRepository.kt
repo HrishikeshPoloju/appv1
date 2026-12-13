@@ -8114,6 +8114,132 @@ object DiscussionRepository {
         _localAvatarVersion.value = _localAvatarVersion.value + 1
     }
 
+    // ========================================================================
+    // ADMIN-TRIGGERED ADMISSION REFERRAL DRIVE (NO DEFAULT BONUS)
+    // ========================================================================
+    data class AdmissionReferralCampaign(
+        val isActive: Boolean = false,
+        val title: String = "Admissions Open",
+        val message: String = "",
+        val customBonus: String = "",
+        val academicYear: String = "AY 2026–27",
+        val triggeredAt: String = ""
+    )
+
+    data class AdmissionReferralSubmission(
+        val id: String,
+        val referredByParent: String,
+        val referredByStudent: String,
+        val friendParentName: String,
+        val childName: String,
+        val targetClass: String,
+        val phone: String,
+        val notes: String = "",
+        val createdAt: String = "Just now",
+        val status: String = "NEW"
+    )
+
+    private val _admissionReferralCampaign = MutableStateFlow(AdmissionReferralCampaign())
+    val admissionReferralCampaign: StateFlow<AdmissionReferralCampaign> = _admissionReferralCampaign.asStateFlow()
+
+    private val _admissionReferralSubmissions = MutableStateFlow<List<AdmissionReferralSubmission>>(emptyList())
+    val admissionReferralSubmissions: StateFlow<List<AdmissionReferralSubmission>> = _admissionReferralSubmissions.asStateFlow()
+
+    fun loadAdmissionReferralCampaign(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val sid = _activeSchool.value.id
+        _admissionReferralCampaign.value = AdmissionReferralCampaign(
+            isActive = prefs.getBoolean("${sid}_ref_active", false),
+            title = prefs.getString("${sid}_ref_title", "Admissions Open") ?: "Admissions Open",
+            message = prefs.getString("${sid}_ref_msg", "") ?: "",
+            customBonus = prefs.getString("${sid}_ref_bonus", "") ?: "",
+            academicYear = prefs.getString("${sid}_ref_year", "AY 2026–27") ?: "AY 2026–27",
+            triggeredAt = prefs.getString("${sid}_ref_at", "") ?: ""
+        )
+    }
+
+    fun triggerAdmissionReferralCampaign(
+        context: Context,
+        title: String,
+        message: String,
+        customBonus: String,
+        academicYear: String,
+        scope: CoroutineScope
+    ) {
+        val cleanTitle = title.trim().ifBlank { "Admissions Open" }
+        val cleanMsg = message.trim().ifBlank { "Refer friends & neighbours for upcoming school admissions." }
+        val cleanBonus = customBonus.trim()
+        val cleanYear = academicYear.trim().ifBlank { "AY 2026–27" }
+        val nowLabel = java.time.LocalDate.now().toString()
+        val campaign = AdmissionReferralCampaign(
+            isActive = true,
+            title = cleanTitle,
+            message = cleanMsg,
+            customBonus = cleanBonus,
+            academicYear = cleanYear,
+            triggeredAt = nowLabel
+        )
+        _admissionReferralCampaign.value = campaign
+        val sid = _activeSchool.value.id
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean("${sid}_ref_active", true)
+            .putString("${sid}_ref_title", cleanTitle)
+            .putString("${sid}_ref_msg", cleanMsg)
+            .putString("${sid}_ref_bonus", cleanBonus)
+            .putString("${sid}_ref_year", cleanYear)
+            .putString("${sid}_ref_at", nowLabel)
+            .apply()
+
+        // Publish into Notifications / Home Notices so parents receive the Admission Referral Form alert
+        val fullNoticeBody = buildString {
+            append(cleanMsg)
+            if (cleanBonus.isNotBlank()) {
+                append("\n\nReferral Benefit: $cleanBonus")
+            }
+            append("\n\nOpen Forms → Admission Referral to refer a friend or neighbour.")
+        }
+        postAdminNotice(
+            title = "🎓 $cleanTitle ($cleanYear)",
+            content = fullNoticeBody,
+            category = "ADMISSIONS",
+            author = "Admissions Office",
+            targetAudience = "Entire School",
+            scope = scope
+        )
+    }
+
+    fun closeAdmissionReferralCampaign(context: Context) {
+        val updated = _admissionReferralCampaign.value.copy(isActive = false)
+        _admissionReferralCampaign.value = updated
+        val sid = _activeSchool.value.id
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean("${sid}_ref_active", false)
+            .apply()
+    }
+
+    fun submitAdmissionReferral(
+        friendParentName: String,
+        childName: String,
+        targetClass: String,
+        phone: String,
+        notes: String
+    ) {
+        val student = activeStudent.value
+        val item = AdmissionReferralSubmission(
+            id = "ref-${System.currentTimeMillis()}",
+            referredByParent = student.fullName.ifBlank { "School Parent" },
+            referredByStudent = "${student.fullName} (${student.classTitle})",
+            friendParentName = friendParentName.trim(),
+            childName = childName.trim(),
+            targetClass = targetClass.trim(),
+            phone = phone.trim(),
+            notes = notes.trim(),
+            createdAt = "Just now",
+            status = "NEW"
+        )
+        _admissionReferralSubmissions.value = listOf(item) + _admissionReferralSubmissions.value
+    }
+
     fun fetchSchoolProgramsFromBackend(
         includeAll: Boolean = currentRole.value == AppRole.ADMIN,
         scope: CoroutineScope = ioScope,
