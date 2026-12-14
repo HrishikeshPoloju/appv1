@@ -781,6 +781,23 @@ fun HomeScreen(
                     AdminProfileCard(adminName = activeStudent.fullName)
                 }
 
+                // Principal's Morning Control Brief (Attendance + Absent Teachers + Pending Approvals in 1 card)
+                item {
+                    PrincipalMorningBriefCard(
+                        onOpenClassAttendance = {
+                            attendanceInitialTab = 1
+                            subRoute = HomeSubRoute.ATTENDANCE
+                        },
+                        onOpenTeacherAttendance = {
+                            staffHrInitialTab = 0
+                            subRoute = HomeSubRoute.STAFF_HR
+                        },
+                        onOpenPendingApprovals = {
+                            subRoute = HomeSubRoute.SECTION_VERIFICATION
+                        }
+                    )
+                }
+
                 // Live School Program Banners preview (or 3 default slides when none active)
                 item {
                     SchoolHeroCarousel(
@@ -1290,6 +1307,204 @@ private data class ShortcutTileData(
     val badgeText: String? = null,
     val iconRes: Int? = null
 )
+
+@Composable
+private fun PrincipalMorningBriefCard(
+    onOpenClassAttendance: () -> Unit,
+    onOpenTeacherAttendance: () -> Unit,
+    onOpenPendingApprovals: () -> Unit
+) {
+    val availableClasses by DiscussionRepository.availableClassesFlow.collectAsState()
+    val staffDirectory by DiscussionRepository.staffDirectory.collectAsState()
+    val staffLeaves by DiscussionRepository.staffLeaveRequests.collectAsState()
+    val sectionRoster by DiscussionRepository.sectionStudentRoster.collectAsState()
+
+    val absentTeachersCount = remember(staffDirectory) {
+        staffDirectory.count {
+            it.attendanceStatus.equals("Absent", ignoreCase = true) ||
+                it.attendanceStatus.equals("On Leave", ignoreCase = true) ||
+                it.attendanceStatus.equals("Not Checked In", ignoreCase = true)
+        }
+    }
+    val pendingVerifications = remember(sectionRoster) {
+        sectionRoster.count { it.verificationStatus.equals("PENDING", ignoreCase = true) }
+    }
+    val pendingLeaves = remember(staffLeaves) {
+        staffLeaves.count { it.status.equals("Pending", ignoreCase = true) }
+    }
+    val totalPendingApprovals = pendingVerifications + pendingLeaves
+    val todayLabel = remember {
+        java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("EEE, dd MMM"))
+    }
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, GenesisColors.Border),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .background(GenesisColors.LightBlue, RoundedCornerShape(8.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WbSunny,
+                            contentDescription = null,
+                            tint = GenesisColors.Primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Column {
+                        Text(
+                            text = "Morning Control Brief",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = GenesisColors.TextPrimary
+                        )
+                        Text(
+                            text = "$todayLabel • Live School Pulse",
+                            fontSize = 11.sp,
+                            color = GenesisColors.TextSecondary
+                        )
+                    }
+                }
+                Surface(
+                    color = if (totalPendingApprovals == 0 && absentTeachersCount == 0) Color(0xFFDCFCE7) else Color(0xFFFEF3C7),
+                    shape = RoundedCornerShape(999.dp)
+                ) {
+                    Text(
+                        text = if (totalPendingApprovals == 0 && absentTeachersCount == 0) "All Clear" else "Action Needed",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (totalPendingApprovals == 0 && absentTeachersCount == 0) Color(0xFF15803D) else Color(0xFFB45309),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                // 1. Class Attendance Check
+                Surface(
+                    color = Color(0xFFEFF6FF),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, Color(0xFFBFDBFE)),
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { onOpenClassAttendance() }
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "${availableClasses.size}",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = GenesisColors.Primary
+                        )
+                        Text(
+                            text = "Classes",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = GenesisColors.TextPrimary
+                        )
+                        Text(
+                            text = "Check Roll Call",
+                            fontSize = 9.5.sp,
+                            color = GenesisColors.TextSecondary,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                // 2. Absent / Not Checked-In Teachers
+                Surface(
+                    color = if (absentTeachersCount > 0) Color(0xFFFEF2F2) else Color(0xFFF0FDF4),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, if (absentTeachersCount > 0) Color(0xFFFECACA) else Color(0xFFBBF7D0)),
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { onOpenTeacherAttendance() }
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "$absentTeachersCount",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (absentTeachersCount > 0) GenesisColors.Emergency else Color(0xFF15803D)
+                        )
+                        Text(
+                            text = "Staff Away",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = GenesisColors.TextPrimary
+                        )
+                        Text(
+                            text = "View Staff",
+                            fontSize = 9.5.sp,
+                            color = GenesisColors.TextSecondary,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                // 3. Pending Approvals (Student Verifications + Staff Leaves)
+                Surface(
+                    color = if (totalPendingApprovals > 0) Color(0xFFFFFBEB) else Color(0xFFF0FDF4),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, if (totalPendingApprovals > 0) Color(0xFFFDE68A) else Color(0xFFBBF7D0)),
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { onOpenPendingApprovals() }
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "$totalPendingApprovals",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (totalPendingApprovals > 0) Color(0xFFD97706) else Color(0xFF15803D)
+                        )
+                        Text(
+                            text = "Approvals",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = GenesisColors.TextPrimary
+                        )
+                        Text(
+                            text = if (totalPendingApprovals > 0) "Review Now" else "All Done",
+                            fontSize = 9.5.sp,
+                            color = GenesisColors.TextSecondary,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun AdminShortcutTilesGrid(
