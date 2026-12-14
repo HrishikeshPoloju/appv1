@@ -3181,14 +3181,6 @@ fun ProudParentWhatsAppStatusAndQrScreen(
                 quoteLine = "Dedicated, focused, and always on time — proud of ${student.firstName} at $schoolDisplayName!"
             ),
             ProudParentCardTemplate(
-                id = "exam_distinction",
-                chipLabel = "🏅 Distinction",
-                badgeTitle = "ACADEMIC DISTINCTION AWARD",
-                headline = student.fullName,
-                metricHighlight = "Grade $liveGrade Distinction • ${"%.1f".format(livePct)}%",
-                quoteLine = "Hard work pays off! Celebrating ${student.firstName}'s exam distinction at $schoolDisplayName!"
-            ),
-            ProudParentCardTemplate(
                 id = "all_rounder",
                 chipLabel = "⭐ All-Rounder",
                 badgeTitle = "SHINING ALL-ROUNDER STAR",
