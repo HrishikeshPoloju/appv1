@@ -3146,31 +3146,55 @@ fun ProudParentWhatsAppStatusAndQrScreen(
     }
     val topSubject = examResults.maxByOrNull { it.marksObtained }
 
-    val templates = remember(student.fullName, student.classTitle, totalObtained, totalMax, schoolDisplayName) {
+    val templates = remember(student.fullName, student.classTitle, totalObtained, totalMax, schoolDisplayName, topSubject) {
         listOf(
             ProudParentCardTemplate(
-                id = "honour_roll",
-                chipLabel = "🏆 Marks & Distinction",
-                badgeTitle = "PROUD PARENT • ACADEMIC EXCELLENCE",
+                id = "class_rank",
+                chipLabel = "🏆 Class Rank",
+                badgeTitle = "CLASS RANK & HONOUR ROLL",
                 headline = student.fullName,
                 metricHighlight = "${"%.1f".format(livePct)}% ($totalObtained/$totalMax) • Grade $liveGrade",
-                quoteLine = "So proud of ${student.firstName}'s achievement in ${topSubject?.subject ?: "academics"} at $schoolDisplayName!"
+                quoteLine = "So proud of ${student.firstName}'s top class performance at $schoolDisplayName!"
+            ),
+            ProudParentCardTemplate(
+                id = "subject_topper",
+                chipLabel = "🎯 Subject Topper",
+                badgeTitle = "${(topSubject?.subject ?: "MATHEMATICS").uppercase()} TOPPER",
+                headline = student.fullName,
+                metricHighlight = "${topSubject?.subject ?: "Mathematics"}: ${topSubject?.marksObtained ?: 98}/${topSubject?.maxMarks ?: 100} (Grade ${topSubject?.grade ?: "A1"})",
+                quoteLine = "Celebrating ${student.firstName}'s outstanding score in ${topSubject?.subject ?: "Mathematics"} at $schoolDisplayName!"
             ),
             ProudParentCardTemplate(
                 id = "star_attendance",
                 chipLabel = "🌟 Star Attendance",
-                badgeTitle = "STAR PUNCTUALITY & CONSISTENCY",
+                badgeTitle = "STAR ATTENDANCE & PUNCTUALITY",
                 headline = student.fullName,
-                metricHighlight = "94.2% Attendance • Consistent Performer",
-                quoteLine = "Consistency and daily progress at $schoolDisplayName make us proud every single day!"
+                metricHighlight = "94.2% Attendance • Punctuality Star",
+                quoteLine = "Consistency and discipline at $schoolDisplayName make us proud every single day!"
             ),
             ProudParentCardTemplate(
-                id = "olympiad_scholar",
-                chipLabel = "🚀 Subject Topper",
-                badgeTitle = "SUBJECT TOPPER & SCHOLAR",
+                id = "homework_champ",
+                chipLabel = "📚 Homework Champ",
+                badgeTitle = "HOMEWORK & PROJECT CHAMPION",
                 headline = student.fullName,
-                metricHighlight = "${topSubject?.subject ?: "Mathematics"}: ${topSubject?.marksObtained ?: 98}/${topSubject?.maxMarks ?: 100} (Grade ${topSubject?.grade ?: "A1"})",
-                quoteLine = "Celebrating ${student.firstName}'s hard work and brilliance at $schoolDisplayName!"
+                metricHighlight = "100% On-Time Assignments & Projects",
+                quoteLine = "Dedicated, focused, and always on time — proud of ${student.firstName} at $schoolDisplayName!"
+            ),
+            ProudParentCardTemplate(
+                id = "exam_distinction",
+                chipLabel = "🏅 Distinction",
+                badgeTitle = "ACADEMIC DISTINCTION AWARD",
+                headline = student.fullName,
+                metricHighlight = "Grade $liveGrade Distinction • ${"%.1f".format(livePct)}%",
+                quoteLine = "Hard work pays off! Celebrating ${student.firstName}'s exam distinction at $schoolDisplayName!"
+            ),
+            ProudParentCardTemplate(
+                id = "all_rounder",
+                chipLabel = "⭐ All-Rounder",
+                badgeTitle = "SHINING ALL-ROUNDER STAR",
+                headline = student.fullName,
+                metricHighlight = "Academics • Discipline • Participation",
+                quoteLine = "Watching ${student.firstName} shine in every way at $schoolDisplayName!"
             )
         )
     }
@@ -3219,182 +3243,144 @@ fun ProudParentWhatsAppStatusAndQrScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // 2. PREMIUM BRANDED WHATSAPP STATUS CARD (Local Student Photo + Marks & Achievements)
+            // 2. PREMIUM BRANDED WHATSAPP STATUS CARD (Trophy Background + Local Student Photo + Achievements)
             Card(
                 shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = GenesisColors.MeteorBlack),
-                border = BorderStroke(2.dp, Color(0xFFF59E0B)),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF0A1628)),
+                border = BorderStroke(1.5.dp, Color(0xFFF59E0B)),
                 elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(9f / 16f)
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    Color(0xFF0F172A),
-                                    Color(0xFF1E3A8A),
-                                    Color(0xFF0F172A)
-                                )
-                            )
-                        )
-                        .padding(22.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    // Top School Header & Verified Badge
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Image(
+                        painter = painterResource(com.schoolapp.android.R.drawable.bg_proud_parent_trophy),
+                        contentDescription = null,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 24.dp, vertical = 22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .background(Color(0xFFF59E0B), CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
+                        // Top School Name + Verified Pill above the trophy
+                        Text(
+                            text = schoolDisplayName.uppercase(),
+                            color = Color(0xFFFDE68A),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 1.sp,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1
+                        )
+
+                        // Leave open space for the radiant golden trophy artwork in the upper 40%
+                        Spacer(modifier = Modifier.weight(0.95f))
+
+                        // Student Local Profile Photo (100% local phone storage, zero cloud storage)
+                        Box(
+                            modifier = Modifier
+                                .size(92.dp)
+                                .background(Color(0xFFF59E0B), CircleShape)
+                                .padding(3.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFFE2E8F0)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (localBitmap != null) {
+                                Image(
+                                    bitmap = localBitmap.asImageBitmap(),
+                                    contentDescription = student.fullName,
+                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize().clip(CircleShape)
+                                )
+                            } else {
                                 Icon(
-                                    Icons.Default.EmojiEvents,
-                                    contentDescription = null,
-                                    tint = Color(0xFF0F172A),
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Column {
-                                Text(
-                                    text = schoolDisplayName.uppercase(),
-                                    color = Color.White,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = 0.5.sp,
-                                    maxLines = 1
-                                )
-                                Text(
-                                    text = "Proud Parent Status Card",
-                                    color = Color(0xFFFCD34D),
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                    imageVector = Icons.Default.Person,
+                                    contentDescription = "Student Photo",
+                                    tint = Color(0xFF94A3B8),
+                                    modifier = Modifier.size(48.dp)
                                 )
                             }
                         }
-                        Spacer(modifier = Modifier.width(6.dp))
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        // Golden Achievement Badge Pill
                         Surface(
-                            color = Color(0xFF14532D),
+                            color = Color(0xCC451A03),
                             shape = RoundedCornerShape(999.dp),
-                            border = BorderStroke(1.dp, Color(0xFF22C55E))
+                            border = BorderStroke(1.dp, Color(0xFFF59E0B))
                         ) {
                             Text(
-                                text = "✓ VERIFIED",
-                                color = Color(0xFF86EFAC),
-                                fontSize = 9.sp,
+                                text = "★ ${selectedTemplate.badgeTitle} ★",
+                                color = Color(0xFFFDE68A),
+                                fontSize = 9.5.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                             )
                         }
-                    }
 
-                    Spacer(modifier = Modifier.height(18.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
 
-                    // Student Local Profile Photo (100% local phone storage, zero cloud storage)
-                    Box(
-                        modifier = Modifier
-                            .size(104.dp)
-                            .background(Color(0xFFF59E0B), CircleShape)
-                            .padding(3.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFFE2E8F0)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (localBitmap != null) {
-                            Image(
-                                bitmap = localBitmap.asImageBitmap(),
-                                contentDescription = student.fullName,
-                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize().clip(CircleShape)
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Default.Person,
-                                contentDescription = "Student Photo",
-                                tint = Color(0xFF94A3B8),
-                                modifier = Modifier.size(56.dp)
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    // Golden Achievement Pill
-                    Surface(
-                        color = Color(0xFF451A03),
-                        shape = RoundedCornerShape(999.dp),
-                        border = BorderStroke(1.dp, Color(0xFFF59E0B))
-                    ) {
                         Text(
-                            text = "★ ${selectedTemplate.badgeTitle} ★",
-                            color = Color(0xFFFDE68A),
-                            fontSize = 10.sp,
+                            text = student.fullName,
+                            color = Color.White,
+                            fontSize = 21.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
+                            textAlign = TextAlign.Center
                         )
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Text(
-                        text = student.fullName,
-                        color = Color.White,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        textAlign = TextAlign.Center
-                    )
-                    Text(
-                        text = student.classTitle,
-                        color = Color(0xFF93C5FD),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        textAlign = TextAlign.Center
-                    )
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Surface(
-                        color = Color.White.copy(alpha = 0.12f),
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
                         Text(
-                            text = selectedTemplate.metricHighlight,
-                            color = Color(0xFF86EFAC),
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.ExtraBold,
+                            text = student.classTitle,
+                            color = Color(0xFF93C5FD),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Surface(
+                            color = Color.White.copy(alpha = 0.13f),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.45f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = selectedTemplate.metricHighlight,
+                                color = Color(0xFF86EFAC),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Text(
+                            text = "\"${selectedTemplate.quoteLine}\"",
+                            color = Color(0xFFE2E8F0),
+                            fontSize = 11.5.sp,
                             textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                            lineHeight = 16.sp
+                        )
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Text(
+                            text = "PROUD PARENT • $schoolDisplayName",
+                            color = Color(0xFFFCD34D).copy(alpha = 0.9f),
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.6.sp,
+                            textAlign = TextAlign.Center
                         )
                     }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Text(
-                        text = "\"${selectedTemplate.quoteLine}\"",
-                        color = Color(0xFFE2E8F0),
-                        fontSize = 12.5.sp,
-                        textAlign = TextAlign.Center,
-                        lineHeight = 18.sp
-                    )
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    Text(
-                        text = "Proudly powered by $schoolDisplayName",
-                        color = Color(0xFFFCD34D).copy(alpha = 0.85f),
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
                 }
             }
 
@@ -3508,65 +3494,52 @@ private fun shareProudParentCardBitmapToWhatsApp(
 ) {
     try {
         val width = 1080
-        val height = 1350
+        val height = 1920
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = android.graphics.Canvas(bitmap)
 
-        // 1. Deep Royal Navy Background + Gold Outer Frame
-        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = android.graphics.LinearGradient(
-                0f, 0f, 0f, height.toFloat(),
-                intArrayOf(
-                    android.graphics.Color.parseColor("#0F172A"),
-                    android.graphics.Color.parseColor("#1E3A8A"),
-                    android.graphics.Color.parseColor("#0F172A")
-                ),
+        // 1. Draw the bundled Golden Trophy 9:16 Background
+        val bgResBitmap = android.graphics.BitmapFactory.decodeResource(
+            context.resources,
+            com.schoolapp.android.R.drawable.bg_proud_parent_trophy
+        )
+        if (bgResBitmap != null) {
+            canvas.drawBitmap(
+                bgResBitmap,
                 null,
-                android.graphics.Shader.TileMode.CLAMP
+                RectF(0f, 0f, width.toFloat(), height.toFloat()),
+                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
             )
-            style = Paint.Style.FILL
+            bgResBitmap.recycle()
+        } else {
+            val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.parseColor("#0A1628")
+                style = Paint.Style.FILL
+            }
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
         }
-        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
 
-        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.parseColor("#F59E0B")
-            style = Paint.Style.STROKE
-            strokeWidth = 12f
-        }
-        canvas.drawRoundRect(RectF(36f, 36f, width - 36f, height - 36f), 48f, 48f, borderPaint)
-
-        // 2. School Header
+        // 2. School Name at top
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.WHITE
-            textSize = 44f
+            color = android.graphics.Color.parseColor("#FDE68A")
+            textSize = 38f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
-        canvas.drawText(schoolName.uppercase().take(34), width / 2f, 130f, titlePaint)
+        canvas.drawText(schoolName.uppercase().take(34), width / 2f, 125f, titlePaint)
 
-        val subHeaderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.parseColor("#FCD34D")
-            textSize = 26f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
-        }
-        canvas.drawText("PROUD PARENT OFFICIAL STATUS CARD", width / 2f, 180f, subHeaderPaint)
-
-        // 3. Circular Student Photo (from local phone storage, zero cloud storage)
+        // 3. Circular Student Photo below trophy pedestal (100% local phone storage)
         val cx = width / 2f
-        val cy = 370f
-        val photoRadius = 135f
-        val goldRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val cy = 960f
+        val photoRadius = 140f
+        canvas.drawCircle(cx, cy, photoRadius + 10f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.parseColor("#F59E0B")
             style = Paint.Style.FILL
-        }
-        canvas.drawCircle(cx, cy, photoRadius + 10f, goldRingPaint)
-
-        val avatarBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        })
+        canvas.drawCircle(cx, cy, photoRadius, Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.parseColor("#E2E8F0")
             style = Paint.Style.FILL
-        }
-        canvas.drawCircle(cx, cy, photoRadius, avatarBgPaint)
+        })
 
         if (localStudentBitmap != null) {
             val saveCount = canvas.save()
@@ -3587,74 +3560,71 @@ private fun shareProudParentCardBitmapToWhatsApp(
                 style = Paint.Style.FILL
             }
             canvas.drawCircle(cx, cy - 34f, 44f, personPaint)
-            canvas.drawArc(RectF(cx - 80f, cy + 20f, cx + 80f, cy + 150f), 180f, 180f, true, personPaint)
+            canvas.drawArc(RectF(cx - 82f, cy + 20f, cx + 82f, cy + 150f), 180f, 180f, true, personPaint)
         }
 
         // 4. Golden Achievement Pill
-        val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.parseColor("#451A03")
+        val pillRect = RectF(130f, 1145f, width - 130f, 1220f)
+        canvas.drawRoundRect(pillRect, 40f, 40f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#CC451A03")
             style = Paint.Style.FILL
-        }
-        canvas.drawRoundRect(RectF(120f, 555f, width - 120f, 630f), 40f, 40f, pillPaint)
-        canvas.drawRoundRect(RectF(120f, 555f, width - 120f, 630f), 40f, 40f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        })
+        canvas.drawRoundRect(pillRect, 40f, 40f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.parseColor("#F59E0B")
             style = Paint.Style.STROKE
             strokeWidth = 3f
         })
-
-        val badgeTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        canvas.drawText("★ ${template.badgeTitle} ★", cx, 1193f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.parseColor("#FDE68A")
             textSize = 28f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
-        }
-        canvas.drawText("★ ${template.badgeTitle} ★", width / 2f, 603f, badgeTextPaint)
+        })
 
-        // 5. Student Name, Class & Metric Card
-        val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        // 5. Student Name & Class
+        canvas.drawText(student.fullName, cx, 1315f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.WHITE
-            textSize = 62f
+            textSize = 64f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
-        }
-        canvas.drawText(student.fullName, width / 2f, 735f, namePaint)
-
-        val classPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        })
+        canvas.drawText(student.classTitle, cx, 1378f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.parseColor("#93C5FD")
             textSize = 36f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
-        }
-        canvas.drawText(student.classTitle, width / 2f, 795f, classPaint)
+        })
 
-        val metricBoxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.parseColor("#22FFFFFF")
+        // 6. Achievement Metric Box
+        val metricRect = RectF(100f, 1425f, width - 100f, 1525f)
+        canvas.drawRoundRect(metricRect, 28f, 28f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#24FFFFFF")
             style = Paint.Style.FILL
-        }
-        canvas.drawRoundRect(RectF(100f, 845f, width - 100f, 945f), 28f, 28f, metricBoxPaint)
-
-        val metricPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        })
+        canvas.drawRoundRect(metricRect, 28f, 28f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#88F59E0B")
+            style = Paint.Style.STROKE
+            strokeWidth = 2.5f
+        })
+        canvas.drawText(template.metricHighlight, cx, 1488f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.parseColor("#86EFAC")
             textSize = 38f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
-        }
-        canvas.drawText(template.metricHighlight, width / 2f, 908f, metricPaint)
+        })
 
-        val quotePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        // 7. Quote & Footer
+        canvas.drawText("\"${template.quoteLine.take(58)}\"", cx, 1615f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.parseColor("#E2E8F0")
             textSize = 30f
             textAlign = Paint.Align.CENTER
-        }
-        canvas.drawText("\"${template.quoteLine.take(58)}\"", width / 2f, 1040f, quotePaint)
-
-        val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        })
+        canvas.drawText("PROUD PARENT • ${schoolName.uppercase().take(28)}", cx, 1775f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.parseColor("#FCD34D")
             textSize = 26f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
-        }
-        canvas.drawText("Proudly powered by $schoolName", width / 2f, 1230f, footerPaint)
+        })
 
         val file = File(context.cacheDir, "proud_parent_card_${student.studentCode}.png")
         FileOutputStream(file).use { out ->
