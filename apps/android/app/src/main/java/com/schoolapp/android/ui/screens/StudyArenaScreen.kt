@@ -68,9 +68,21 @@ fun StudyArenaScreen(
     val myStreak by DiscussionRepository.myStudyStreakDays.collectAsState()
     val roster by DiscussionRepository.sectionStudentRoster.collectAsState()
     val markSheets by DiscussionRepository.studentExamSheets.collectAsState()
+    val availableClasses by DiscussionRepository.availableClassesFlow.collectAsState()
+    val coroutineScope = rememberCoroutineScope()
 
-    LaunchedEffect(student.id) {
+    LaunchedEffect(student.id, availableClasses.size) {
         DiscussionRepository.loadMyStudyStats(context)
+        val myClassName = student.className.ifBlank {
+            student.classTitle.substringBefore("–").substringBefore("-").trim()
+        }
+        val sameGradeSections = availableClasses.filter { cls ->
+            val cName = cls.className.ifBlank { cls.name.substringBefore("–").substringBefore("-").trim() }
+            cName.equals(myClassName, ignoreCase = true)
+        }
+        sameGradeSections.forEach { cls ->
+            DiscussionRepository.fetchClassRosterFromBackend(cls.id, coroutineScope)
+        }
     }
 
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Focus Timer, 1 = Section Rank, 2 = Class Rank
@@ -314,7 +326,7 @@ fun StudyArenaScreen(
             }
         }
 
-        // 3 Tabs: Focus Timer | Section Rank | Class Rank
+        // 3 Tabs: Focus Timer | Section Leaderboard | Class Leaderboard
         TabRow(
             selectedTabIndex = selectedTab,
             containerColor = Color.White,
@@ -322,7 +334,7 @@ fun StudyArenaScreen(
         ) {
             val mySec = student.section.ifBlank { "A" }
             val myCls = student.className.ifBlank { "Class" }
-            listOf("Focus Timer", "Sec $mySec Rank", "$myCls Rank").forEachIndexed { idx, title ->
+            listOf("Focus Timer", "Sec $mySec Board", "$myCls Board").forEachIndexed { idx, title ->
                 Tab(
                     selected = selectedTab == idx,
                     enabled = !isSessionRunning || idx == 0,
@@ -330,7 +342,7 @@ fun StudyArenaScreen(
                     text = {
                         Text(
                             text = title,
-                            fontSize = 13.sp,
+                            fontSize = 12.5.sp,
                             fontWeight = if (selectedTab == idx) FontWeight.Bold else FontWeight.Medium,
                             color = if (selectedTab == idx) GenesisColors.Primary else GenesisColors.TextSecondary,
                             maxLines = 1
@@ -641,11 +653,11 @@ fun StudyArenaScreen(
             }
 
             else -> {
-                // TAB 2: ALL SECTIONS OF MY CLASS LEADERBOARD ONLY (NO INTER-CLASS COMPARISON)
+                // TAB 2: ALL SECTIONS OF MY CLASS LEADERBOARD
                 val myCls = student.className.ifBlank { "My Class" }
                 LeaderboardTabContent(
                     title = "$myCls — All Sections Leaderboard",
-                    subtitle = "Strictly $myCls vs $myCls (no inter-class comparisons)",
+                    subtitle = "All students across every section of $myCls",
                     entries = classLeaderboard,
                     showSectionTag = true
                 )

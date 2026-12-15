@@ -236,6 +236,16 @@ fun ActiveProfileBanner(
     val brand = LocalSchoolBrand.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val avatarVersion by DiscussionRepository.localAvatarVersion.collectAsState()
+    val myStudyPoints by DiscussionRepository.myStudyPoints.collectAsState()
+    val examSheets by DiscussionRepository.studentExamSheets.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(student.id) {
+        if (!isTeacherOrAdmin) DiscussionRepository.loadMyStudyStats(context)
+    }
+    val myTotalScore = remember(student, myStudyPoints, examSheets, isTeacherOrAdmin) {
+        if (isTeacherOrAdmin) 0
+        else DiscussionRepository.buildSameClassStudyLeaderboard(student, sectionOnly = true)
+            .find { it.isCurrentUser }?.totalScore ?: myStudyPoints
+    }
     val localPhotoFile = remember(student.id, student.studentCode) {
         getLocalStudentPhotoFile(context, student)
     }
@@ -333,28 +343,46 @@ fun ActiveProfileBanner(
                         }
                     }
                 } else {
-                    Surface(
-                        color = Color(0xFFDCFCE7),
-                        shape = RoundedCornerShape(999.dp),
-                        border = BorderStroke(1.dp, Color(0xFF86EFAC))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        Surface(
+                            color = Color(0xFFFEF3C7),
+                            shape = RoundedCornerShape(999.dp),
+                            border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.6f))
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Verified,
-                                contentDescription = "Verified",
-                                tint = Color(0xFF16A34A),
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "Verified",
-                                color = Color(0xFF16A34A),
+                                text = "🏆 $myTotalScore",
+                                color = Color(0xFFB45309),
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                             )
+                        }
+                        Surface(
+                            color = Color(0xFFDCFCE7),
+                            shape = RoundedCornerShape(999.dp),
+                            border = BorderStroke(1.dp, Color(0xFF86EFAC))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Verified,
+                                    contentDescription = "Verified",
+                                    tint = Color(0xFF16A34A),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "Verified",
+                                    color = Color(0xFF16A34A),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }
