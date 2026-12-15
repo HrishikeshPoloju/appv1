@@ -1314,10 +1314,31 @@ private fun PrincipalMorningBriefCard(
     onOpenTeacherAttendance: () -> Unit,
     onOpenPendingApprovals: () -> Unit
 ) {
-    val availableClasses by DiscussionRepository.availableClassesFlow.collectAsState()
+    val coroutineScope = rememberCoroutineScope()
+    val activeSchool by DiscussionRepository.activeSchool.collectAsState()
     val staffDirectory by DiscussionRepository.staffDirectory.collectAsState()
     val staffLeaves by DiscussionRepository.staffLeaveRequests.collectAsState()
     val sectionRoster by DiscussionRepository.sectionStudentRoster.collectAsState()
+
+    val todayIso = remember { java.time.LocalDate.now().toString() }
+    var pendingAttendanceClasses by remember { mutableIntStateOf(0) }
+    var isLoadingAttendance by remember { mutableStateOf(true) }
+
+    LaunchedEffect(activeSchool.id, todayIso) {
+        DiscussionRepository.fetchStaffHrFromBackend(coroutineScope)
+        DiscussionRepository.fetchClassAttendanceByDate(
+            classId = "ALL",
+            dateIso = todayIso,
+            scope = coroutineScope
+        ) { report, _ ->
+            isLoadingAttendance = false
+            val records = report?.records.orEmpty()
+            val byClass = records.groupBy { it.classId.ifBlank { "${it.className}-${it.section}" }.lowercase() }
+            pendingAttendanceClasses = byClass.count { (_, classRecs) ->
+                classRecs.isNotEmpty() && classRecs.all { it.status.equals("Not Marked", ignoreCase = true) }
+            }
+        }
+    }
 
     val absentTeachersCount = remember(staffDirectory) {
         staffDirectory.count {
@@ -1333,6 +1354,7 @@ private fun PrincipalMorningBriefCard(
         staffLeaves.count { it.status.equals("Pending", ignoreCase = true) }
     }
     val totalPendingApprovals = pendingVerifications + pendingLeaves
+    val allClear = pendingAttendanceClasses == 0 && absentTeachersCount == 0 && totalPendingApprovals == 0
     val todayLabel = remember {
         java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("EEE, dd MMM"))
     }
@@ -1381,14 +1403,14 @@ private fun PrincipalMorningBriefCard(
                     }
                 }
                 Surface(
-                    color = if (totalPendingApprovals == 0 && absentTeachersCount == 0) Color(0xFFDCFCE7) else Color(0xFFFEF3C7),
+                    color = if (allClear) Color(0xFFDCFCE7) else Color(0xFFFEF3C7),
                     shape = RoundedCornerShape(999.dp)
                 ) {
                     Text(
-                        text = if (totalPendingApprovals == 0 && absentTeachersCount == 0) "All Clear" else "Action Needed",
+                        text = if (allClear) "All Clear" else "Action Needed",
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (totalPendingApprovals == 0 && absentTeachersCount == 0) Color(0xFF15803D) else Color(0xFFB45309),
+                        color = if (allClear) Color(0xFF15803D) else Color(0xFFB45309),
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
@@ -1400,11 +1422,11 @@ private fun PrincipalMorningBriefCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // 1. Class Attendance Check
+                // 1. Pending Attendance (Classes whose roll call is NOT marked yet today)
                 Surface(
-                    color = Color(0xFFEFF6FF),
+                    color = if (pendingAttendanceClasses > 0) Color(0xFFEFF6FF) else Color(0xFFF0FDF4),
                     shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, Color(0xFFBFDBFE)),
+                    border = BorderStroke(1.dp, if (pendingAttendanceClasses > 0) Color(0xFFBFDBFE) else Color(0xFFBBF7D0)),
                     modifier = Modifier
                         .weight(1f)
                         .clickable { onOpenClassAttendance() }
@@ -1414,19 +1436,19 @@ private fun PrincipalMorningBriefCard(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            text = "${availableClasses.size}",
+                            text = if (isLoadingAttendance) "…" else "$pendingAttendanceClasses",
                             fontSize = 18.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = GenesisColors.Primary
+                            color = if (pendingAttendanceClasses > 0) GenesisColors.Primary else Color(0xFF15803D)
                         )
                         Text(
-                            text = "Classes",
+                            text = "Pending",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = GenesisColors.TextPrimary
                         )
                         Text(
-                            text = "Check Roll Call",
+                            text = if (pendingAttendanceClasses > 0) "Attendance" else "All Marked",
                             fontSize = 9.5.sp,
                             color = GenesisColors.TextSecondary,
                             maxLines = 1
