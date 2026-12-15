@@ -79,10 +79,10 @@ fun StudyArenaScreen(
 
     // Focus Session State
     var isSessionRunning by remember { mutableStateOf(false) }
+    var isAppInForeground by remember { mutableStateOf(true) }
     var remainingSeconds by remember { mutableIntStateOf(30 * 60) }
     var totalSessionSeconds by remember { mutableIntStateOf(30 * 60) }
     var showAbandonDialog by remember { mutableStateOf(false) }
-    var showViolationDialog by remember { mutableStateOf(false) }
     var completedRewardPopup by remember { mutableStateOf<Pair<Int, Int>?>(null) } // (minutes, points)
 
     val notificationManager = remember(context) {
@@ -121,28 +121,31 @@ fun StudyArenaScreen(
         }
     }
 
-    // Strict Foreground App-Lock Observer: leaving the app cancels the focus slot!
-    DisposableEffect(lifecycleOwner, isSessionRunning) {
+    // Foreground Lifecycle Observer: timer pauses when app is minimized/backgrounded and auto-resumes when app re-opens
+    DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                hasDndPermission = notificationManager?.isNotificationPolicyAccessGranted == true
-            } else if (event == Lifecycle.Event.ON_STOP && isSessionRunning) {
-                // Student left the app during an active focus session -> forfeit points!
-                isSessionRunning = false
-                remainingSeconds = selectedSlotMinutes * 60
-                setFocusDnd(false)
-                showViolationDialog = true
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    hasDndPermission = notificationManager?.isNotificationPolicyAccessGranted == true
+                    isAppInForeground = true
+                    if (isSessionRunning) setFocusDnd(true)
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    isAppInForeground = false
+                    setFocusDnd(false)
+                }
+                else -> {}
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // Countdown ticker (only ticks while isSessionRunning == true in foreground)
-    LaunchedEffect(isSessionRunning) {
-        while (isSessionRunning && remainingSeconds > 0) {
+    // Countdown ticker: ONLY ticks while session is running AND app is open in foreground
+    LaunchedEffect(isSessionRunning, isAppInForeground) {
+        while (isSessionRunning && isAppInForeground && remainingSeconds > 0) {
             delay(1000L)
-            if (isSessionRunning) {
+            if (isSessionRunning && isAppInForeground) {
                 remainingSeconds -= 1
             }
         }
@@ -203,32 +206,6 @@ fun StudyArenaScreen(
             dismissButton = {
                 OutlinedButton(onClick = { showAbandonDialog = false }) {
                     Text("Keep Studying", color = GenesisColors.Primary, fontWeight = FontWeight.Bold)
-                }
-            }
-        )
-    }
-
-    // Focus Violation Dialog (when student switches apps)
-    if (showViolationDialog) {
-        AlertDialog(
-            onDismissRequest = { showViolationDialog = false },
-            containerColor = Color.White,
-            shape = RoundedCornerShape(20.dp),
-            icon = { Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = GenesisColors.Emergency, modifier = Modifier.size(36.dp)) },
-            title = { Text("Focus Broken!", fontWeight = FontWeight.Bold, color = GenesisColors.Emergency) },
-            text = {
-                Text(
-                    text = "You left the app during your study slot. To keep the leaderboard fair, points are only awarded when you stay inside Study Arena for the full slot.",
-                    fontSize = 13.5.sp,
-                    color = GenesisColors.TextSecondary
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = { showViolationDialog = false },
-                    colors = ButtonDefaults.buttonColors(containerColor = GenesisColors.Primary)
-                ) {
-                    Text("Try Again", color = Color.White, fontWeight = FontWeight.Bold)
                 }
             }
         )
@@ -541,9 +518,9 @@ fun StudyArenaScreen(
                                         )
                                         Text(
                                             text = if (isSessionRunning) {
-                                                "App Lock Active • Stay on this screen! Leaving cancels your +${if (selectedSlotMinutes >= 60) 10 else 5} pts."
+                                                "Focus Mode Active • Timer pauses if you leave the app and continues automatically when you return."
                                             } else {
-                                                "Fair Play Mode: Timer only counts while app stays open. Screen stays awake."
+                                                "Fair Play Mode: Timer only counts while app is open. Screen stays awake."
                                             },
                                             fontSize = 11.5.sp,
                                             color = GenesisColors.TextPrimary,
