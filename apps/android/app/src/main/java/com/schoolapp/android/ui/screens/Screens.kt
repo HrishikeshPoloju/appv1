@@ -100,7 +100,8 @@ private enum class HomeSubRoute {
     PROGRAM_BANNERS,
     MANAGE_SUBJECTS,
     ADD_CLASS_SECTION,
-    STUDY_ARENA
+    STUDY_ARENA,
+    LESSON_PLAN
 }
 
 @Composable
@@ -626,6 +627,11 @@ fun HomeScreen(
                 onBack = { subRoute = HomeSubRoute.FEED }
             )
         }
+        HomeSubRoute.LESSON_PLAN -> {
+            TeacherLessonPlanScreen(
+                onBack = { subRoute = HomeSubRoute.FEED }
+            )
+        }
         HomeSubRoute.MARKS_AUTOMATION -> {
             TeacherMarksAutomationScreen(
                 onBack = { subRoute = HomeSubRoute.FEED },
@@ -904,6 +910,7 @@ fun HomeScreen(
                                     "Holidays" -> subRoute = HomeSubRoute.CALENDAR
                                     "Add Subject" -> subRoute = HomeSubRoute.MANAGE_SUBJECTS
                                     "Add Class & Sec" -> subRoute = HomeSubRoute.ADD_CLASS_SECTION
+                                    "Lesson Plan" -> subRoute = HomeSubRoute.LESSON_PLAN
                                 }
                             }
                         )
@@ -1569,7 +1576,8 @@ private fun TeacherShortcutTilesGrid(
         ShortcutTileData("Upload Notes", Icons.Rounded.Description, GenesisColors.Primary, Color.Transparent, iconRes = R.drawable.ic_teacher_upload_notes),
         ShortcutTileData("Holidays", Icons.Rounded.EventNote, GenesisColors.Teal, Color.Transparent, iconRes = R.drawable.ic_teacher_holidays),
         ShortcutTileData("Add Subject", Icons.Rounded.LibraryAdd, GenesisColors.Primary, GenesisColors.LightBlue),
-        ShortcutTileData("Add Class & Sec", Icons.Rounded.DomainAdd, GenesisColors.Teal, Color(0xFFCCFBF1))
+        ShortcutTileData("Add Class & Sec", Icons.Rounded.DomainAdd, GenesisColors.Teal, Color(0xFFCCFBF1)),
+        ShortcutTileData("Lesson Plan", Icons.Rounded.AutoStories, GenesisColors.Primary, GenesisColors.LightBlue, badgeText = "AI")
     )
 
     Column(
@@ -4564,7 +4572,7 @@ private fun HowItWorksStep(number: Int, text: String) {
 private enum class FormsSubRoute {
     SERVICES, FEES, TRANSPORT, PROFILE, COMPLAINT, ADMIN_REVIEW, PROUD_PARENT_QR, STAFF_HR,
     MARKS_AUTOMATION, STUDENT_CONTROL, ROLL_CALL, CALENDAR, CLASS_MANAGER, SUBSTITUTION_HUB, AI_ASSISTANT,
-    ADMIN_SIBLINGS, STUDENT_EXPLORER, PROGRAM_BANNERS, MANAGE_SUBJECTS, ADD_CLASS_SECTION, ADMISSION_REFERRAL
+    ADMIN_SIBLINGS, STUDENT_EXPLORER, PROGRAM_BANNERS, MANAGE_SUBJECTS, ADD_CLASS_SECTION, ADMISSION_REFERRAL, LESSON_PLAN
 }
 
 @Composable
@@ -4681,6 +4689,9 @@ fun FormsScreen(
         }
         FormsSubRoute.ADMISSION_REFERRAL -> {
             AdmissionReferralScreen(onBack = { subRoute = FormsSubRoute.SERVICES })
+        }
+        FormsSubRoute.LESSON_PLAN -> {
+            TeacherLessonPlanScreen(onBack = { subRoute = FormsSubRoute.SERVICES })
         }
         FormsSubRoute.ADMIN_SIBLINGS -> {
             AdminSiblingsHubScreen(onBack = { subRoute = FormsSubRoute.SERVICES })
@@ -4879,6 +4890,13 @@ fun FormsScreen(
                                 useSimpleVectorIcon = true,
                                 isSecondaryAccent = true,
                                 onClick = { subRoute = FormsSubRoute.ADD_CLASS_SECTION }
+                            )
+                            ServiceMenuCard(
+                                title = "AI Lesson Planner",
+                                subtitle = "Generate visual day-by-day CBSE / State Board lesson plans in 1 tap",
+                                icon = Icons.Rounded.AutoStories,
+                                useSimpleVectorIcon = true,
+                                onClick = { subRoute = FormsSubRoute.LESSON_PLAN }
                             )
                         }
                     } else if (currentRole == AppRole.ADMIN) {
