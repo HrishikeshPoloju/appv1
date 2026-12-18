@@ -264,17 +264,20 @@ fun AiHomeworkBuddyScreen(
         else "$selectedStateName State Board"
     }
 
-    // Subject inventory (merged in-memory + Class 1-10 defaults)
-    val availableSubjects = remember(classSubjectsMap, activeStudent.classId, selectedClass.id, currentRole) {
-        val targetId = if (currentRole == AppRole.STUDENT) activeStudent.classId else selectedClass.id
-        val inMemory = classSubjectsMap[targetId].orEmpty()
-        val merged = linkedSetOf<String>()
-        inMemory.forEach { merged.add(it) }
-        DefaultPracticeSubjects.forEach { merged.add(it.first) }
-        merged.toList()
+    // Static subjects for Student AI features (no API dependency, no duplicates, with "Other" default)
+    val availableSubjects = remember {
+        listOf(
+            "English",
+            "Hindi",
+            "Mathematics",
+            "Science",
+            "Social Science",
+            "Computer",
+            "Other"
+        )
     }
 
-    var selectedSubject by remember { mutableStateOf(availableSubjects.firstOrNull() ?: "Mathematics") }
+    var selectedSubject by remember { mutableStateOf("Mathematics") }
     var doubtText by remember { mutableStateOf("") }
 
     // Customizations

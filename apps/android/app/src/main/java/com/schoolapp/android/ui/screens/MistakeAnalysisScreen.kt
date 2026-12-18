@@ -282,17 +282,20 @@ fun MistakeAnalysisScreen(
         else "$selectedStateName State Board"
     }
 
-    // Subjects
-    val subjectList = remember(classSubjectsMap, activeStudent.classId, selectedClass.id) {
-        val targetId = if (currentRole == AppRole.STUDENT) activeStudent.classId else selectedClass.id
-        val inMemory = classSubjectsMap[targetId].orEmpty()
-        val merged = linkedSetOf<String>()
-        inMemory.forEach { merged.add(it) }
-        DefaultPracticeSubjects.forEach { merged.add(it.first) }
-        merged.toList()
+    // Static subjects for Student AI features (no API dependency, no duplicates, with "Other" default)
+    val subjectList = remember {
+        listOf(
+            "English",
+            "Hindi",
+            "Mathematics",
+            "Science",
+            "Social Science",
+            "Computer",
+            "Other"
+        )
     }
 
-    var selectedSubject by remember { mutableStateOf(subjectList.firstOrNull() ?: "Mathematics") }
+    var selectedSubject by remember { mutableStateOf("Mathematics") }
     var selectedExamSource by remember { mutableStateOf("Unit Test") }
     var mistakeNote by remember { mutableStateOf("") }
 

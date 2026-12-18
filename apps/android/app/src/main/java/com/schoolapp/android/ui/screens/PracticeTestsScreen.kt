@@ -612,17 +612,20 @@ fun PracticeTestsScreen(
         }
     }
 
-    // Subject inventory: merge in-memory class subjects with full Class 1-10 subjects (no API call)
-    val subjectList = remember(classSubjectsMap, activeStudent.classId, selectedClass.id) {
-        val targetId = if (currentRole == AppRole.STUDENT) activeStudent.classId else selectedClass.id
-        val inMemory = classSubjectsMap[targetId].orEmpty()
-        val merged = linkedSetOf<String>()
-        inMemory.forEach { merged.add(it) }
-        DefaultPracticeSubjects.forEach { merged.add(it.first) }
-        merged.toList()
+    // Static subjects for Student AI features (no API dependency, no duplicates, with "Other" default)
+    val subjectList = remember {
+        listOf(
+            "English",
+            "Hindi",
+            "Mathematics",
+            "Science",
+            "Social Science",
+            "Computer",
+            "Other"
+        )
     }
 
-    var selectedSubject by remember { mutableStateOf(subjectList.firstOrNull() ?: "Mathematics") }
+    var selectedSubject by remember { mutableStateOf("Mathematics") }
     var chapterInput by remember { mutableStateOf("") }
 
     // Practice Format: Questions Only | Questions + Answers | Examples First + Questions
