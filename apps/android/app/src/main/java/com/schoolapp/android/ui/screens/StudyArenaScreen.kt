@@ -4,20 +4,26 @@ import android.app.Activity
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.provider.Settings
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -26,19 +32,26 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.schoolapp.android.R
 import com.schoolapp.android.data.DiscussionRepository
 import com.schoolapp.android.ui.theme.GenesisColors
 import kotlinx.coroutines.delay
@@ -85,9 +98,8 @@ fun StudyArenaScreen(
         }
     }
 
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Focus Timer, 1 = Section Rank, 2 = Class Rank
+    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Focus Timer, 1 = Section Board, 2 = Class Board
     var selectedSlotMinutes by remember { mutableIntStateOf(30) } // 30 -> 5 pts, 60 -> 10 pts
-    var selectedSubject by remember { mutableStateOf("Mathematics") }
 
     // Focus Session State
     var isSessionRunning by remember { mutableStateOf(false) }
@@ -118,17 +130,26 @@ fun StudyArenaScreen(
         }
     }
 
-    // Keep screen awake while studying
+    // Full-screen horizontal (landscape) + immersive bars + keep screen awake + DND while studying
     DisposableEffect(isSessionRunning) {
+        val window = activity?.window
+        val insetsController = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
         if (isSessionRunning) {
-            activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            insetsController?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            insetsController?.hide(WindowInsetsCompat.Type.systemBars())
             setFocusDnd(true)
         } else {
-            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            insetsController?.show(WindowInsetsCompat.Type.systemBars())
             setFocusDnd(false)
         }
         onDispose {
-            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            insetsController?.show(WindowInsetsCompat.Type.systemBars())
             setFocusDnd(false)
         }
     }
@@ -251,6 +272,111 @@ fun StudyArenaScreen(
                 }
             }
         )
+    }
+
+    // FULL-SCREEN HORIZONTAL STUDY FOCUS MODE (zero distractions!)
+    if (isSessionRunning) {
+        val progress by animateFloatAsState(
+            targetValue = if (totalSessionSeconds > 0) {
+                1f - (remainingSeconds.toFloat() / totalSessionSeconds.toFloat())
+            } else 0f,
+            label = "fullscreen_focus_progress"
+        )
+        val minsLeft = remainingSeconds / 60
+        val secsLeft = remainingSeconds % 60
+        val clockText = String.format("%02d:%02d", minsLeft, secsLeft)
+
+        Box(modifier = Modifier.fillMaxSize()) {
+            StudyDeskAnimatedBackground(modifier = Modifier.fillMaxSize())
+
+            // Top-left discreet status pill
+            Surface(
+                color = Color(0x990F172A),
+                shape = RoundedCornerShape(999.dp),
+                border = BorderStroke(1.dp, Color(0x66F59E0B)),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(20.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(Icons.Rounded.Lock, contentDescription = null, tint = Color(0xFFFCD34D), modifier = Modifier.size(15.dp))
+                    Text(
+                        text = "Focus Mode • +${if (selectedSlotMinutes >= 60) 10 else 5} Pts on completion",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            // Right-side floating translucent timer ring & clock (keeps cozy desk visible on the left!)
+            Surface(
+                color = Color(0xAA0F172A),
+                shape = RoundedCornerShape(28.dp),
+                border = BorderStroke(1.dp, Color(0x55F59E0B)),
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 36.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 28.dp, vertical = 22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        modifier = Modifier.size(170.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val stroke = 11.dp.toPx()
+                            drawArc(
+                                color = Color.White.copy(alpha = 0.18f),
+                                startAngle = 0f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                style = Stroke(width = stroke, cap = StrokeCap.Round)
+                            )
+                            drawArc(
+                                color = Color(0xFFF59E0B),
+                                startAngle = -90f,
+                                sweepAngle = 360f * progress.coerceIn(0f, 1f),
+                                useCenter = false,
+                                style = Stroke(width = stroke, cap = StrokeCap.Round)
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = clockText,
+                                fontSize = 38.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White
+                            )
+                            Text(
+                                text = "Stay Focused",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFFFDE68A)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    OutlinedButton(
+                        onClick = { showAbandonDialog = true },
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.4f)),
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp)
+                    ) {
+                        Text("End Session", color = Color.White.copy(alpha = 0.9f), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+        return
     }
 
     Column(
@@ -426,124 +552,82 @@ fun StudyArenaScreen(
                         }
                     }
 
-                    // Subject Chips
-                    if (!isSessionRunning) {
-                        item {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                listOf("Mathematics", "Science", "English", "Hindi", "Social", "Revision").forEach { subj ->
-                                    SubjectChip(
-                                        label = subj,
-                                        selected = selectedSubject == subj,
-                                        activeColor = GenesisColors.Primary,
-                                        onClick = { selectedSubject = subj }
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Circular Countdown Ring Card
+                    // Cozy Animated Focus Desk Preview Card + Start Button (No subject selection — pure slot focus)
                     item {
-                        val progress by animateFloatAsState(
-                            targetValue = if (totalSessionSeconds > 0) {
-                                1f - (remainingSeconds.toFloat() / totalSessionSeconds.toFloat())
-                            } else 0f,
-                            label = "focus_progress"
-                        )
-                        val minsLeft = remainingSeconds / 60
-                        val secsLeft = remainingSeconds % 60
-                        val clockText = String.format("%02d:%02d", minsLeft, secsLeft)
-
                         Card(
-                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            colors = CardDefaults.cardColors(containerColor = Color(0xFF0F172A)),
                             shape = RoundedCornerShape(22.dp),
-                            border = BorderStroke(1.dp, GenesisColors.Border),
+                            border = BorderStroke(1.5.dp, Color(0xFFF59E0B).copy(alpha = 0.6f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(24.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
                                 Box(
-                                    modifier = Modifier.size(210.dp),
-                                    contentAlignment = Alignment.Center
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(16f / 9f)
                                 ) {
-                                    Canvas(modifier = Modifier.fillMaxSize()) {
-                                        val stroke = 14.dp.toPx()
-                                        drawArc(
-                                            color = Color(0xFFE2E8F0),
-                                            startAngle = 0f,
-                                            sweepAngle = 360f,
-                                            useCenter = false,
-                                            style = Stroke(width = stroke, cap = StrokeCap.Round)
-                                        )
-                                        drawArc(
-                                            color = if (isSessionRunning) Color(0xFF16A34A) else Color(0xFF2563EB),
-                                            startAngle = -90f,
-                                            sweepAngle = 360f * progress.coerceIn(0f, 1f),
-                                            useCenter = false,
-                                            style = Stroke(width = stroke, cap = StrokeCap.Round)
-                                        )
-                                    }
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text(
-                                            text = clockText,
-                                            fontSize = 42.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = GenesisColors.TextPrimary
-                                        )
-                                        Text(
-                                            text = if (isSessionRunning) "Studying $selectedSubject" else "Ready to Focus",
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = if (isSessionRunning) Color(0xFF15803D) else GenesisColors.TextSecondary
-                                        )
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(18.dp))
-
-                                // Anti-Cheat & Focus Lock Status Pill
-                                Surface(
-                                    color = if (isSessionRunning) Color(0xFFDCFCE7) else Color(0xFFF8FAFC),
-                                    shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(1.dp, if (isSessionRunning) Color(0xFF22C55E) else GenesisColors.Border),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    StudyDeskAnimatedBackground(modifier = Modifier.fillMaxSize())
+                                    Surface(
+                                        color = Color(0xAA0F172A),
+                                        shape = RoundedCornerShape(16.dp),
+                                        border = BorderStroke(1.dp, Color(0x66F59E0B)),
+                                        modifier = Modifier
+                                            .align(Alignment.CenterEnd)
+                                            .padding(end = 16.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = if (isSessionRunning) Icons.Rounded.Lock else Icons.Rounded.Shield,
-                                            contentDescription = null,
-                                            tint = if (isSessionRunning) Color(0xFF15803D) else GenesisColors.Primary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Text(
-                                            text = if (isSessionRunning) {
-                                                "Focus Mode Active • Timer pauses if you leave the app and continues automatically when you return."
-                                            } else {
-                                                "Fair Play Mode: Timer only counts while app is open. Screen stays awake."
-                                            },
-                                            fontSize = 11.5.sp,
-                                            color = GenesisColors.TextPrimary,
-                                            lineHeight = 16.sp
-                                        )
+                                        Column(
+                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            Text(
+                                                text = String.format("%02d:00", selectedSlotMinutes),
+                                                fontSize = 28.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = Color.White
+                                            )
+                                            Text(
+                                                text = "+${if (selectedSlotMinutes >= 60) 10 else 5} Points",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(0xFFFDE68A)
+                                            )
+                                        }
                                     }
                                 }
 
-                                Spacer(modifier = Modifier.height(14.dp))
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(Color.White)
+                                        .padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Surface(
+                                        color = Color(0xFFF8FAFC),
+                                        shape = RoundedCornerShape(12.dp),
+                                        border = BorderStroke(1.dp, GenesisColors.Border),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.ScreenRotation,
+                                                contentDescription = null,
+                                                tint = GenesisColors.Primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Text(
+                                                text = "Full-Screen Horizontal Focus • No distractions. Timer pauses if you leave the app and continues when you return.",
+                                                fontSize = 11.5.sp,
+                                                color = GenesisColors.TextPrimary,
+                                                lineHeight = 16.sp
+                                            )
+                                        }
+                                    }
 
-                                if (!isSessionRunning) {
                                     Button(
                                         onClick = {
                                             totalSessionSeconds = selectedSlotMinutes * 60
@@ -564,17 +648,6 @@ fun StudyArenaScreen(
                                             fontWeight = FontWeight.ExtraBold,
                                             fontSize = 14.sp
                                         )
-                                    }
-                                } else {
-                                    OutlinedButton(
-                                        onClick = { showAbandonDialog = true },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(48.dp),
-                                        shape = RoundedCornerShape(14.dp),
-                                        border = BorderStroke(1.dp, GenesisColors.Emergency)
-                                    ) {
-                                        Text("Abandon Session", color = GenesisColors.Emergency, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -909,6 +982,101 @@ private fun ExamRankBonusGuideCard(myExamRank: Int?) {
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color(0xFF15803D)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Cozy lo-fi rainy study desk background with subtle 60fps Compose animations:
+ *  • Gentle falling rain streaks near the left window
+ *  • Soft breathing warm glow around the desk lamp
+ *  • Subtle rising warm steam/mote particles
+ */
+@Composable
+private fun StudyDeskAnimatedBackground(modifier: Modifier = Modifier) {
+    val infiniteTransition = rememberInfiniteTransition(label = "study_desk_ambience")
+    val rainPhase by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "rain_phase"
+    )
+    val lampPulse by infiniteTransition.animateFloat(
+        initialValue = 0.14f,
+        targetValue = 0.28f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2800, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "lamp_pulse"
+    )
+    val steamPhase by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "steam_phase"
+    )
+
+    Box(modifier = modifier) {
+        Image(
+            painter = painterResource(R.drawable.bg_study_focus_desk),
+            contentDescription = "Cozy Study Desk",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+
+            // 1. Soft breathing warm glow around the desk lamp
+            val lampCenter = Offset(w * 0.27f, h * 0.42f)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFFFFB74D).copy(alpha = lampPulse),
+                        Color(0xFFFF8F00).copy(alpha = lampPulse * 0.35f),
+                        Color.Transparent
+                    ),
+                    center = lampCenter,
+                    radius = w * 0.24f
+                ),
+                radius = w * 0.24f,
+                center = lampCenter
+            )
+
+            // 2. Gentle falling rain streaks near the left window panes
+            val rainCols = listOf(0.06f, 0.09f, 0.12f, 0.15f, 0.18f, 0.21f, 0.51f, 0.53f)
+            rainCols.forEachIndexed { idx, xFrac ->
+                val offsetY = ((rainPhase + idx * 0.17f) % 1f) * (h * 0.62f)
+                val startX = w * xFrac
+                val startY = offsetY
+                drawLine(
+                    color = Color(0xFF93C5FD).copy(alpha = 0.22f),
+                    start = Offset(startX, startY),
+                    end = Offset(startX - 4f, startY + 26f),
+                    strokeWidth = 1.6f,
+                    cap = StrokeCap.Round
+                )
+            }
+
+            // 3. Subtle rising warm steam motes above the tea cup
+            listOf(0.45f, 0.465f, 0.48f).forEachIndexed { idx, xFrac ->
+                val p = (steamPhase + idx * 0.33f) % 1f
+                val alpha = (1f - p) * 0.28f
+                val cx = w * xFrac + kotlin.math.sin(p * 6.28f) * 6f
+                val cy = h * 0.64f - p * (h * 0.14f)
+                drawCircle(
+                    color = Color.White.copy(alpha = alpha),
+                    radius = 3.5f + p * 4f,
+                    center = Offset(cx, cy)
                 )
             }
         }
