@@ -787,6 +787,9 @@ fun HomeScreen(
                         onOpenAdminPrograms = { subRoute = HomeSubRoute.PROGRAM_BANNERS }
                     )
                 }
+                item {
+                    AdmissionsOpenHomeBannerCard()
+                }
             } else if (currentRole == AppRole.ADMIN) {
                 // Clean Admin identity card — name only (no student avatar, no class/section/roll no)
                 item {
@@ -848,6 +851,9 @@ fun HomeScreen(
                         currentRole = currentRole,
                         onOpenAdminPrograms = { subRoute = HomeSubRoute.PROGRAM_BANNERS }
                     )
+                }
+                item {
+                    AdmissionsOpenHomeBannerCard()
                 }
             }
 

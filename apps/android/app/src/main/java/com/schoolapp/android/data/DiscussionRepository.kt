@@ -8118,21 +8118,26 @@ object DiscussionRepository {
     // ADMIN-TRIGGERED ADMISSION REFERRAL DRIVE (NO DEFAULT BONUS)
     // ========================================================================
     data class AdmissionReferralCampaign(
+        val schoolId: String = "",
         val isActive: Boolean = false,
         val title: String = "Admissions Open",
         val message: String = "",
         val customBonus: String = "",
         val academicYear: String = "AY 2026–27",
-        val triggeredAt: String = ""
+        val triggeredAt: String = "",
+        val mediaUri: String = "",       // Local cached file path or URI for school brochure Image / PDF
+        val mediaMimeType: String = "",  // "image/*" or "application/pdf"
+        val mediaName: String = ""       // Display filename e.g. "School_Brochure.pdf"
     )
 
     data class AdmissionReferralSubmission(
         val id: String,
+        val schoolId: String = "",
         val referredByParent: String,
         val referredByStudent: String,
         val friendParentName: String,
         val childName: String,
-        val targetClass: String,
+        val targetClass: String = "",
         val phone: String,
         val notes: String = "",
         val createdAt: String = "Just now",
@@ -8149,13 +8154,46 @@ object DiscussionRepository {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val sid = _activeSchool.value.id
         _admissionReferralCampaign.value = AdmissionReferralCampaign(
+            schoolId = sid,
             isActive = prefs.getBoolean("${sid}_ref_active", false),
             title = prefs.getString("${sid}_ref_title", "Admissions Open") ?: "Admissions Open",
             message = prefs.getString("${sid}_ref_msg", "") ?: "",
             customBonus = prefs.getString("${sid}_ref_bonus", "") ?: "",
             academicYear = prefs.getString("${sid}_ref_year", "AY 2026–27") ?: "AY 2026–27",
-            triggeredAt = prefs.getString("${sid}_ref_at", "") ?: ""
+            triggeredAt = prefs.getString("${sid}_ref_at", "") ?: "",
+            mediaUri = prefs.getString("${sid}_ref_media_uri", "") ?: "",
+            mediaMimeType = prefs.getString("${sid}_ref_media_mime", "") ?: "",
+            mediaName = prefs.getString("${sid}_ref_media_name", "") ?: ""
         )
+        // Restore school-isolated referral submissions
+        val rawSubs = prefs.getString("${sid}_ref_subs_json", null)
+        if (!rawSubs.isNullOrBlank()) {
+            runCatching {
+                val arr = JSONArray(rawSubs)
+                val list = mutableListOf<AdmissionReferralSubmission>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    list.add(
+                        AdmissionReferralSubmission(
+                            id = o.optString("id"),
+                            schoolId = sid,
+                            referredByParent = o.optString("referredByParent"),
+                            referredByStudent = o.optString("referredByStudent"),
+                            friendParentName = o.optString("friendParentName"),
+                            childName = o.optString("childName"),
+                            targetClass = o.optString("targetClass"),
+                            phone = o.optString("phone"),
+                            notes = o.optString("notes"),
+                            createdAt = o.optString("createdAt", "Recent"),
+                            status = o.optString("status", "NEW")
+                        )
+                    )
+                }
+                _admissionReferralSubmissions.value = list
+            }
+        } else {
+            _admissionReferralSubmissions.value = emptyList()
+        }
     }
 
     fun triggerAdmissionReferralCampaign(
@@ -8164,23 +8202,30 @@ object DiscussionRepository {
         message: String,
         customBonus: String,
         academicYear: String,
+        mediaUri: String = _admissionReferralCampaign.value.mediaUri,
+        mediaMimeType: String = _admissionReferralCampaign.value.mediaMimeType,
+        mediaName: String = _admissionReferralCampaign.value.mediaName,
         scope: CoroutineScope
     ) {
+        val sid = _activeSchool.value.id
         val cleanTitle = title.trim().ifBlank { "Admissions Open" }
-        val cleanMsg = message.trim().ifBlank { "Refer friends & neighbours for upcoming school admissions." }
+        val cleanMsg = message.trim().ifBlank { "We are open for admissions! Please refer your friends' children or neighbours." }
         val cleanBonus = customBonus.trim()
         val cleanYear = academicYear.trim().ifBlank { "AY 2026–27" }
         val nowLabel = java.time.LocalDate.now().toString()
         val campaign = AdmissionReferralCampaign(
+            schoolId = sid,
             isActive = true,
             title = cleanTitle,
             message = cleanMsg,
             customBonus = cleanBonus,
             academicYear = cleanYear,
-            triggeredAt = nowLabel
+            triggeredAt = nowLabel,
+            mediaUri = mediaUri.trim(),
+            mediaMimeType = mediaMimeType.trim(),
+            mediaName = mediaName.trim()
         )
         _admissionReferralCampaign.value = campaign
-        val sid = _activeSchool.value.id
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
             .putBoolean("${sid}_ref_active", true)
             .putString("${sid}_ref_title", cleanTitle)
@@ -8188,15 +8233,18 @@ object DiscussionRepository {
             .putString("${sid}_ref_bonus", cleanBonus)
             .putString("${sid}_ref_year", cleanYear)
             .putString("${sid}_ref_at", nowLabel)
+            .putString("${sid}_ref_media_uri", campaign.mediaUri)
+            .putString("${sid}_ref_media_mime", campaign.mediaMimeType)
+            .putString("${sid}_ref_media_name", campaign.mediaName)
             .apply()
 
-        // Publish into Notifications / Home Notices so parents receive the Admission Referral Form alert
+        // Publish into Notifications / Home Notices so every parent of this school gets alerted
         val fullNoticeBody = buildString {
             append(cleanMsg)
             if (cleanBonus.isNotBlank()) {
                 append("\n\nReferral Benefit: $cleanBonus")
             }
-            append("\n\nOpen Forms → Admission Referral to refer a friend or neighbour.")
+            append("\n\nUse the Admissions Open banner on your Home screen to share on WhatsApp or refer a friend's details.")
         }
         postAdminNotice(
             title = "🎓 $cleanTitle ($cleanYear)",
@@ -8218,15 +8266,18 @@ object DiscussionRepository {
     }
 
     fun submitAdmissionReferral(
+        context: Context? = null,
         friendParentName: String,
         childName: String,
-        targetClass: String,
+        targetClass: String = "",
         phone: String,
-        notes: String
+        notes: String = ""
     ) {
+        val sid = _activeSchool.value.id
         val student = activeStudent.value
         val item = AdmissionReferralSubmission(
             id = "ref-${System.currentTimeMillis()}",
+            schoolId = sid,
             referredByParent = student.fullName.ifBlank { "School Parent" },
             referredByStudent = "${student.fullName} (${student.classTitle})",
             friendParentName = friendParentName.trim(),
@@ -8234,10 +8285,31 @@ object DiscussionRepository {
             targetClass = targetClass.trim(),
             phone = phone.trim(),
             notes = notes.trim(),
-            createdAt = "Just now",
+            createdAt = java.time.LocalDate.now().toString(),
             status = "NEW"
         )
-        _admissionReferralSubmissions.value = listOf(item) + _admissionReferralSubmissions.value
+        val updated = listOf(item) + _admissionReferralSubmissions.value.filter { it.schoolId.isBlank() || it.schoolId == sid }
+        _admissionReferralSubmissions.value = updated
+        if (context != null) {
+            val arr = JSONArray()
+            updated.take(100).forEach { s ->
+                arr.put(JSONObject().apply {
+                    put("id", s.id)
+                    put("referredByParent", s.referredByParent)
+                    put("referredByStudent", s.referredByStudent)
+                    put("friendParentName", s.friendParentName)
+                    put("childName", s.childName)
+                    put("targetClass", s.targetClass)
+                    put("phone", s.phone)
+                    put("notes", s.notes)
+                    put("createdAt", s.createdAt)
+                    put("status", s.status)
+                })
+            }
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                .putString("${sid}_ref_subs_json", arr.toString())
+                .apply()
+        }
     }
 
     // ========================================================================

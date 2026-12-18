@@ -9,6 +9,8 @@ import android.graphics.Typeface
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -83,21 +85,28 @@ fun AdmissionReferralScreen(
         )
 
         if (isAdmin) {
+            val schoolSubmissions = remember(submissions, activeSchool.id) {
+                submissions.filter { it.schoolId.isBlank() || it.schoolId == activeSchool.id }
+            }
             AdminAdmissionReferralContent(
+                schoolId = activeSchool.id,
                 campaign = campaign,
-                submissions = submissions,
-                onTrigger = { title, message, customBonus, academicYear ->
+                submissions = schoolSubmissions,
+                onTrigger = { title, message, customBonus, academicYear, mediaUri, mediaMime, mediaName ->
                     DiscussionRepository.triggerAdmissionReferralCampaign(
                         context = context,
                         title = title,
                         message = message,
                         customBonus = customBonus,
                         academicYear = academicYear,
+                        mediaUri = mediaUri,
+                        mediaMimeType = mediaMime,
+                        mediaName = mediaName,
                         scope = coroutineScope
                     )
                     Toast.makeText(
                         context,
-                        "Admission Referral Drive triggered & sent to parent notifications!",
+                        "Admissions Open triggered & sent to parent notifications & Home banner!",
                         Toast.LENGTH_LONG
                     ).show()
                 },
@@ -112,6 +121,7 @@ fun AdmissionReferralScreen(
                 campaign = campaign,
                 onSubmit = { parentName, childName, targetClass, phone, notes ->
                     DiscussionRepository.submitAdmissionReferral(
+                        context = context,
                         friendParentName = parentName,
                         childName = childName,
                         targetClass = targetClass,
@@ -131,9 +141,18 @@ fun AdmissionReferralScreen(
 
 @Composable
 private fun AdminAdmissionReferralContent(
+    schoolId: String,
     campaign: DiscussionRepository.AdmissionReferralCampaign,
     submissions: List<DiscussionRepository.AdmissionReferralSubmission>,
-    onTrigger: (title: String, message: String, customBonus: String, academicYear: String) -> Unit,
+    onTrigger: (
+        title: String,
+        message: String,
+        customBonus: String,
+        academicYear: String,
+        mediaUri: String,
+        mediaMime: String,
+        mediaName: String
+    ) -> Unit,
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
@@ -142,12 +161,37 @@ private fun AdminAdmissionReferralContent(
     var messageInput by remember(campaign.message) {
         mutableStateOf(
             campaign.message.ifBlank {
-                "We are welcoming new admissions. Refer friends or neighbours who would love our school."
+                "We are open for admissions! Please refer your friends' children or neighbours."
             }
         )
     }
     // Completely optional & customizable — NO default referral bonus!
     var customBonusInput by remember(campaign.customBonus) { mutableStateOf(campaign.customBonus) }
+    var mediaPath by remember(campaign.mediaUri) { mutableStateOf(campaign.mediaUri) }
+    var mediaMime by remember(campaign.mediaMimeType) { mutableStateOf(campaign.mediaMimeType) }
+    var mediaName by remember(campaign.mediaName) { mutableStateOf(campaign.mediaName) }
+
+    fun savePickedBrochure(uri: Uri, mime: String, ext: String, label: String) {
+        runCatching {
+            val outFile = File(context.filesDir, "admission_brochure_${schoolId.ifBlank { "school" }}.$ext")
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(outFile).use { output -> input.copyTo(output) }
+            }
+            mediaPath = outFile.absolutePath
+            mediaMime = mime
+            mediaName = label
+            Toast.makeText(context, "Attached $label for WhatsApp sharing", Toast.LENGTH_SHORT).show()
+        }.onFailure {
+            Toast.makeText(context, "Unable to attach file", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) savePickedBrochure(uri, "image/jpeg", "jpg", "School_Admissions_Poster.jpg")
+    }
+    val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) savePickedBrochure(uri, "application/pdf", "pdf", "School_Admissions_Brochure.pdf")
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -266,9 +310,71 @@ private fun AdminAdmissionReferralContent(
                         modifier = Modifier.fillMaxWidth()
                     )
 
+                    // Optional School Poster Image or Brochure PDF for Parent WhatsApp Sharing
+                    Text(
+                        text = "School Poster / Brochure for WhatsApp Share (Optional)",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = GenesisColors.TextPrimary
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { imagePicker.launch("image/*") },
+                            modifier = Modifier.weight(1f).height(44.dp),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Icon(Icons.Rounded.Image, contentDescription = null, tint = GenesisColors.Primary, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Add Image", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = GenesisColors.Primary)
+                        }
+                        OutlinedButton(
+                            onClick = { pdfPicker.launch("application/pdf") },
+                            modifier = Modifier.weight(1f).height(44.dp),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, tint = Color(0xFFDC2626), modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Add PDF", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFFDC2626))
+                        }
+                    }
+                    if (mediaName.isNotBlank()) {
+                        Surface(
+                            color = Color(0xFFEFF6FF),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Attached: $mediaName",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = GenesisColors.Primary,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(
+                                    onClick = {
+                                        mediaPath = ""
+                                        mediaMime = ""
+                                        mediaName = ""
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                                ) {
+                                    Text("Remove", fontSize = 11.sp, color = GenesisColors.Emergency, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+
                     Button(
                         onClick = {
-                            onTrigger(titleInput, messageInput, customBonusInput, yearInput)
+                            onTrigger(titleInput, messageInput, customBonusInput, yearInput, mediaPath, mediaMime, mediaName)
                         },
                         enabled = titleInput.trim().isNotBlank() && messageInput.trim().isNotBlank(),
                         modifier = Modifier
@@ -1006,5 +1112,266 @@ private fun shareAdmissionReferralStatusToWhatsApp(
         context.startActivity(Intent.createChooser(intent, "Post Admission Referral on WhatsApp Status"))
     } catch (_: Exception) {
         Toast.makeText(context, "Unable to share status card", Toast.LENGTH_SHORT).show()
+    }
+}
+
+// ============================================================================
+// PARENT/STUDENT HOME BANNER: ADMISSIONS OPEN (2-BUTTON QUICK ACTION BANNER)
+//  • Appears directly in the Home Banner section whenever Admin triggers Admissions Open
+//  • Button 1: Share on WhatsApp (shares Admin's attached School Image/PDF + message)
+//  • Button 2: Share Student Details (opens simple Name + Contact popup form)
+// ============================================================================
+
+@Composable
+fun AdmissionsOpenHomeBannerCard() {
+    val context = LocalContext.current
+    val activeSchool by DiscussionRepository.activeSchool.collectAsState()
+    val campaign by DiscussionRepository.admissionReferralCampaign.collectAsState()
+
+    LaunchedEffect(activeSchool.id) {
+        DiscussionRepository.loadAdmissionReferralCampaign(context)
+    }
+
+    // Strict school isolation: only show if active AND belongs to current school
+    if (!campaign.isActive || (campaign.schoolId.isNotBlank() && campaign.schoolId != activeSchool.id)) {
+        return
+    }
+
+    var showQuickReferDialog by remember { mutableStateOf(false) }
+    var studentNameInput by remember { mutableStateOf("") }
+    var parentNameInput by remember { mutableStateOf("") }
+    var contactInput by remember { mutableStateOf("") }
+
+    if (showQuickReferDialog) {
+        val canSubmit = studentNameInput.trim().length >= 2 &&
+            parentNameInput.trim().length >= 2 &&
+            contactInput.length == 10
+        AlertDialog(
+            onDismissRequest = { showQuickReferDialog = false },
+            containerColor = Color.White,
+            shape = RoundedCornerShape(22.dp),
+            title = {
+                Column {
+                    Text(
+                        text = "Refer for Admissions",
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 18.sp,
+                        color = GenesisColors.TextPrimary
+                    )
+                    Text(
+                        text = "Share your friend or neighbour's simple name & contact details.",
+                        fontSize = 12.sp,
+                        color = GenesisColors.TextSecondary
+                    )
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = studentNameInput,
+                        onValueChange = { studentNameInput = it },
+                        label = { Text("Student Name *") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = parentNameInput,
+                        onValueChange = { parentNameInput = it },
+                        label = { Text("Parent Name *") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = contactInput,
+                        onValueChange = { contactInput = it.filter { ch -> ch.isDigit() }.take(10) },
+                        label = { Text("Contact Mobile (10 Digits) *") },
+                        prefix = { Text("+91 ", fontWeight = FontWeight.Bold) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        DiscussionRepository.submitAdmissionReferral(
+                            context = context,
+                            friendParentName = parentNameInput,
+                            childName = studentNameInput,
+                            phone = "+91 $contactInput"
+                        )
+                        Toast.makeText(
+                            context,
+                            "Thank you! Details sent to ${activeSchool.name.ifBlank { "school" }} admissions desk.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        studentNameInput = ""
+                        parentNameInput = ""
+                        contactInput = ""
+                        showQuickReferDialog = false
+                    },
+                    enabled = canSubmit,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = GenesisColors.Primary)
+                ) {
+                    Text("Submit", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = { showQuickReferDialog = false },
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("Cancel", color = GenesisColors.TextPrimary)
+                }
+            }
+        )
+    }
+
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF0F172A)),
+        border = BorderStroke(1.5.dp, Color(0xFFF59E0B)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(Color(0xFF0F172A), Color(0xFF1E3A8A))
+                    )
+                )
+                .padding(16.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    color = Color(0xFF451A03),
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.dp, Color(0xFFF59E0B))
+                ) {
+                    Text(
+                        text = "🎓 ${campaign.title.uppercase()} • ${campaign.academicYear}",
+                        color = Color(0xFFFDE68A),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(
+                text = campaign.message.ifBlank {
+                    "We are open for admissions! Refer your friends' children or neighbours."
+                },
+                color = Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                lineHeight = 18.sp
+            )
+
+            if (campaign.customBonus.isNotBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "🎁 ${campaign.customBonus}",
+                    color = Color(0xFFFCD34D),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = {
+                        shareAdmissionsDriveToWhatsApp(
+                            context = context,
+                            schoolName = activeSchool.name.ifBlank { "Our School" },
+                            campaign = campaign
+                        )
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A)),
+                    contentPadding = PaddingValues(horizontal = 8.dp)
+                ) {
+                    Icon(Icons.Rounded.Share, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("WhatsApp", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, maxLines = 1)
+                }
+
+                Button(
+                    onClick = { showQuickReferDialog = true },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF59E0B)),
+                    contentPadding = PaddingValues(horizontal = 8.dp)
+                ) {
+                    Icon(Icons.Rounded.PersonAdd, contentDescription = null, tint = Color(0xFF0F172A), modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Share Details", color = Color(0xFF0F172A), fontWeight = FontWeight.ExtraBold, fontSize = 12.5.sp, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+private fun shareAdmissionsDriveToWhatsApp(
+    context: Context,
+    schoolName: String,
+    campaign: DiscussionRepository.AdmissionReferralCampaign
+) {
+    val shareText = buildString {
+        append("🎓 ${campaign.title} (${campaign.academicYear}) at $schoolName!\n\n")
+        append(campaign.message.ifBlank { "Admissions are now open. Great teachers, smart campus & caring environment!" })
+        if (campaign.customBonus.isNotBlank()) {
+            append("\n\n🎁 ${campaign.customBonus}")
+        }
+        append("\n\nReply to me if you'd like honest parent feedback or admission details!")
+    }
+    try {
+        val file = if (campaign.mediaUri.isNotBlank()) File(campaign.mediaUri) else null
+        if (file != null && file.exists() && file.length() > 0L) {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val mime = campaign.mediaMimeType.ifBlank {
+                if (file.name.endsWith(".pdf", true)) "application/pdf" else "image/*"
+            }
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = mime
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_TEXT, shareText)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(intent, "Share Admissions Info on WhatsApp"))
+        } else {
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, shareText)
+            }
+            context.startActivity(Intent.createChooser(intent, "Share Admissions Info on WhatsApp"))
+        }
+    } catch (_: Exception) {
+        Toast.makeText(context, "Unable to open WhatsApp share", Toast.LENGTH_SHORT).show()
     }
 }
