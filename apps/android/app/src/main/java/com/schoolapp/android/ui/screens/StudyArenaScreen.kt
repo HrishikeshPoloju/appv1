@@ -753,117 +753,215 @@ private fun LeaderboardTabContent(
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // Sleek Header + Student Count Pill
         item {
-            Column {
-                Text(title, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = GenesisColors.TextPrimary)
-                Text(subtitle, fontSize = 12.sp, color = GenesisColors.TextSecondary)
-            }
-        }
-
-        // Competitive Motivator Pill
-        if (myEntry != null) {
-            item {
-                val gapText = if (personAbove != null) {
-                    val gap = (personAbove.totalScore - myEntry.totalScore).coerceAtLeast(1)
-                    "You are #${myIndex + 1} • Only $gap pts behind #${myIndex} (${personAbove.studentName})!"
-                } else {
-                    "👑 You are #1 in this leaderboard! Keep studying to hold the crown!"
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(title, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = GenesisColors.TextPrimary)
+                    Text(subtitle, fontSize = 12.sp, color = GenesisColors.TextSecondary)
                 }
                 Surface(
-                    color = Color(0xFFEFF6FF),
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, Color(0xFF93C5FD)),
-                    modifier = Modifier.fillMaxWidth()
+                    color = GenesisColors.LightBlue,
+                    shape = RoundedCornerShape(999.dp)
                 ) {
                     Text(
-                        text = gapText,
+                        text = "${entries.size} Students",
                         color = GenesisColors.Primary,
-                        fontSize = 12.5.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                     )
                 }
             }
         }
 
-        // Top 3 Olympic Podium
+        // Premium Top-3 Spotlight Podium
         if (entries.isNotEmpty()) {
             item {
                 TopThreePodiumCard(entries = entries.take(3), showSectionTag = showSectionTag)
             }
         }
 
-        // Full Ranked List
+        // Competitive Motivator Banner
+        if (myEntry != null) {
+            item {
+                val gapText = if (personAbove != null) {
+                    val gap = (personAbove.totalScore - myEntry.totalScore).coerceAtLeast(1)
+                    "You are #${myIndex + 1} • Only $gap pts behind #${myIndex} (${personAbove.studentName})!"
+                } else {
+                    "You are #1 on this board! Complete a 30-min focus slot to defend your lead."
+                }
+                Surface(
+                    color = Color(0xFFFFFBEB),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, Color(0xFFFDE68A)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.EmojiEvents,
+                            contentDescription = null,
+                            tint = Color(0xFFD97706),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = gapText,
+                            color = Color(0xFF92400E),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            lineHeight = 16.sp
+                        )
+                    }
+                }
+            }
+        }
+
+        // Crisp Ranked List
         itemsIndexed(entries, key = { _, e -> "${e.studentId}_${e.section}" }) { idx, entry ->
             val rank = idx + 1
+            val rankBg = when (rank) {
+                1 -> Color(0xFFFEF3C7)
+                2 -> Color(0xFFF1F5F9)
+                3 -> Color(0xFFFFEDD5)
+                else -> Color(0xFFF8FAFC)
+            }
+            val rankFg = when (rank) {
+                1 -> Color(0xFFB45309)
+                2 -> Color(0xFF475569)
+                3 -> Color(0xFFC2410C)
+                else -> GenesisColors.TextSecondary
+            }
+
             Card(
                 colors = CardDefaults.cardColors(
                     containerColor = if (entry.isCurrentUser) Color(0xFFEFF6FF) else Color.White
                 ),
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(16.dp),
                 border = BorderStroke(
                     width = if (entry.isCurrentUser) 1.5.dp else 1.dp,
                     color = if (entry.isCurrentUser) GenesisColors.Primary else GenesisColors.Border
                 ),
+                elevation = CardDefaults.cardElevation(defaultElevation = if (entry.isCurrentUser) 2.dp else 0.5.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                        .padding(horizontal = 12.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val medal = when (rank) {
-                        1 -> "🥇"
-                        2 -> "🥈"
-                        3 -> "🥉"
-                        else -> "#$rank"
+                    // Rank Circle Badge
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .background(rankBg, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "#$rank",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = rankFg
+                        )
                     }
-                    Text(
-                        text = medal,
-                        fontSize = if (rank <= 3) 20.sp else 14.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = GenesisColors.TextPrimary,
-                        modifier = Modifier.width(36.dp)
-                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+
+                    // Initial Avatar
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .background(
+                                if (entry.isCurrentUser) GenesisColors.Primary else Color(0xFFE2E8F0),
+                                CircleShape
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = entry.studentName.firstOrNull()?.uppercase() ?: "S",
+                            color = if (entry.isCurrentUser) Color.White else GenesisColors.TextPrimary,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 15.sp
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+
                     Column(modifier = Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
-                                text = if (entry.isCurrentUser) "${entry.studentName} (You)" else entry.studentName,
+                                text = entry.studentName,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp,
                                 color = GenesisColors.TextPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            if (entry.isCurrentUser) {
+                                Surface(color = GenesisColors.Primary, shape = RoundedCornerShape(6.dp)) {
+                                    Text(
+                                        text = "YOU",
+                                        color = Color.White,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                    )
+                                }
+                            }
                             if (showSectionTag) {
                                 Surface(color = Color(0xFFF1F5F9), shape = RoundedCornerShape(6.dp)) {
                                     Text(
                                         text = "Sec ${entry.section}",
-                                        fontSize = 10.sp,
+                                        fontSize = 9.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = GenesisColors.TextSecondary,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                                     )
                                 }
                             }
                         }
-                        Text(
-                            text = "Study: ${entry.studyPoints} pts (${entry.totalMinutes}m)" +
-                                if (entry.examBonusPoints > 0) " • Exam Rank #${entry.examRank}: +${entry.examBonusPoints}" else "",
-                            fontSize = 11.sp,
-                            color = GenesisColors.TextSecondary
-                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "⏱ ${entry.totalMinutes}m",
+                                fontSize = 11.sp,
+                                color = GenesisColors.TextSecondary
+                            )
+                            Text(
+                                text = "⭐ ${entry.studyPoints} study",
+                                fontSize = 11.sp,
+                                color = GenesisColors.TextSecondary
+                            )
+                            if (entry.examBonusPoints > 0) {
+                                Text(
+                                    text = "🏆 +${entry.examBonusPoints} exam",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFF15803D)
+                                )
+                            }
+                        }
                     }
+
                     Surface(
                         color = if (rank == 1) Color(0xFFFEF3C7) else GenesisColors.LightBlue,
-                        shape = RoundedCornerShape(10.dp)
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, if (rank == 1) Color(0xFFF59E0B).copy(alpha = 0.5f) else GenesisColors.Primary.copy(alpha = 0.25f))
                     ) {
                         Text(
                             text = "${entry.totalScore} pts",
-                            fontSize = 13.sp,
+                            fontSize = 12.5.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = if (rank == 1) Color(0xFFB45309) else GenesisColors.Primary,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
@@ -882,24 +980,62 @@ private fun TopThreePodiumCard(
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = Color(0xFF0F172A)),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
+        border = BorderStroke(1.dp, Color(0xFF334155)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color(0xFF1E3A8A), Color(0xFF0F172A))))
-                .padding(horizontal = 12.dp, vertical = 18.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.Bottom
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0xFF1E3A8A), Color(0xFF0F172A))
+                    )
+                )
+                .padding(horizontal = 16.dp, vertical = 18.dp)
         ) {
-            val second = entries.getOrNull(1)
-            val first = entries.getOrNull(0)
-            val third = entries.getOrNull(2)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.Bottom
+            ) {
+                val second = entries.getOrNull(1)
+                val first = entries.getOrNull(0)
+                val third = entries.getOrNull(2)
 
-            if (second != null) PodiumSlot(entry = second, medal = "🥈", heightDp = 72, accent = Color(0xFFCBD5E1), showSectionTag = showSectionTag, modifier = Modifier.weight(1f))
-            if (first != null) PodiumSlot(entry = first, medal = "🥇", heightDp = 96, accent = Color(0xFFF59E0B), showSectionTag = showSectionTag, modifier = Modifier.weight(1.1f))
-            if (third != null) PodiumSlot(entry = third, medal = "🥉", heightDp = 58, accent = Color(0xFFD97706), showSectionTag = showSectionTag, modifier = Modifier.weight(1f))
+                if (second != null) {
+                    PodiumSlot(
+                        entry = second,
+                        rankLabel = "2",
+                        barHeightDp = 56,
+                        accent = Color(0xFFCBD5E1),
+                        showSectionTag = showSectionTag,
+                        modifier = Modifier.width(96.dp)
+                    )
+                }
+                if (first != null) {
+                    PodiumSlot(
+                        entry = first,
+                        rankLabel = "1",
+                        barHeightDp = 76,
+                        accent = Color(0xFFF59E0B),
+                        showSectionTag = showSectionTag,
+                        isCrown = true,
+                        modifier = Modifier.width(108.dp)
+                    )
+                }
+                if (third != null) {
+                    PodiumSlot(
+                        entry = third,
+                        rankLabel = "3",
+                        barHeightDp = 46,
+                        accent = Color(0xFFFB923C),
+                        showSectionTag = showSectionTag,
+                        modifier = Modifier.width(96.dp)
+                    )
+                }
+            }
         }
     }
 }
@@ -907,17 +1043,43 @@ private fun TopThreePodiumCard(
 @Composable
 private fun PodiumSlot(
     entry: DiscussionRepository.StudyLeaderboardEntry,
-    medal: String,
-    heightDp: Int,
+    rankLabel: String,
+    barHeightDp: Int,
     accent: Color,
     showSectionTag: Boolean,
+    isCrown: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     Column(
-        modifier = modifier.padding(horizontal = 4.dp),
+        modifier = modifier.padding(horizontal = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(medal, fontSize = 24.sp)
+        if (isCrown) {
+            Icon(
+                imageVector = Icons.Rounded.EmojiEvents,
+                contentDescription = null,
+                tint = Color(0xFFFCD34D),
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+        }
+        // Circular Avatar with Rank Ring
+        Box(
+            modifier = Modifier
+                .size(if (isCrown) 50.dp else 42.dp)
+                .background(accent, CircleShape)
+                .padding(2.5.dp)
+                .background(Color(0xFF1E293B), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = entry.studentName.firstOrNull()?.uppercase() ?: "S",
+                color = Color.White,
+                fontSize = if (isCrown) 18.sp else 15.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
+        }
+        Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = entry.studentName.substringBefore(" "),
             color = Color.White,
@@ -931,21 +1093,29 @@ private fun PodiumSlot(
         }
         Spacer(modifier = Modifier.height(6.dp))
         Surface(
-            color = accent.copy(alpha = 0.22f),
-            shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
-            border = BorderStroke(1.dp, accent),
+            color = accent.copy(alpha = 0.2f),
+            shape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp, bottomStart = 6.dp, bottomEnd = 6.dp),
+            border = BorderStroke(1.dp, accent.copy(alpha = 0.8f)),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(heightDp.dp)
+                .height(barHeightDp.dp)
         ) {
-            Box(contentAlignment = Alignment.Center) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
                 Text(
-                    text = "${entry.totalScore}\npts",
+                    text = "#$rankLabel",
+                    color = accent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    text = "${entry.totalScore} pts",
                     color = Color.White,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    textAlign = TextAlign.Center,
-                    lineHeight = 16.sp
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.ExtraBold
                 )
             }
         }
