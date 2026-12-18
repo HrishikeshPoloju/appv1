@@ -98,16 +98,49 @@ fun StudyArenaScreen(
         }
     }
 
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Focus Timer, 1 = Section Board, 2 = Class Board
-    var selectedSlotMinutes by remember { mutableIntStateOf(30) } // 30 -> 5 pts, 60 -> 10 pts
+    val timerPrefs = remember(context) {
+        context.getSharedPreferences("study_arena_active_timer", Context.MODE_PRIVATE)
+    }
 
-    // Focus Session State
-    var isSessionRunning by remember { mutableStateOf(false) }
+    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Focus Timer, 1 = Section Board, 2 = Class Board
+    var selectedSlotMinutes by remember {
+        mutableIntStateOf(timerPrefs.getInt("slot_minutes", 30).coerceIn(30, 60))
+    } // 30 -> 5 pts, 60 -> 10 pts
+
+    // Focus Session State (persisted so exiting/reopening the app pauses and resumes without ever resetting)
+    var isSessionRunning by remember {
+        mutableStateOf(timerPrefs.getBoolean("is_running", false))
+    }
     var isAppInForeground by remember { mutableStateOf(true) }
-    var remainingSeconds by remember { mutableIntStateOf(30 * 60) }
-    var totalSessionSeconds by remember { mutableIntStateOf(30 * 60) }
+    var remainingSeconds by remember {
+        val savedRunning = timerPrefs.getBoolean("is_running", false)
+        val savedSlot = timerPrefs.getInt("slot_minutes", 30).coerceIn(30, 60)
+        val savedRem = timerPrefs.getInt("remaining_seconds", savedSlot * 60)
+        mutableIntStateOf(if (savedRunning && savedRem > 0) savedRem else savedSlot * 60)
+    }
+    var totalSessionSeconds by remember {
+        val savedSlot = timerPrefs.getInt("slot_minutes", 30).coerceIn(30, 60)
+        mutableIntStateOf(timerPrefs.getInt("total_seconds", savedSlot * 60).coerceAtLeast(60))
+    }
     var showAbandonDialog by remember { mutableStateOf(false) }
     var completedRewardPopup by remember { mutableStateOf<Pair<Int, Int>?>(null) } // (minutes, points)
+
+    fun persistTimerState(running: Boolean, remaining: Int, total: Int, slotMins: Int) {
+        timerPrefs.edit()
+            .putBoolean("is_running", running)
+            .putInt("remaining_seconds", remaining.coerceAtLeast(0))
+            .putInt("total_seconds", total.coerceAtLeast(60))
+            .putInt("slot_minutes", slotMins)
+            .apply()
+    }
+
+    fun clearPersistedTimerState() {
+        timerPrefs.edit()
+            .putBoolean("is_running", false)
+            .remove("remaining_seconds")
+            .remove("total_seconds")
+            .apply()
+    }
 
     val notificationManager = remember(context) {
         context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
@@ -154,7 +187,7 @@ fun StudyArenaScreen(
         }
     }
 
-    // Foreground Lifecycle Observer: timer pauses when app is minimized/backgrounded and auto-resumes when app re-opens
+    // Foreground Lifecycle Observer: timer pauses when exiting/minimizing the app (never resets) and auto-resumes when returning
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -163,27 +196,39 @@ fun StudyArenaScreen(
                     isAppInForeground = true
                     if (isSessionRunning) setFocusDnd(true)
                 }
-                Lifecycle.Event.ON_STOP -> {
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
                     isAppInForeground = false
                     setFocusDnd(false)
+                    if (isSessionRunning && remainingSeconds > 0) {
+                        persistTimerState(true, remainingSeconds, totalSessionSeconds, selectedSlotMinutes)
+                    }
                 }
                 else -> {}
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        onDispose {
+            if (isSessionRunning && remainingSeconds > 0) {
+                persistTimerState(true, remainingSeconds, totalSessionSeconds, selectedSlotMinutes)
+            }
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
     }
 
-    // Countdown ticker: ONLY ticks while session is running AND app is open in foreground
+    // Countdown ticker: runs continuously while inside the app; pauses (does NOT reset) when exiting the app
     LaunchedEffect(isSessionRunning, isAppInForeground) {
         while (isSessionRunning && isAppInForeground && remainingSeconds > 0) {
             delay(1000L)
             if (isSessionRunning && isAppInForeground) {
                 remainingSeconds -= 1
+                if (remainingSeconds % 5 == 0) {
+                    persistTimerState(true, remainingSeconds, totalSessionSeconds, selectedSlotMinutes)
+                }
             }
         }
         if (isSessionRunning && remainingSeconds <= 0) {
             isSessionRunning = false
+            clearPersistedTimerState()
             setFocusDnd(false)
             val earnedPts = if (selectedSlotMinutes >= 60) 10 else 5
             DiscussionRepository.recordCompletedStudySlot(context, selectedSlotMinutes, earnedPts)
@@ -228,6 +273,7 @@ fun StudyArenaScreen(
                 Button(
                     onClick = {
                         isSessionRunning = false
+                        clearPersistedTimerState()
                         remainingSeconds = selectedSlotMinutes * 60
                         showAbandonDialog = false
                     },
@@ -633,6 +679,7 @@ fun StudyArenaScreen(
                                             totalSessionSeconds = selectedSlotMinutes * 60
                                             remainingSeconds = selectedSlotMinutes * 60
                                             isSessionRunning = true
+                                            persistTimerState(true, remainingSeconds, totalSessionSeconds, selectedSlotMinutes)
                                         },
                                         modifier = Modifier
                                             .fillMaxWidth()
