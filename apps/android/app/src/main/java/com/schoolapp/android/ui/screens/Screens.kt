@@ -1709,17 +1709,17 @@ private fun ShortcutTileGridContent(
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(40.dp)
+                                            .size(if (item.iconRes != null) 48.dp else 40.dp)
                                             .background(item.bgTint, RoundedCornerShape(12.dp)),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        if (!cleanSimpleStyle && item.iconRes != null) {
+                                        if (item.iconRes != null) {
                                             Image(
                                                 painter = painterResource(item.iconRes),
                                                 contentDescription = item.label,
                                                 contentScale = ContentScale.Fit,
                                                 modifier = Modifier
-                                                    .size(32.dp)
+                                                    .size(44.dp)
                                                     .clip(RoundedCornerShape(8.dp))
                                             )
                                         } else {
