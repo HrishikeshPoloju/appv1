@@ -5030,6 +5030,40 @@ fun PrincipalExecutiveCommandCard(
     }
 }
 
+@Composable
+fun AdminFeeReminderScreen(
+    onBack: () -> Unit
+) {
+    BackHandler { onBack() }
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val availableClasses by DiscussionRepository.availableClassesFlow.collectAsState()
+    val activeStudent by DiscussionRepository.activeStudent.collectAsState()
+
+    TermFeeReminderNotificationDialog(
+        availableClasses = availableClasses,
+        authorName = activeStudent.fullName.ifBlank { "Principal's Office" },
+        onDismiss = onBack,
+        onSend = { title, message, targetAudience, expiresAtIso ->
+            DiscussionRepository.postAdminNotice(
+                title = title,
+                content = message,
+                category = "FEES",
+                author = activeStudent.fullName.ifBlank { "Principal's Office" },
+                targetAudience = targetAudience,
+                expiresAtIso = expiresAtIso,
+                scope = coroutineScope
+            )
+            Toast.makeText(
+                context,
+                "Fee payment reminder sent to $targetAudience!",
+                Toast.LENGTH_SHORT
+            ).show()
+            onBack()
+        }
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TermFeeReminderNotificationDialog(

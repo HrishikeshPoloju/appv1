@@ -92,6 +92,7 @@ private enum class HomeSubRoute {
     STAFF_TRANSPORT,
     STAFF_HR,
     FEE_STRUCTURE,
+    FEE_REMINDER,
     MARKS_AUTOMATION,
     PROUD_PARENT_QR,
     CLASS_YEAR_MANAGER,
@@ -607,6 +608,11 @@ fun HomeScreen(
                 onBack = { subRoute = HomeSubRoute.FEED }
             )
         }
+        HomeSubRoute.FEE_REMINDER -> {
+            AdminFeeReminderScreen(
+                onBack = { subRoute = HomeSubRoute.FEED }
+            )
+        }
         HomeSubRoute.PROGRAM_BANNERS -> {
             AdminProgramBannersScreen(
                 onBack = { subRoute = HomeSubRoute.FEED }
@@ -875,6 +881,7 @@ fun HomeScreen(
                                     "Sibling Leads" -> subRoute = HomeSubRoute.ADMIN_SIBLINGS
                                     "Student Control" -> subRoute = HomeSubRoute.SECTION_VERIFICATION
                                     "Fee Structure" -> subRoute = HomeSubRoute.FEE_STRUCTURE
+                                    "Fee Reminder" -> subRoute = HomeSubRoute.FEE_REMINDER
                                     "Calendar" -> subRoute = HomeSubRoute.CALENDAR
                                     "Programs & Banners" -> subRoute = HomeSubRoute.PROGRAM_BANNERS
                                 }
@@ -933,6 +940,7 @@ fun HomeScreen(
                                     "Practice Tests", "Online Exams" -> subRoute = HomeSubRoute.ONLINE_QUIZ
                                     "Mistakes", "Mistake Analysis" -> subRoute = HomeSubRoute.MISTAKE_ANALYSIS
                                     "Fee Structure" -> subRoute = HomeSubRoute.FEE_STRUCTURE
+                                    "Fee Reminder" -> subRoute = HomeSubRoute.FEE_REMINDER
                                     "Study Notes" -> {
                                         NavigationBridge.pendingMyClassTab = 1
                                         onNavigateToTab(1)
@@ -1560,6 +1568,7 @@ private fun AdminShortcutTilesGrid(
         ShortcutTileData("Student Control", Icons.Rounded.VerifiedUser, GenesisColors.Primary, GenesisColors.LightBlue),
         ShortcutTileData("Sibling Leads", Icons.Rounded.FamilyRestroom, GenesisColors.Primary, GenesisColors.LightBlue, badgeText = "Leads"),
         ShortcutTileData("Fee Structure", Icons.Rounded.CurrencyRupee, GenesisColors.Primary, GenesisColors.LightBlue),
+        ShortcutTileData("Fee Reminder", Icons.Rounded.NotificationsActive, GenesisColors.Primary, GenesisColors.LightBlue, badgeText = "Notify"),
         ShortcutTileData("Calendar", Icons.Rounded.EventNote, GenesisColors.Teal, Color(0xFFCCFBF1))
     )
     ShortcutTileGridContent(tiles = tiles, onShortcutClick = onShortcutClick, cleanSimpleStyle = true)
