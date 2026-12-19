@@ -1105,10 +1105,11 @@ private fun PublishProgramBannerDialog(
         onDismissRequest = { if (!isPublishing) onDismiss() },
         properties = androidx.compose.ui.window.DialogProperties(
             usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = true
+            decorFitsSystemWindows = false
         )
     ) {
         Scaffold(
+            modifier = Modifier.fillMaxSize(),
             containerColor = GenesisColors.Background,
             topBar = {
                 SubScreenTopBar(
@@ -1125,6 +1126,8 @@ private fun PublishProgramBannerDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .imePadding()
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {

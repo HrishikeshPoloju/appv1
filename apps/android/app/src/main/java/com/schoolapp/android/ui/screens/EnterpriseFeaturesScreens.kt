@@ -5133,10 +5133,11 @@ private fun TermFeeReminderNotificationDialog(
         onDismissRequest = onDismiss,
         properties = androidx.compose.ui.window.DialogProperties(
             usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = true
+            decorFitsSystemWindows = false
         )
     ) {
         Scaffold(
+            modifier = Modifier.fillMaxSize(),
             containerColor = GenesisColors.Background,
             topBar = {
                 SubScreenTopBar(
@@ -5153,6 +5154,8 @@ private fun TermFeeReminderNotificationDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .imePadding()
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {

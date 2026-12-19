@@ -52,6 +52,12 @@ fun AppSplashScreen(
     onLoadingComplete: () -> Unit
 ) {
     val activeSchool by DiscussionRepository.activeSchool.collectAsState()
+    val isLoggedIn by DiscussionRepository.isStudentLoggedIn.collectAsState()
+    val useSchoolBranding = isLoggedIn && activeSchool.name.isNotBlank()
+    val splashTitle = if (useSchoolBranding) activeSchool.name.uppercase() else "CAMPUSLY"
+    val splashTagline = if (useSchoolBranding) activeSchool.tagline else "Smart School & Learning Portal"
+    val splashPill = if (useSchoolBranding) "${activeSchool.schoolCode.uppercase()} SMART CAMPUS" else "CAMPUSLY SMART CAMPUS"
+    val splashDisplayName = if (useSchoolBranding) activeSchool.name else "Campusly"
     val brandPrimary = remember(activeSchool.primaryColorHex) {
         runCatching { Color(android.graphics.Color.parseColor(activeSchool.primaryColorHex)) }
             .getOrDefault(Color(0xFF1E40AF))
@@ -62,7 +68,7 @@ fun AppSplashScreen(
     }
 
     val progressAnim = remember { Animatable(0f) }
-    var statusText by remember { mutableStateOf("Initializing Campusly...") }
+    var statusText by remember(splashDisplayName) { mutableStateOf("Initializing $splashDisplayName...") }
 
     // Infinite transitions for ambient floating & rotating effects
     val infiniteTransition = rememberInfiniteTransition(label = "SplashInfinite")
@@ -118,7 +124,7 @@ fun AppSplashScreen(
             targetValue = 1f,
             animationSpec = tween(durationMillis = 600, easing = FastOutSlowInEasing)
         )
-        statusText = "Welcome to Campusly!"
+        statusText = "Welcome to $splashDisplayName!"
         delay(250)
         onLoadingComplete()
     }
@@ -166,7 +172,7 @@ fun AppSplashScreen(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "CAMPUSLY SMART CAMPUS",
+                        text = splashPill,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
@@ -228,18 +234,18 @@ fun AppSplashScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // 4. Campusly App Title & Tagline
+            // 4. School-Based Splash Title (local cache once logged in, Campusly before login — zero API calls)
             Text(
-                text = "CAMPUSLY",
-                fontSize = 26.sp,
+                text = splashTitle,
+                fontSize = if (useSchoolBranding) 22.sp else 26.sp,
                 fontWeight = FontWeight.Black,
                 color = Color.White,
-                letterSpacing = 1.6.sp,
+                letterSpacing = 1.4.sp,
                 textAlign = TextAlign.Center
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Smart School & Learning Portal",
+                text = splashTagline,
                 fontSize = 13.sp,
                 color = brandAccent.copy(alpha = 0.95f),
                 fontWeight = FontWeight.Medium,
