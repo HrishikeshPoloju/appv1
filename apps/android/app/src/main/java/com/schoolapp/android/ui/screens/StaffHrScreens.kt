@@ -231,10 +231,8 @@ private fun MyStaffProfileTab() {
                 Spacer(modifier = Modifier.height(8.dp))
             }
         }
-        // Colleagues list: Name, Subject/Department, and Present/Absent badge ONLY (non-clickable — no private details popup)
+        // Colleagues list: Name and Subject/Department ONLY (no Present/Absent attendance badge)
         items(colleagues, key = { it.id }) { colleague ->
-            val isPresent = colleague.attendanceStatus.equals("Present", ignoreCase = true) || colleague.attendanceStatus.equals("Late", ignoreCase = true)
-            val statusText = if (isPresent) "Present" else "Absent"
             Card(
                 colors = CardDefaults.cardColors(containerColor = Color.White),
                 shape = RoundedCornerShape(14.dp),
@@ -269,18 +267,6 @@ private fun MyStaffProfileTab() {
                             text = colleague.subjects.ifBlank { colleague.department },
                             fontSize = 12.sp,
                             color = GenesisColors.TextSecondary
-                        )
-                    }
-                    Surface(
-                        color = if (isPresent) Color(0xFFDCFCE7) else Color(0xFFFEE2E2),
-                        shape = RoundedCornerShape(999.dp)
-                    ) {
-                        Text(
-                            text = statusText,
-                            color = if (isPresent) GenesisColors.Success else GenesisColors.Emergency,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
                 }
@@ -672,6 +658,51 @@ private fun MyLeaveApplicationsTab() {
     val myLeaves = leaves.filter { it.staffId == currentStaffId }
     val balance = DiscussionRepository.staffLeaveBalance(currentStaffId, leaves)
     var showApplyDialog by remember { mutableStateOf(false) }
+    var pendingWithdrawLeaveId by remember { mutableStateOf<String?>(null) }
+
+    pendingWithdrawLeaveId?.let { leaveIdToWithdraw ->
+        AlertDialog(
+            onDismissRequest = { pendingWithdrawLeaveId = null },
+            containerColor = Color.White,
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Text(
+                    text = "Withdraw Leave?",
+                    fontWeight = FontWeight.Bold,
+                    color = GenesisColors.TextPrimary
+                )
+            },
+            text = {
+                Text(
+                    text = "Are you sure you want to withdraw this leave request?",
+                    fontSize = 14.sp,
+                    color = GenesisColors.TextSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        DiscussionRepository.cancelStaffLeave(leaveIdToWithdraw)
+                        pendingWithdrawLeaveId = null
+                        Toast.makeText(context, "Leave request withdrawn", Toast.LENGTH_SHORT).show()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = GenesisColors.Emergency),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("Yes", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = { pendingWithdrawLeaveId = null },
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, GenesisColors.Border)
+                ) {
+                    Text("No", color = GenesisColors.TextPrimary, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        )
+    }
 
     if (showApplyDialog) {
         ApplyStaffLeaveDialog(
@@ -730,11 +761,30 @@ private fun MyLeaveApplicationsTab() {
                 showStaffName = false,
                 actions = {
                     if (leave.status == "Pending") {
-                        TextButton(onClick = {
-                            DiscussionRepository.cancelStaffLeave(leave.id)
-                            Toast.makeText(context, "Leave request withdrawn", Toast.LENGTH_SHORT).show()
-                        }) {
-                            Text("Withdraw", color = GenesisColors.Emergency, fontWeight = FontWeight.Bold)
+                        OutlinedButton(
+                            onClick = { pendingWithdrawLeaveId = leave.id },
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, GenesisColors.Emergency),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = Color(0xFFFEF2F2),
+                                contentColor = GenesisColors.Emergency
+                            ),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            modifier = Modifier.height(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = null,
+                                tint = GenesisColors.Emergency,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Withdraw",
+                                color = GenesisColors.Emergency,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp
+                            )
                         }
                     }
                 }
