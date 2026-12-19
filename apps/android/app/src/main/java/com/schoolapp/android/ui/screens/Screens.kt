@@ -1562,14 +1562,14 @@ private fun AdminShortcutTilesGrid(
 ) {
     // Clean Admin-focused operations tiles (Campus Intelligence, Admissions CRM, Substitution Hub & Transport removed)
     val tiles = listOf(
-        ShortcutTileData("Programs & Banners", Icons.Rounded.Campaign, GenesisColors.Primary, GenesisColors.LightBlue, badgeText = "New"),
-        ShortcutTileData("Class Attendance", Icons.Rounded.HowToReg, GenesisColors.Primary, GenesisColors.LightBlue, badgeText = "Date"),
-        ShortcutTileData("Teacher Attendance", Icons.Rounded.Badge, GenesisColors.Teal, Color(0xFFCCFBF1), badgeText = "Admin"),
-        ShortcutTileData("Student Control", Icons.Rounded.VerifiedUser, GenesisColors.Primary, GenesisColors.LightBlue),
-        ShortcutTileData("Sibling Leads", Icons.Rounded.FamilyRestroom, GenesisColors.Primary, GenesisColors.LightBlue, badgeText = "Leads"),
-        ShortcutTileData("Fee Structure", Icons.Rounded.CurrencyRupee, GenesisColors.Primary, GenesisColors.LightBlue),
-        ShortcutTileData("Fee Reminder", Icons.Rounded.NotificationsActive, GenesisColors.Primary, GenesisColors.LightBlue, badgeText = "Notify"),
-        ShortcutTileData("Calendar", Icons.Rounded.EventNote, GenesisColors.Teal, Color(0xFFCCFBF1))
+        ShortcutTileData("Programs & Banners", Icons.Rounded.Campaign, GenesisColors.Primary, Color.Transparent, iconRes = R.drawable.ic_admin_programs_banners),
+        ShortcutTileData("Class Attendance", Icons.Rounded.HowToReg, GenesisColors.Primary, Color.Transparent, iconRes = R.drawable.ic_admin_class_attendance),
+        ShortcutTileData("Teacher Attendance", Icons.Rounded.Badge, GenesisColors.Teal, Color.Transparent, iconRes = R.drawable.ic_admin_teacher_attendance),
+        ShortcutTileData("Student Control", Icons.Rounded.VerifiedUser, GenesisColors.Primary, Color.Transparent, iconRes = R.drawable.ic_admin_student_control),
+        ShortcutTileData("Sibling Leads", Icons.Rounded.FamilyRestroom, GenesisColors.Primary, Color.Transparent, iconRes = R.drawable.ic_admin_sibling_leads),
+        ShortcutTileData("Fee Structure", Icons.Rounded.CurrencyRupee, GenesisColors.Primary, Color.Transparent, iconRes = R.drawable.ic_admin_fee_structure),
+        ShortcutTileData("Fee Reminder", Icons.Rounded.NotificationsActive, GenesisColors.Primary, Color.Transparent, iconRes = R.drawable.ic_admin_fee_reminder),
+        ShortcutTileData("Calendar", Icons.Rounded.EventNote, GenesisColors.Teal, Color.Transparent, iconRes = R.drawable.ic_admin_calendar)
     )
     ShortcutTileGridContent(tiles = tiles, onShortcutClick = onShortcutClick, cleanSimpleStyle = true)
 }
