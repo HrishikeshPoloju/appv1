@@ -232,29 +232,44 @@ fun ProgramBannerDetailDialog(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Column {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        val studentWord = if (banner.enrollmentCount == 1) "Student" else "Students"
                                         Text(
-                                            text = "${banner.enrollmentCount} Students Interested",
+                                            text = "${banner.enrollmentCount} $studentWord Interested",
                                             fontWeight = FontWeight.Bold,
-                                            fontSize = 13.sp,
+                                            fontSize = 13.5.sp,
                                             color = GenesisColors.Primary
                                         )
                                         Text(
-                                            text = "${banner.enrolledCount} Confirmed Enrolled • ${banner.daysRemaining} days remaining",
+                                            text = "${banner.enrolledCount} Enrolled • ${banner.daysRemaining}d left",
                                             fontSize = 11.5.sp,
                                             color = GenesisColors.TextSecondary
                                         )
                                     }
                                     if (onOpenAdminManager != null) {
-                                        TextButton(onClick = {
-                                            onDismiss()
-                                            onOpenAdminManager()
-                                        }) {
-                                            Text("Manage", fontWeight = FontWeight.Bold, color = GenesisColors.Primary)
+                                        Button(
+                                            onClick = {
+                                                onDismiss()
+                                                onOpenAdminManager()
+                                            },
+                                            shape = RoundedCornerShape(10.dp),
+                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                            colors = ButtonDefaults.buttonColors(containerColor = GenesisColors.Primary)
+                                        ) {
+                                            Text(
+                                                text = "Manage",
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 12.5.sp,
+                                                color = Color.White,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
                                         }
                                     }
                                 }
