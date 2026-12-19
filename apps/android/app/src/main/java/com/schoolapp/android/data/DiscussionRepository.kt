@@ -931,6 +931,27 @@ object DiscussionRepository {
         _sectionOptions.value = allSections.toList()
     }
 
+    fun renameClassSection(classId: String, newClassName: String, newSection: String): Boolean {
+        val cleanClass = newClassName.trim()
+        val cleanSec = newSection.trim()
+        if (cleanClass.isBlank() || cleanSec.isBlank()) return false
+        val updatedName = "$cleanClass – Section $cleanSec"
+        val updated = _availableClasses.value.map { sc ->
+            if (sc.id == classId) {
+                sc.copy(name = updatedName, className = cleanClass, section = cleanSec)
+            } else sc
+        }
+        rebuildClassOptionFlows(updated)
+        if (selectedClass.value.id == classId) {
+            selectedClass.value = selectedClass.value.copy(
+                name = updatedName,
+                className = cleanClass,
+                section = cleanSec
+            )
+        }
+        return true
+    }
+
     private val _activeSchool = MutableStateFlow(SchoolBranding())
     val activeSchool: StateFlow<SchoolBranding> = _activeSchool.asStateFlow()
 

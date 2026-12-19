@@ -84,8 +84,100 @@ fun TeacherManageSubjectsScreen(
 
     var newSubjectInput by remember { mutableStateOf("") }
     var pendingAddSubject by remember { mutableStateOf<String?>(null) }
+    var pendingEditSubject by remember { mutableStateOf<String?>(null) }
+    var editSubjectInput by remember { mutableStateOf("") }
     var pendingDeleteSubject by remember { mutableStateOf<String?>(null) }
     var deleteConfirmInput by remember { mutableStateOf("") }
+
+    // Edit Subject Name Dialog
+    pendingEditSubject?.let { oldSubjectName ->
+        AlertDialog(
+            onDismissRequest = {
+                pendingEditSubject = null
+                editSubjectInput = ""
+            },
+            containerColor = Color.White,
+            shape = RoundedCornerShape(20.dp),
+            icon = {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .background(GenesisColors.LightBlue, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.Edit, contentDescription = null, tint = GenesisColors.Primary)
+                }
+            },
+            title = {
+                Text(
+                    text = "Edit Subject Name",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp,
+                    color = GenesisColors.TextPrimary
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Rename \"$oldSubjectName\" in $targetScopeLabel:",
+                        fontSize = 13.sp,
+                        color = GenesisColors.TextSecondary
+                    )
+                    OutlinedTextField(
+                        value = editSubjectInput,
+                        onValueChange = { editSubjectInput = it },
+                        label = { Text("Subject Name") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val updated = editSubjectInput.trim()
+                        if (updated.isNotBlank() && !updated.equals(oldSubjectName, ignoreCase = true)) {
+                            val uniqueGradeTargets = matchingClasses.distinctBy {
+                                it.className.ifBlank { it.name.substringBefore("–").substringBefore("-").trim() }.lowercase()
+                            }
+                            uniqueGradeTargets.forEach { cls ->
+                                DiscussionRepository.addSubjectToClass(
+                                    classId = cls.id,
+                                    subjectName = updated,
+                                    scope = coroutineScope
+                                )
+                                DiscussionRepository.removeSubjectFromClass(
+                                    classId = cls.id,
+                                    subjectName = oldSubjectName,
+                                    scope = coroutineScope
+                                )
+                            }
+                            Toast.makeText(context, "Renamed \"$oldSubjectName\" to \"$updated\"", Toast.LENGTH_SHORT).show()
+                        }
+                        pendingEditSubject = null
+                        editSubjectInput = ""
+                    },
+                    enabled = editSubjectInput.trim().isNotBlank() && !editSubjectInput.trim().equals(oldSubjectName, ignoreCase = true),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = GenesisColors.Primary)
+                ) {
+                    Text("Save", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = {
+                        pendingEditSubject = null
+                        editSubjectInput = ""
+                    },
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("Cancel", color = GenesisColors.TextPrimary)
+                }
+            }
+        )
+    }
 
     // Confirmation Popup BEFORE Adding Subject
     pendingAddSubject?.let { subjectToAdd ->
@@ -456,35 +548,67 @@ fun TeacherManageSubjectsScreen(
                                     color = GenesisColors.TextPrimary
                                 )
                             }
-                            Surface(
-                                color = Color(0xFFFEE2E2),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.clickable {
-                                    if (activeSubjects.size <= 1) {
-                                        Toast.makeText(context, "At least 1 subject must remain in a class", Toast.LENGTH_SHORT).show()
-                                    } else {
-                                        deleteConfirmInput = ""
-                                        pendingDeleteSubject = subjectName
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    color = GenesisColors.LightBlue,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.clickable {
+                                        editSubjectInput = subjectName
+                                        pendingEditSubject = subjectName
+                                    }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Edit,
+                                            contentDescription = "Edit $subjectName",
+                                            tint = GenesisColors.Primary,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = "Edit",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = GenesisColors.Primary
+                                        )
                                     }
                                 }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                Surface(
+                                    color = Color(0xFFFEE2E2),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.clickable {
+                                        if (activeSubjects.size <= 1) {
+                                            Toast.makeText(context, "At least 1 subject must remain in a class", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            deleteConfirmInput = ""
+                                            pendingDeleteSubject = subjectName
+                                        }
+                                    }
                                 ) {
-                                    Icon(
-                                        Icons.Rounded.DeleteOutline,
-                                        contentDescription = "Delete $subjectName",
-                                        tint = GenesisColors.Emergency,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        text = "Delete",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = GenesisColors.Emergency
-                                    )
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.DeleteOutline,
+                                            contentDescription = "Delete $subjectName",
+                                            tint = GenesisColors.Emergency,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = "Delete",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = GenesisColors.Emergency
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -532,6 +656,87 @@ fun TeacherAddClassSectionScreen(
     var addSectionInput by remember { mutableStateOf("") }
 
     var pendingConfirm by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var pendingEditClassSection by remember { mutableStateOf<SchoolClass?>(null) }
+    var editClassNameInput by remember { mutableStateOf("") }
+    var editSectionNameInput by remember { mutableStateOf("") }
+
+    pendingEditClassSection?.let { editingClass ->
+        AlertDialog(
+            onDismissRequest = { pendingEditClassSection = null },
+            containerColor = Color.White,
+            shape = RoundedCornerShape(20.dp),
+            icon = {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .background(GenesisColors.LightBlue, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.Edit, contentDescription = null, tint = GenesisColors.Primary)
+                }
+            },
+            title = {
+                Text(
+                    text = "Edit Class & Section",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp,
+                    color = GenesisColors.TextPrimary
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = editClassNameInput,
+                        onValueChange = { editClassNameInput = it },
+                        label = { Text("Class Name") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = editSectionNameInput,
+                        onValueChange = { editSectionNameInput = it },
+                        label = { Text("Section Name") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val ok = DiscussionRepository.renameClassSection(
+                            classId = editingClass.id,
+                            newClassName = editClassNameInput,
+                            newSection = editSectionNameInput
+                        )
+                        if (ok) {
+                            Toast.makeText(
+                                context,
+                                "Updated to ${editClassNameInput.trim()} – Section ${editSectionNameInput.trim()}",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                        pendingEditClassSection = null
+                    },
+                    enabled = editClassNameInput.trim().isNotBlank() && editSectionNameInput.trim().isNotBlank(),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = GenesisColors.Primary)
+                ) {
+                    Text("Save", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = { pendingEditClassSection = null },
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("Cancel", color = GenesisColors.TextPrimary)
+                }
+            }
+        )
+    }
 
     pendingConfirm?.let { (clsInput, secInput) ->
         AlertDialog(
@@ -881,14 +1086,21 @@ fun TeacherAddClassSectionScreen(
                 }
             }
 
-            // Live overview of current school classes & sections
+            // Live overview of current school classes & sections (tap any section chip to edit Class / Section name)
             item {
-                Text(
-                    text = "Current School Classes (${groupedByClass.size})",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
-                    color = GenesisColors.TextPrimary
-                )
+                Column {
+                    Text(
+                        text = "Current School Classes (${groupedByClass.size})",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        color = GenesisColors.TextPrimary
+                    )
+                    Text(
+                        text = "Tap any section chip to edit its Class or Section name",
+                        fontSize = 11.5.sp,
+                        color = GenesisColors.TextSecondary
+                    )
+                }
             }
 
             items(existingClassNames, key = { it }) { clsName ->
@@ -912,20 +1124,39 @@ fun TeacherAddClassSectionScreen(
                             fontSize = 14.sp,
                             color = GenesisColors.TextPrimary
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.horizontalScroll(rememberScrollState())
+                        ) {
                             secs.forEach { sc ->
                                 val secLabel = sc.section.ifBlank { sc.name.substringAfter("Section", "A").trim() }
                                 Surface(
                                     color = GenesisColors.LightBlue,
-                                    shape = RoundedCornerShape(8.dp)
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.clickable {
+                                        editClassNameInput = sc.className.ifBlank { clsName }
+                                        editSectionNameInput = secLabel
+                                        pendingEditClassSection = sc
+                                    }
                                 ) {
-                                    Text(
-                                        text = "Sec $secLabel",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = GenesisColors.Primary,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = "Sec $secLabel",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = GenesisColors.Primary
+                                        )
+                                        Icon(
+                                            imageVector = Icons.Rounded.Edit,
+                                            contentDescription = "Edit $clsName Section $secLabel",
+                                            tint = GenesisColors.Primary,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
