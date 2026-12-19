@@ -62,7 +62,7 @@ fun AppSplashScreen(
     }
 
     val progressAnim = remember { Animatable(0f) }
-    var statusText by remember(activeSchool.name) { mutableStateOf("Initializing ${activeSchool.name}...") }
+    var statusText by remember { mutableStateOf("Initializing Campusly...") }
 
     // Infinite transitions for ambient floating & rotating effects
     val infiniteTransition = rememberInfiniteTransition(label = "SplashInfinite")
@@ -118,7 +118,7 @@ fun AppSplashScreen(
             targetValue = 1f,
             animationSpec = tween(durationMillis = 600, easing = FastOutSlowInEasing)
         )
-        statusText = "Welcome to ${activeSchool.name}!"
+        statusText = "Welcome to Campusly!"
         delay(250)
         onLoadingComplete()
     }
@@ -166,7 +166,7 @@ fun AppSplashScreen(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "${activeSchool.schoolCode.uppercase()} SMART CAMPUS",
+                        text = "CAMPUSLY SMART CAMPUS",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
@@ -228,18 +228,18 @@ fun AppSplashScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // 4. Dynamic School Title & Tagline (zero Play Store update needed for new schools)
+            // 4. Campusly App Title & Tagline
             Text(
-                text = activeSchool.name.uppercase(),
-                fontSize = 22.sp,
+                text = "CAMPUSLY",
+                fontSize = 26.sp,
                 fontWeight = FontWeight.Black,
                 color = Color.White,
-                letterSpacing = 1.2.sp,
+                letterSpacing = 1.6.sp,
                 textAlign = TextAlign.Center
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = activeSchool.tagline,
+                text = "Smart School & Learning Portal",
                 fontSize = 13.sp,
                 color = brandAccent.copy(alpha = 0.95f),
                 fontWeight = FontWeight.Medium,
