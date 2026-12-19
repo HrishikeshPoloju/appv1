@@ -709,7 +709,8 @@ fun TeacherAddClassSectionScreen(
                         val ok = DiscussionRepository.renameClassSection(
                             classId = editingClass.id,
                             newClassName = editClassNameInput,
-                            newSection = editSectionNameInput
+                            newSection = editSectionNameInput,
+                            scope = coroutineScope
                         )
                         if (ok) {
                             Toast.makeText(

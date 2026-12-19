@@ -931,7 +931,12 @@ object DiscussionRepository {
         _sectionOptions.value = allSections.toList()
     }
 
-    fun renameClassSection(classId: String, newClassName: String, newSection: String): Boolean {
+    fun renameClassSection(
+        classId: String,
+        newClassName: String,
+        newSection: String,
+        scope: CoroutineScope? = null
+    ): Boolean {
         val cleanClass = newClassName.trim()
         val cleanSec = newSection.trim()
         if (cleanClass.isBlank() || cleanSec.isBlank()) return false
@@ -948,6 +953,34 @@ object DiscussionRepository {
                 className = cleanClass,
                 section = cleanSec
             )
+        }
+        // Persist rename to PostgreSQL via PUT /api/v1/classes/{classId}
+        scope?.launch(Dispatchers.IO) {
+            try {
+                val encodedId = java.net.URLEncoder.encode(classId, "UTF-8")
+                val url = URL("$BASE_URL/classes/$encodedId")
+                val conn = openSchoolHttpConnection(url).apply {
+                    requestMethod = "PUT"
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("x-school-id", _activeSchool.value.id)
+                    setRequestProperty("x-user-role", "ADMIN")
+                    if (authToken.isNotBlank()) {
+                        setRequestProperty("Authorization", "Bearer $authToken")
+                    }
+                }
+                val payload = JSONObject().apply {
+                    put("class_name", cleanClass)
+                    put("section", cleanSec)
+                }
+                OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
+                conn.responseCode
+                conn.disconnect()
+            } catch (_: Exception) {
+                // Local update already applied
+            }
         }
         return true
     }
