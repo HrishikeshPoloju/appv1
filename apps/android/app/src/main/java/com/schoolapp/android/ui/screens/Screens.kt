@@ -1581,9 +1581,9 @@ private fun TeacherShortcutTilesGrid(
         ShortcutTileData("Class Doubts", Icons.Rounded.Forum, GenesisColors.Teal, Color.Transparent, iconRes = R.drawable.ic_teacher_class_doubts),
         ShortcutTileData("Upload Notes", Icons.Rounded.Description, GenesisColors.Primary, Color.Transparent, iconRes = R.drawable.ic_teacher_upload_notes),
         ShortcutTileData("Holidays", Icons.Rounded.EventNote, GenesisColors.Teal, Color.Transparent, iconRes = R.drawable.ic_teacher_holidays),
-        ShortcutTileData("Add Subject", Icons.Rounded.LibraryAdd, GenesisColors.Primary, GenesisColors.LightBlue),
-        ShortcutTileData("Add Class & Sec", Icons.Rounded.DomainAdd, GenesisColors.Teal, Color(0xFFCCFBF1)),
-        ShortcutTileData("Lesson Plan", Icons.Rounded.AutoStories, GenesisColors.Primary, GenesisColors.LightBlue, badgeText = "AI")
+        ShortcutTileData("Add Subject", Icons.Rounded.LibraryAdd, GenesisColors.Primary, Color.Transparent, iconRes = R.drawable.ic_3d_add_subject),
+        ShortcutTileData("Add Class & Sec", Icons.Rounded.DomainAdd, GenesisColors.Teal, Color.Transparent, iconRes = R.drawable.ic_3d_add_class_sec),
+        ShortcutTileData("Lesson Plan", Icons.Rounded.AutoStories, GenesisColors.Primary, Color.Transparent, iconRes = R.drawable.ic_3d_ai_lesson_plan, badgeText = "AI")
     )
 
     Column(
