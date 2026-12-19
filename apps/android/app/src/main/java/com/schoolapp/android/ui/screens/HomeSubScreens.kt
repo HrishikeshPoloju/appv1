@@ -83,7 +83,8 @@ fun StudentFirstTimeLoginScreen(
             .getOrDefault(GenesisColors.Primary)
     }
 
-    var schoolCodeInput by remember { mutableStateOf(activeSchool.schoolCode) }
+    var schoolCodeInput by remember { mutableStateOf("") }
+    var isSchoolLoaded by remember { mutableStateOf(false) }
     var schoolVerifyStatus by remember { mutableStateOf<String?>(null) }
     var isVerifyingSchool by remember { mutableStateOf(false) }
 
@@ -255,16 +256,16 @@ fun StudentFirstTimeLoginScreen(
                     }
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = activeSchool.name.uppercase(),
+                        text = if (isSchoolLoaded) activeSchool.name.uppercase() else "CAMPUSLY",
                         color = Color.White,
-                        fontSize = 18.sp,
+                        fontSize = 20.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.6.sp,
+                        letterSpacing = 0.8.sp,
                         textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = activeSchool.tagline,
+                        text = if (isSchoolLoaded) activeSchool.tagline else "Smart School & Learning Portal",
                         color = Color.White.copy(alpha = 0.90f),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -310,11 +311,12 @@ fun StudentFirstTimeLoginScreen(
                             OutlinedTextField(
                                 value = schoolCodeInput,
                                 onValueChange = {
-                                    schoolCodeInput = it.uppercase().take(20)
+                                    schoolCodeInput = it.take(20)
+                                    isSchoolLoaded = false
                                     schoolVerifyStatus = null
                                     errorMsg = null
                                 },
-                                placeholder = { Text("e.g. GENESIS or OAKRIDGE", fontSize = 13.sp) },
+                                placeholder = { Text("Enter your school code", fontSize = 13.sp) },
                                 leadingIcon = { Icon(Icons.Rounded.Apartment, contentDescription = null, tint = brandColor) },
                                 singleLine = true,
                                 shape = RoundedCornerShape(12.dp),
@@ -324,11 +326,12 @@ fun StudentFirstTimeLoginScreen(
                                 onClick = {
                                     isVerifyingSchool = true
                                     DiscussionRepository.resolveSchoolByCode(
-                                        code = schoolCodeInput,
+                                        code = schoolCodeInput.trim(),
                                         context = context,
                                         scope = coroutineScope
                                     ) { ok, msg, _ ->
                                         isVerifyingSchool = false
+                                        isSchoolLoaded = ok
                                         schoolVerifyStatus = if (ok) "✓ $msg" else msg
                                     }
                                 },
@@ -418,10 +421,32 @@ fun StudentFirstTimeLoginScreen(
                             .fillMaxWidth()
                             .padding(bottom = 12.dp)
                             .clickable {
-                                activeRolePortal = opt.role
-                                roleSecretCode = ""
-                                errorMsg = null
-                                authModeTab = 0
+                                val trimmedCode = schoolCodeInput.trim()
+                                if (trimmedCode.isBlank()) {
+                                    schoolVerifyStatus = "Please enter your School Code first."
+                                } else if (isSchoolLoaded) {
+                                    activeRolePortal = opt.role
+                                    roleSecretCode = ""
+                                    errorMsg = null
+                                    authModeTab = 0
+                                } else {
+                                    isVerifyingSchool = true
+                                    DiscussionRepository.resolveSchoolByCode(
+                                        code = trimmedCode,
+                                        context = context,
+                                        scope = coroutineScope
+                                    ) { ok, msg, _ ->
+                                        isVerifyingSchool = false
+                                        isSchoolLoaded = ok
+                                        schoolVerifyStatus = if (ok) "✓ $msg" else msg
+                                        if (ok) {
+                                            activeRolePortal = opt.role
+                                            roleSecretCode = ""
+                                            errorMsg = null
+                                            authModeTab = 0
+                                        }
+                                    }
+                                }
                             }
                     ) {
                         Row(
