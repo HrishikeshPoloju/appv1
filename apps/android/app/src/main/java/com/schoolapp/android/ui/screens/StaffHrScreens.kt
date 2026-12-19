@@ -140,7 +140,7 @@ private fun MyStaffProfileTab() {
     ) {
         val resolvedName = activeStudent.fullName.ifBlank { directoryMatch?.name ?: "Teacher" }
         val resolvedDept = localDepartment.ifBlank { directoryMatch?.department.orEmpty().ifBlank { directoryMatch?.subjects.orEmpty() } }
-        val resolvedDesig = localDesignation.ifBlank { directoryMatch?.designation.orEmpty().ifBlank { "Teacher" } }
+        val resolvedDesig = "Teacher / Staff"
         val resolvedPhone = activeStudent.parentPhone.ifBlank { directoryMatch?.phone.orEmpty() }
         val resolvedEmail = activeStudent.parentEmail.ifBlank { directoryMatch?.email.orEmpty() }
         val resolvedEmpId = localEmployeeId.ifBlank { directoryMatch?.employeeId.orEmpty() }
@@ -195,7 +195,7 @@ private fun MyStaffProfileTab() {
                 if (activeSchool.name.isNotBlank()) {
                     ProfileRow(Icons.Default.School, "School", activeSchool.name)
                 }
-                ProfileRow(Icons.Default.Badge, "Role", me.designation.ifBlank { "Teacher" })
+                ProfileRow(Icons.Default.Badge, "Role", "Teacher / Staff")
                 ProfileRow(Icons.Default.MenuBook, "Department / Subject", me.department.ifBlank { me.subjects.ifBlank { "—" } })
                 ProfileRow(Icons.Default.Phone, "Mobile", me.phone.ifBlank { "—" })
                 if (me.email.isNotBlank()) {
