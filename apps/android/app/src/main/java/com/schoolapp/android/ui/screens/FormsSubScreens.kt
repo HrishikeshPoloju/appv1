@@ -811,6 +811,32 @@ private fun AddEditFeeStructureDialog(
     var otherText by remember { mutableStateOf(if ((existing?.otherFee ?: 0) > 0) existing!!.otherFee.toString() else "") }
     var termsCount by remember { mutableIntStateOf(existing?.termsCount ?: 3) }
     var notes by remember { mutableStateOf(existing?.notes ?: "") }
+    var attachedUri by remember { mutableStateOf<Uri?>(null) }
+    var attachedFileName by remember { mutableStateOf("") }
+    var attachedIsPdf by remember { mutableStateOf(false) }
+
+    fun queryDisplayName(uri: Uri, fallback: String): String {
+        return runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        }.getOrNull().orEmpty().ifBlank { fallback }
+    }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            attachedUri = uri
+            attachedIsPdf = false
+            attachedFileName = queryDisplayName(uri, "fee_structure_photo.jpg")
+        }
+    }
+    val pdfPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            attachedUri = uri
+            attachedIsPdf = true
+            attachedFileName = queryDisplayName(uri, "fee_structure.pdf")
+        }
+    }
 
     val tuitionVal = tuitionText.filter { it.isDigit() }.toIntOrNull() ?: 0
     val examVal = examText.filter { it.isDigit() }.toIntOrNull() ?: 0
@@ -819,220 +845,374 @@ private fun AddEditFeeStructureDialog(
     val termTotal = tuitionVal + examVal + activityVal + otherVal
     val annualTotal = termTotal * termsCount
 
-    Dialog(onDismissRequest = onDismiss) {
-        Card(
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White),
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 670.dp)
-        ) {
-            Column(modifier = Modifier.padding(18.dp)) {
-                Text(
-                    text = if (existing == null) "Add Fee Structure" else "Modify Fee Structure",
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = GenesisColors.TextPrimary
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = GenesisColors.Background,
+            topBar = {
+                SubScreenTopBar(
+                    title = if (existing == null) "Add Fee Structure" else "Modify Fee Structure",
+                    onBack = onDismiss
                 )
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Column(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+            },
+            bottomBar = {
+                Surface(
+                    color = Color.White,
+                    shadowElevation = 8.dp,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Select Class", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = GenesisColors.TextPrimary)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            .navigationBarsPadding()
+                            .imePadding()
+                            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 52.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        classPresets.forEach { preset ->
-                            val sel = className.equals(preset, ignoreCase = true)
-                            FilterChip(
-                                selected = sel,
-                                onClick = { className = preset },
-                                label = {
-                                    Text(
-                                        text = preset,
-                                        fontSize = 11.5.sp,
-                                        color = if (sel) GenesisColors.Primary else GenesisColors.TextPrimary
-                                    )
+                        OutlinedButton(
+                            onClick = onDismiss,
+                            modifier = Modifier
+                                .weight(0.85f)
+                                .height(50.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, GenesisColors.Border),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = GenesisColors.TextPrimary)
+                        ) {
+                            Text(
+                                text = "Cancel",
+                                color = GenesisColors.TextPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.sp,
+                                maxLines = 1
+                            )
+                        }
+                        Button(
+                            onClick = {
+                                if (className.trim().isBlank()) {
+                                    Toast.makeText(context, "Please enter a class name", Toast.LENGTH_SHORT).show()
+                                    return@Button
                                 }
+                                val finalNotes = buildString {
+                                    val base = notes.trim()
+                                    if (base.isNotBlank()) append(base)
+                                    if (attachedUri != null && attachedFileName.isNotBlank()) {
+                                        if (isNotEmpty()) append("\n")
+                                        append(if (attachedIsPdf) "PDF Attached: $attachedFileName" else "Photo Attached: $attachedFileName")
+                                    }
+                                }
+                                onSave(
+                                    FeeStructureItem(
+                                        id = existing?.id ?: "",
+                                        className = className.trim(),
+                                        academicYear = academicYear.trim().ifBlank { "2026-27" },
+                                        tuitionFee = tuitionVal,
+                                        examFee = examVal,
+                                        activityFee = activityVal,
+                                        otherFee = otherVal,
+                                        otherFeeLabel = otherLabel.trim(),
+                                        termsCount = termsCount,
+                                        notes = finalNotes
+                                    )
+                                )
+                            },
+                            modifier = Modifier
+                                .weight(1.35f)
+                                .height(50.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = GenesisColors.Primary, contentColor = Color.White)
+                        ) {
+                            Text(
+                                text = if (existing == null) "Save Fee Structure" else "Update Fee",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                maxLines = 1
                             )
                         }
                     }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = className,
-                            onValueChange = { className = it },
-                            label = { Text("Class Name") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1.3f),
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                        OutlinedTextField(
-                            value = academicYear,
-                            onValueChange = { academicYear = it },
-                            label = { Text("Year") },
-                            singleLine = true,
-                            modifier = Modifier.weight(0.9f),
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                    }
-
-                    OutlinedTextField(
-                        value = tuitionText,
-                        onValueChange = { tuitionText = it.filter { ch -> ch.isDigit() } },
-                        label = { Text("Tuition Fee / Term (₹)") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp)
-                    )
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = examText,
-                            onValueChange = { examText = it.filter { ch -> ch.isDigit() } },
-                            label = { Text("Exam & Lab (₹)") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                        OutlinedTextField(
-                            value = activityText,
-                            onValueChange = { activityText = it.filter { ch -> ch.isDigit() } },
-                            label = { Text("Sports / Activity (₹)") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = otherLabel,
-                            onValueChange = { otherLabel = it },
-                            label = { Text("Extra Fee Name (Opt.)") },
-                            placeholder = { Text("e.g. Computer") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1.2f),
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                        OutlinedTextField(
-                            value = otherText,
-                            onValueChange = { otherText = it.filter { ch -> ch.isDigit() } },
-                            label = { Text("Amount (₹)") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.weight(0.9f),
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                    }
-
-                    Text("Terms Per Year", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = GenesisColors.TextPrimary)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(1, 2, 3, 4).forEach { t ->
-                            val sel = termsCount == t
-                            FilterChip(
-                                selected = sel,
-                                onClick = { termsCount = t },
-                                label = {
-                                    Text(
-                                        text = "$t ${if (t == 1) "Term" else "Terms"}",
-                                        fontSize = 11.5.sp,
-                                        color = if (sel) GenesisColors.Primary else GenesisColors.TextPrimary
-                                    )
-                                }
-                            )
-                        }
-                    }
-
-                    OutlinedTextField(
-                        value = notes,
-                        onValueChange = { notes = it },
-                        label = { Text("Notes / Instructions (Optional)") },
-                        placeholder = { Text("e.g. 10% sibling discount applicable") },
-                        minLines = 2,
-                        maxLines = 3,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp)
-                    )
-
-                    Surface(
-                        color = GenesisColors.LightBlue,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
+                }
+            }
+        ) { innerPadding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, GenesisColors.Border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        Text("Select Class", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = GenesisColors.TextPrimary)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Column {
-                                Text("Per Term", fontSize = 11.sp, color = GenesisColors.TextSecondary)
-                                Text("₹ %,d".format(termTotal), fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = GenesisColors.Primary)
+                            classPresets.forEach { preset ->
+                                val sel = className.equals(preset, ignoreCase = true)
+                                FilterChip(
+                                    selected = sel,
+                                    onClick = { className = preset },
+                                    label = {
+                                        Text(
+                                            text = preset,
+                                            fontSize = 12.sp,
+                                            color = if (sel) GenesisColors.Primary else GenesisColors.TextPrimary
+                                        )
+                                    }
+                                )
                             }
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text("Annual ($termsCount Terms)", fontSize = 11.sp, color = GenesisColors.TextSecondary)
-                                Text("₹ %,d".format(annualTotal), fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = GenesisColors.TextPrimary)
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = className,
+                                onValueChange = { className = it },
+                                label = { Text("Class Name") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1.3f),
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            OutlinedTextField(
+                                value = academicYear,
+                                onValueChange = { academicYear = it },
+                                label = { Text("Year") },
+                                singleLine = true,
+                                modifier = Modifier.weight(0.9f),
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                        }
+
+                        OutlinedTextField(
+                            value = tuitionText,
+                            onValueChange = { tuitionText = it.filter { ch -> ch.isDigit() } },
+                            label = { Text("Tuition Fee / Term (₹)") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = examText,
+                                onValueChange = { examText = it.filter { ch -> ch.isDigit() } },
+                                label = { Text("Exam & Lab (₹)") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            OutlinedTextField(
+                                value = activityText,
+                                onValueChange = { activityText = it.filter { ch -> ch.isDigit() } },
+                                label = { Text("Sports / Activity (₹)") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = otherLabel,
+                                onValueChange = { otherLabel = it },
+                                label = { Text("Extra Fee Name (Opt.)") },
+                                placeholder = { Text("e.g. Computer") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1.2f),
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            OutlinedTextField(
+                                value = otherText,
+                                onValueChange = { otherText = it.filter { ch -> ch.isDigit() } },
+                                label = { Text("Amount (₹)") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(0.9f),
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                        }
+
+                        Text("Terms Per Year", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = GenesisColors.TextPrimary)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(1, 2, 3, 4).forEach { t ->
+                                val sel = termsCount == t
+                                FilterChip(
+                                    selected = sel,
+                                    onClick = { termsCount = t },
+                                    label = {
+                                        Text(
+                                            text = "$t ${if (t == 1) "Term" else "Terms"}",
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            color = if (sel) GenesisColors.Primary else GenesisColors.TextPrimary
+                                        )
+                                    }
+                                )
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = notes,
+                            onValueChange = { notes = it },
+                            label = { Text("Notes / Instructions (Optional)") },
+                            placeholder = { Text("e.g. 10% sibling discount applicable") },
+                            minLines = 2,
+                            maxLines = 3,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                    }
+                }
+
+                // Gallery Photo & PDF Attachment Card
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, GenesisColors.Border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Attach Fee Chart Photo or PDF (Optional)",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = GenesisColors.TextPrimary
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { photoPickerLauncher.launch("image/*") },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, GenesisColors.Primary)
+                            ) {
+                                Icon(Icons.Default.PhotoLibrary, contentDescription = null, tint = GenesisColors.Primary, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Gallery Photo", color = GenesisColors.Primary, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = { pdfPickerLauncher.launch("application/pdf") },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, GenesisColors.Teal)
+                            ) {
+                                Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = GenesisColors.Teal, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Select PDF", color = GenesisColors.Teal, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, maxLines = 1)
+                            }
+                        }
+
+                        if (attachedUri != null) {
+                            Surface(
+                                color = GenesisColors.LightBlue,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (attachedIsPdf) Icons.Default.PictureAsPdf else Icons.Default.Image,
+                                                contentDescription = null,
+                                                tint = GenesisColors.Primary,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            Text(
+                                                text = attachedFileName,
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = GenesisColors.TextPrimary,
+                                                maxLines = 1
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                attachedUri = null
+                                                attachedFileName = ""
+                                            },
+                                            modifier = Modifier.size(28.dp)
+                                        ) {
+                                            Icon(Icons.Default.Close, contentDescription = "Remove", tint = GenesisColors.Emergency, modifier = Modifier.size(18.dp))
+                                        }
+                                    }
+                                    if (!attachedIsPdf) {
+                                        AsyncImage(
+                                            model = attachedUri,
+                                            contentDescription = "Selected Fee Photo",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(140.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(
-                        onClick = onDismiss,
+                // Live Summary Pill
+                Surface(
+                    color = GenesisColors.LightBlue,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
                         modifier = Modifier
-                            .weight(1f)
-                            .height(44.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, GenesisColors.Border),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = GenesisColors.TextPrimary)
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("Cancel", color = GenesisColors.TextPrimary, fontWeight = FontWeight.SemiBold)
-                    }
-                    Button(
-                        onClick = {
-                            if (className.trim().isBlank()) {
-                                Toast.makeText(context, "Please enter a class name", Toast.LENGTH_SHORT).show()
-                                return@Button
-                            }
-                            onSave(
-                                FeeStructureItem(
-                                    id = existing?.id ?: "",
-                                    className = className.trim(),
-                                    academicYear = academicYear.trim().ifBlank { "2026-27" },
-                                    tuitionFee = tuitionVal,
-                                    examFee = examVal,
-                                    activityFee = activityVal,
-                                    otherFee = otherVal,
-                                    otherFeeLabel = otherLabel.trim(),
-                                    termsCount = termsCount,
-                                    notes = notes.trim()
-                                )
-                            )
-                        },
-                        modifier = Modifier
-                            .weight(1.3f)
-                            .height(44.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = GenesisColors.Primary, contentColor = Color.White)
-                    ) {
-                        Text(
-                            text = if (existing == null) "Save Fee Structure" else "Update Fee",
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Column {
+                            Text("Per Term", fontSize = 11.5.sp, color = GenesisColors.TextSecondary)
+                            Text("₹ %,d".format(termTotal), fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = GenesisColors.Primary)
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text("Annual ($termsCount Terms)", fontSize = 11.5.sp, color = GenesisColors.TextSecondary)
+                            Text("₹ %,d".format(annualTotal), fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = GenesisColors.TextPrimary)
+                        }
                     }
                 }
             }
