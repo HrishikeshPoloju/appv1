@@ -1755,17 +1755,21 @@ fun TeacherMarksAutomationScreen(
                                             lines.add("--------------------------------------------------------")
                                             lines.add("TOTAL: ${sheet.totalObtained}/${sheet.totalMax}  |  ${"%.1f".format(sheet.percentage)}%  |  OVERALL GRADE: ${sheet.assignedGrade}")
 
-                                            val saved = generateAndSaveSchoolPdf(
+                                            val saved = generateRoyalReportCardPdf(
                                                 context = context,
                                                 fileNameBase = "ReportCard_${sheet.rollNo}_${sheet.studentName.replace(" ", "_")}",
-                                                documentCategory = "Official Auto-Generated Report Card • AY 2026-27",
-                                                documentTitle = "${sheet.examName} Results",
-                                                subtitleLine = "${sheet.studentName}  |  ${selectedClass.name}",
-                                                metaLines = listOf(
-                                                    "History: ${sheet.performanceTrend}",
-                                                    "Approval Status: ${if (sheet.isApproved) "Approved & Published (${sheet.approvedBy})" else "Draft Preview (Pending Approval)"}"
-                                                ),
-                                                bodyLines = lines
+                                                schoolName = DiscussionRepository.activeSchool.value.name,
+                                                examTitle = "${sheet.examName} Results",
+                                                studentName = sheet.studentName,
+                                                classAndSection = selectedClass.name,
+                                                academicYear = "2026 – 2027",
+                                                approvalStatus = if (sheet.isApproved) "Approved & Published (${sheet.approvedBy})" else "Draft Preview (Pending Approval)",
+                                                subjectRows = sheet.subjectMarks.entries.map { (sub, obt) ->
+                                                    Triple(sub, obt, sheet.subjectMaxMarks[sub] ?: 100)
+                                                },
+                                                totalObtained = sheet.totalObtained,
+                                                totalMax = sheet.totalMax,
+                                                percentage = sheet.percentage
                                             )
                                             if (saved != null) {
                                                 Toast.makeText(context, "Generated PDF: ${saved.fileName}", Toast.LENGTH_SHORT).show()

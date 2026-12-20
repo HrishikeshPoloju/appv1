@@ -316,7 +316,8 @@ fun generateAndSaveSchoolPdf(
             textSize = 18f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
-        canvas.drawText("GENESIS SCHOOL BEERAMGUDA", 36f, 46f, schoolTitlePaint)
+        val dynamicSchoolName = DiscussionRepository.activeSchool.value.name.ifBlank { "CAMPUSLY" }.uppercase(Locale.getDefault())
+        canvas.drawText(dynamicSchoolName, 36f, 46f, schoolTitlePaint)
 
         val categoryPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.parseColor("#38BDF8")
@@ -382,6 +383,278 @@ fun generateAndSaveSchoolPdf(
         }
         canvas.drawLine(36f, 790f, 559f, 790f, linePaint)
         canvas.drawText("Verified Digital Academic Copy • Genesis School Official App", 36f, 812f, footerPaint)
+
+        pdfDocument.finishPage(page)
+        writePdfAndRegisterDownloads(context, pdfDocument, finalFileName)
+    } catch (_: Exception) {
+        null
+    }
+}
+
+/**
+ * Generates a royal ivory, navy & gold official Report Card PDF matching the school's dynamic branding.
+ * Works for all students, any number of subjects, and any onboarded school.
+ */
+fun generateRoyalReportCardPdf(
+    context: Context,
+    fileNameBase: String,
+    schoolName: String,
+    examTitle: String,
+    studentName: String,
+    classAndSection: String,
+    academicYear: String = "2026 – 2027",
+    approvalStatus: String = "Approved & Published (Class Teacher)",
+    subjectRows: List<Triple<String, Int, Int>>,
+    totalObtained: Int,
+    totalMax: Int,
+    percentage: Double
+): SavedPdfResult? {
+    val safeName = fileNameBase.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(45)
+    val finalFileName = "${safeName}.pdf"
+    val resolvedSchool = schoolName.ifBlank {
+        DiscussionRepository.activeSchool.value.name.ifBlank { "CAMPUSLY" }
+    }.uppercase(Locale.getDefault())
+
+    return try {
+        val pdfDocument = PdfDocument()
+        val pageWidth = 595
+        val pageHeight = 842
+        val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, 1).create()
+        val page = pdfDocument.startPage(pageInfo)
+        val canvas: Canvas = page.canvas
+
+        // 1. Warm Ivory / Parchment Background
+        val bgPaint = Paint().apply {
+            color = android.graphics.Color.parseColor("#FDFBF7")
+            style = Paint.Style.FILL
+        }
+        canvas.drawRect(0f, 0f, pageWidth.toFloat(), pageHeight.toFloat(), bgPaint)
+
+        // 2. Double Ornamental Outer Navy & Inner Gold Border
+        val navyBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#143055")
+            style = Paint.Style.STROKE
+            strokeWidth = 2.2f
+        }
+        val goldBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#C5A059")
+            style = Paint.Style.STROKE
+            strokeWidth = 1.4f
+        }
+        canvas.drawRect(24f, 24f, pageWidth - 24f, pageHeight - 24f, navyBorderPaint)
+        canvas.drawRect(30f, 30f, pageWidth - 30f, pageHeight - 30f, goldBorderPaint)
+
+        // 3. Full-Width Deep Navy Header Ribbon with Top & Bottom Gold Bands
+        val goldBandPaint = Paint().apply {
+            color = android.graphics.Color.parseColor("#D4AF37")
+            style = Paint.Style.FILL
+        }
+        val navyRibbonPaint = Paint().apply {
+            color = android.graphics.Color.parseColor("#122D4E")
+            style = Paint.Style.FILL
+        }
+        canvas.drawRect(0f, 76f, pageWidth.toFloat(), 84f, goldBandPaint)
+        canvas.drawRect(0f, 84f, pageWidth.toFloat(), 176f, navyRibbonPaint)
+        canvas.drawRect(0f, 176f, pageWidth.toFloat(), 184f, goldBandPaint)
+
+        val schoolBannerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#E6C57A")
+            textSize = if (resolvedSchool.length > 28) 20f else 24f
+            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        canvas.drawText(resolvedSchool, pageWidth / 2f, 138f, schoolBannerPaint)
+
+        // 4. Centered Serif Exam Title + Decorative Diamond Divider
+        val examTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#122D4E")
+            textSize = 20f
+            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        canvas.drawText(examTitle.uppercase(Locale.getDefault()).take(42), pageWidth / 2f, 236f, examTitlePaint)
+
+        val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#143055")
+            strokeWidth = 1.2f
+        }
+        canvas.drawLine(pageWidth / 2f - 90f, 250f, pageWidth / 2f - 10f, 250f, dividerPaint)
+        canvas.drawLine(pageWidth / 2f + 10f, 250f, pageWidth / 2f + 90f, 250f, dividerPaint)
+        val diamondPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#143055")
+            style = Paint.Style.FILL
+        }
+        val diamondPath = android.graphics.Path().apply {
+            moveTo(pageWidth / 2f, 245f)
+            lineTo(pageWidth / 2f + 5f, 250f)
+            lineTo(pageWidth / 2f, 255f)
+            lineTo(pageWidth / 2f - 5f, 250f)
+            close()
+        }
+        canvas.drawPath(diamondPath, diamondPaint)
+
+        // 5. Rounded Double-Bordered Student Info Card
+        val cardLeft = 56f
+        val cardRight = pageWidth - 56f
+        val cardTop = 276f
+        val cardBottom = 408f
+        val infoFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#FBF8F1")
+            style = Paint.Style.FILL
+        }
+        canvas.drawRoundRect(cardLeft, cardTop, cardRight, cardBottom, 12f, 12f, infoFillPaint)
+        canvas.drawRoundRect(cardLeft, cardTop, cardRight, cardBottom, 12f, 12f, goldBorderPaint)
+
+        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#475569")
+            textSize = 12f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+        }
+        val valueBluePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#1D4ED8")
+            textSize = 13.5f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val valueDarkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#0F172A")
+            textSize = 12.5f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val rowDividerPaint = Paint().apply {
+            color = android.graphics.Color.parseColor("#E5E0D5")
+            strokeWidth = 0.8f
+        }
+
+        val infoRows = listOf(
+            "Student Name:" to studentName,
+            "Class & Section:" to classAndSection,
+            "Academic Year:" to academicYear,
+            "Status:" to approvalStatus
+        )
+        var infoY = cardTop + 26f
+        infoRows.forEachIndexed { idx, (lbl, v) ->
+            canvas.drawText(lbl, cardLeft + 18f, infoY, labelPaint)
+            canvas.drawText(v.take(44), cardLeft + 135f, infoY, if (idx == 0) valueBluePaint else valueDarkPaint)
+            if (idx < infoRows.lastIndex) {
+                canvas.drawLine(cardLeft + 16f, infoY + 10f, cardRight - 16f, infoY + 10f, rowDividerPaint)
+            }
+            infoY += 30f
+        }
+
+        // 6. Subject Marks Table (Navy Header + Gold Underline + Alternating Rows)
+        val tableTop = 434f
+        val tableHeaderH = 34f
+        val col1X = cardLeft + 16f
+        val col2CenterX = cardLeft + (cardRight - cardLeft) * 0.56f
+        val col3CenterX = cardLeft + (cardRight - cardLeft) * 0.85f
+
+        canvas.drawRoundRect(cardLeft, tableTop, cardRight, tableTop + tableHeaderH, 8f, 8f, navyRibbonPaint)
+        canvas.drawRect(cardLeft, tableTop + tableHeaderH - 3f, cardRight, tableTop + tableHeaderH, goldBandPaint)
+
+        val thLeftPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.WHITE
+            textSize = 11.5f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val thCenterPaint = Paint(thLeftPaint).apply { textAlign = Paint.Align.CENTER }
+        canvas.drawText("SUBJECT", col1X, tableTop + 21f, thLeftPaint)
+        canvas.drawText("MARKS OBTAINED", col2CenterX, tableTop + 21f, thCenterPaint)
+        canvas.drawText("MAX MARKS", col3CenterX, tableTop + 21f, thCenterPaint)
+
+        val rowHeight = if (subjectRows.size > 7) 26f else 32f
+        val altRowPaint = Paint().apply {
+            color = android.graphics.Color.parseColor("#F1F5F9")
+            style = Paint.Style.FILL
+        }
+        val cellLeftPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#0F172A")
+            textSize = 12f
+        }
+        val cellBoldCenter = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#0F172A")
+            textSize = 12.5f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        val cellNormalCenter = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#334155")
+            textSize = 12f
+            textAlign = Paint.Align.CENTER
+        }
+
+        var rowY = tableTop + tableHeaderH
+        subjectRows.take(10).forEachIndexed { idx, (sub, obt, max) ->
+            if (idx % 2 == 1) {
+                canvas.drawRect(cardLeft, rowY, cardRight, rowY + rowHeight, altRowPaint)
+            }
+            val textY = rowY + (rowHeight * 0.65f)
+            canvas.drawText(sub.take(30), col1X, textY, cellLeftPaint)
+            canvas.drawText(obt.toString(), col2CenterX, textY, cellBoldCenter)
+            canvas.drawText(max.toString(), col3CenterX, textY, cellNormalCenter)
+            canvas.drawLine(cardLeft, rowY + rowHeight, cardRight, rowY + rowHeight, rowDividerPaint)
+            rowY += rowHeight
+        }
+
+        // 7. Rounded Gold-Bordered Summary Bar (TOTAL & PERCENTAGE)
+        val sumTop = (rowY + 22f).coerceAtMost(660f)
+        val sumBottom = sumTop + 48f
+        canvas.drawRoundRect(cardLeft, sumTop, cardRight, sumBottom, 12f, 12f, infoFillPaint)
+        canvas.drawRoundRect(cardLeft, sumTop, cardRight, sumBottom, 12f, 12f, goldBorderPaint)
+
+        val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#F3E5AB")
+            style = Paint.Style.FILL
+        }
+        val sumTextY = sumTop + 29f
+        val sumLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#0F172A")
+            textSize = 12.5f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        canvas.drawText("TOTAL:", cardLeft + 62f, sumTextY, sumLabelPaint)
+        canvas.drawRoundRect(cardLeft + 114f, sumTop + 12f, cardLeft + 196f, sumBottom - 12f, 6f, 6f, pillPaint)
+        canvas.drawText("$totalObtained / $totalMax", cardLeft + 155f, sumTextY, cellBoldCenter)
+
+        canvas.drawLine(pageWidth / 2f + 2f, sumTop + 12f, pageWidth / 2f + 2f, sumBottom - 12f, rowDividerPaint)
+
+        canvas.drawText("PERCENTAGE:", pageWidth / 2f + 22f, sumTextY, sumLabelPaint)
+        canvas.drawRoundRect(pageWidth / 2f + 116f, sumTop + 12f, pageWidth / 2f + 186f, sumBottom - 12f, 6f, 6f, pillPaint)
+        canvas.drawText("${"%.1f".format(Locale.US, percentage)}%", pageWidth / 2f + 151f, sumTextY, cellBoldCenter)
+
+        // 8. Approval Status + Green Seal
+        val statusY = (sumBottom + 36f).coerceAtMost(730f)
+        val statusShort = if (approvalStatus.contains("Approved", true)) "Approved & Published" else approvalStatus
+        canvas.drawText("Approval Status: ", cardLeft, statusY, labelPaint)
+        canvas.drawText(statusShort, cardLeft + 94f, statusY, valueDarkPaint)
+        val sealPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#16A34A")
+            style = Paint.Style.FILL
+        }
+        canvas.drawCircle(cardLeft + 235f, statusY - 4f, 8f, sealPaint)
+        val checkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.WHITE
+            textSize = 10f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        canvas.drawText("✓", cardLeft + 235f, statusY - 0.5f, checkPaint)
+
+        // 9. Official Signature Lines at Bottom
+        val sigLineY = 780f
+        val sigPaint = Paint().apply {
+            color = android.graphics.Color.parseColor("#64748B")
+            strokeWidth = 1f
+        }
+        canvas.drawLine(cardLeft, sigLineY, cardLeft + 170f, sigLineY, sigPaint)
+        canvas.drawLine(cardRight - 150f, sigLineY, cardRight, sigLineY, sigPaint)
+
+        val sigLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#1E293B")
+            textSize = 11f
+        }
+        canvas.drawText("Principal / Examination In-charge", cardLeft, sigLineY + 16f, sigLabelPaint)
+        val sigRightPaint = Paint(sigLabelPaint).apply { textAlign = Paint.Align.CENTER }
+        canvas.drawText("Class Teacher", cardRight - 75f, sigLineY + 16f, sigRightPaint)
 
         pdfDocument.finishPage(page)
         writePdfAndRegisterDownloads(context, pdfDocument, finalFileName)

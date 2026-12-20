@@ -2200,16 +2200,19 @@ fun ExamResultsReportCardScreen(
                                         reportLines.add("-----------------------------------------------------------------")
                                         reportLines.add("TOTAL MARKS: $totalObtained / $totalMax      |      PERCENTAGE: ${"%.1f".format(percentage)}%")
 
-                                        val saved = generateAndSaveSchoolPdf(
+                                        val saved = generateRoyalReportCardPdf(
                                             context = context,
-                                            fileNameBase = "Genesis_ReportCard_${student.studentCode}",
-                                            documentCategory = "Official Academic Report Card • AY 2026-27",
-                                            documentTitle = "$selectedExam Examination Results",
-                                            subtitleLine = "${student.fullName} (ID: ${student.studentCode})  |  $targetClassTitle",
-                                            metaLines = listOf(
-                                                "Parent Contact: ${student.parentPhone}"
-                                            ),
-                                            bodyLines = reportLines
+                                            fileNameBase = "ReportCard_${student.studentCode}_${selectedExam.replace(" ", "_")}",
+                                            schoolName = DiscussionRepository.activeSchool.value.name,
+                                            examTitle = "$selectedExam Results",
+                                            studentName = student.fullName,
+                                            classAndSection = targetClassTitle,
+                                            academicYear = "2026 – 2027",
+                                            approvalStatus = "Approved & Published (Class Teacher)",
+                                            subjectRows = results.map { Triple(it.subject, it.marksObtained, it.maxMarks) },
+                                            totalObtained = totalObtained,
+                                            totalMax = totalMax,
+                                            percentage = percentage
                                         )
                                         if (saved != null) {
                                             Toast.makeText(context, "Report Card saved to Downloads/${saved.fileName}", Toast.LENGTH_LONG).show()
