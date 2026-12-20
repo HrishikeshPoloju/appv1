@@ -760,3 +760,73 @@ fun SignOutCautionDialog(
     )
 }
 
+@Composable
+fun FullScreenSubmissionSuccessDialog(
+    topBarTitle: String,
+    title: String,
+    subtitle: String,
+    buttonText: String = "Done",
+    onAction: () -> Unit
+) {
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onAction,
+        properties = androidx.compose.ui.window.DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.White)
+        ) {
+            SubScreenTopBar(title = topBarTitle, onBack = onAction)
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.CheckCircle,
+                    contentDescription = null,
+                    tint = GenesisColors.Success,
+                    modifier = Modifier.size(68.dp)
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                Text(
+                    text = title,
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = GenesisColors.TextPrimary,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = subtitle,
+                    fontSize = 13.5.sp,
+                    color = GenesisColors.TextSecondary,
+                    textAlign = TextAlign.Center,
+                    lineHeight = 20.sp
+                )
+                Spacer(modifier = Modifier.height(26.dp))
+                Button(
+                    onClick = onAction,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = GenesisColors.Primary),
+                    contentPadding = PaddingValues(horizontal = 28.dp, vertical = 12.dp)
+                ) {
+                    Text(
+                        text = buttonText,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.5.sp
+                    )
+                }
+            }
+        }
+    }
+}
+
+

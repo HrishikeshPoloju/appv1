@@ -1672,6 +1672,71 @@ fun ComplaintSuggestionScreen(onBack: () -> Unit) {
                 ) {
                     Text("Submit to Principal's Desk", color = Color.White, fontWeight = FontWeight.Bold)
                 }
+
+                Spacer(modifier = Modifier.height(22.dp))
+                Text(
+                    text = "My Submitted Complaints (${tickets.size})",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    color = GenesisColors.TextPrimary
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
+                if (tickets.isEmpty()) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, GenesisColors.Border),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "No complaints or suggestions submitted yet.",
+                            fontSize = 13.sp,
+                            color = GenesisColors.TextSecondary,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
+                } else {
+                    tickets.forEach { t ->
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, GenesisColors.Border),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 5.dp)
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "#${t.ticketId} • ${t.category}",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.5.sp,
+                                        color = GenesisColors.Primary
+                                    )
+                                    StatusChip(t.status)
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = t.message,
+                                    fontSize = 13.sp,
+                                    color = GenesisColors.TextPrimary,
+                                    lineHeight = 19.sp
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "Priority: ${t.priority}",
+                                    fontSize = 11.5.sp,
+                                    color = GenesisColors.TextSecondary
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }

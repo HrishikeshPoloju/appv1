@@ -658,7 +658,18 @@ private fun MyLeaveApplicationsTab() {
     val myLeaves = leaves.filter { it.staffId == currentStaffId }
     val balance = DiscussionRepository.staffLeaveBalance(currentStaffId, leaves)
     var showApplyDialog by remember { mutableStateOf(false) }
+    var submittedLeaveSummary by remember { mutableStateOf<String?>(null) }
     var pendingWithdrawLeaveId by remember { mutableStateOf<String?>(null) }
+
+    submittedLeaveSummary?.let { summary ->
+        FullScreenSubmissionSuccessDialog(
+            topBarTitle = "Staff Leave",
+            title = "Leave Request Submitted",
+            subtitle = summary,
+            buttonText = "View My Applications",
+            onAction = { submittedLeaveSummary = null }
+        )
+    }
 
     pendingWithdrawLeaveId?.let { leaveIdToWithdraw ->
         AlertDialog(
@@ -711,7 +722,7 @@ private fun MyLeaveApplicationsTab() {
             onSubmitDates = { type, selectedDatesIso, reason ->
                 DiscussionRepository.applyStaffLeaveDates(currentStaffId, type, selectedDatesIso, reason)
                 showApplyDialog = false
-                Toast.makeText(context, "Leave request (${selectedDatesIso.size} day(s)) sent to Principal", Toast.LENGTH_SHORT).show()
+                submittedLeaveSummary = "Your $type request (${selectedDatesIso.size} day(s)) has been sent to the Principal for approval."
             }
         )
     }

@@ -5172,29 +5172,38 @@ fun AdminFeeReminderScreen(
     val coroutineScope = rememberCoroutineScope()
     val availableClasses by DiscussionRepository.availableClassesFlow.collectAsState()
     val activeStudent by DiscussionRepository.activeStudent.collectAsState()
+    var sentTargetAudience by remember { mutableStateOf<String?>(null) }
 
-    TermFeeReminderNotificationDialog(
-        availableClasses = availableClasses,
-        authorName = activeStudent.fullName.ifBlank { "Principal's Office" },
-        onDismiss = onBack,
-        onSend = { title, message, targetAudience, expiresAtIso ->
-            DiscussionRepository.postAdminNotice(
-                title = title,
-                content = message,
-                category = "FEES",
-                author = activeStudent.fullName.ifBlank { "Principal's Office" },
-                targetAudience = targetAudience,
-                expiresAtIso = expiresAtIso,
-                scope = coroutineScope
-            )
-            Toast.makeText(
-                context,
-                "Fee payment reminder sent to $targetAudience!",
-                Toast.LENGTH_SHORT
-            ).show()
-            onBack()
-        }
-    )
+    if (sentTargetAudience != null) {
+        FullScreenSubmissionSuccessDialog(
+            topBarTitle = "Fee Payment Reminder",
+            title = "Fee Reminder Sent!",
+            subtitle = "Your fee payment reminder has been delivered to $sentTargetAudience.",
+            buttonText = "Back to Home",
+            onAction = {
+                sentTargetAudience = null
+                onBack()
+            }
+        )
+    } else {
+        TermFeeReminderNotificationDialog(
+            availableClasses = availableClasses,
+            authorName = activeStudent.fullName.ifBlank { "Principal's Office" },
+            onDismiss = onBack,
+            onSend = { title, message, targetAudience, expiresAtIso ->
+                DiscussionRepository.postAdminNotice(
+                    title = title,
+                    content = message,
+                    category = "FEES",
+                    author = activeStudent.fullName.ifBlank { "Principal's Office" },
+                    targetAudience = targetAudience,
+                    expiresAtIso = expiresAtIso,
+                    scope = coroutineScope
+                )
+                sentTargetAudience = targetAudience
+            }
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
