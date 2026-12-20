@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.*
@@ -62,18 +63,22 @@ fun StudentAttendanceRecordScreen(
         DiscussionRepository.fetchStudentAttendanceFromBackend(student.id)
     }
 
-    // Dynamic 6-month window ending on the current month
-    val months = remember {
-        val nowYm = YearMonth.now()
-        (5 downTo 0).map { offset ->
-            val ym = nowYm.minusMonths(offset.toLong())
-            val shortMonth = ym.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)
-            val shortYear = (ym.year % 100).toString().padStart(2, '0')
-            ym to "$shortMonth '$shortYear"
+    // Year & Month selection supporting 2025 through 2030 (any month)
+    val minYear = 2025
+    val maxYear = 2030
+    val availableYears = remember { (minYear..maxYear).toList() }
+    val monthNames = remember {
+        (1..12).map { m ->
+            java.time.Month.of(m).getDisplayName(TextStyle.FULL, Locale.ENGLISH)
         }
     }
-    var selectedMonthIndex by remember { mutableIntStateOf(months.lastIndex) }
-    val currentYearMonth = months[selectedMonthIndex].first
+    val initialYm = remember {
+        val now = YearMonth.now()
+        YearMonth.of(now.year.coerceIn(minYear, maxYear), now.monthValue)
+    }
+    var selectedYear by remember { mutableIntStateOf(initialYm.year) }
+    var selectedMonth by remember { mutableIntStateOf(initialYm.monthValue) }
+    val currentYearMonth = YearMonth.of(selectedYear, selectedMonth)
     val yearlyAttendance by DiscussionRepository.studentYearlyAttendance.collectAsState()
     val totalDaysCount = yearlyAttendance.size
     val presentDaysCount = yearlyAttendance.values.count { it.equals("Present", ignoreCase = true) }
@@ -152,11 +157,14 @@ fun StudentAttendanceRecordScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // 4. MonthSelector Component
-            MonthSelector(
-                months = months.map { it.second },
-                selectedIndex = selectedMonthIndex,
-                onMonthSelected = { selectedMonthIndex = it }
+            // 4. Year & Month Dropdown Selector (2025 – 2030, any month)
+            YearMonthDropdownSelector(
+                selectedMonth = selectedMonth,
+                selectedYear = selectedYear,
+                monthNames = monthNames,
+                years = availableYears,
+                onMonthSelected = { selectedMonth = it },
+                onYearSelected = { selectedYear = it }
             )
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -168,10 +176,18 @@ fun StudentAttendanceRecordScreen(
                 selectedDay = selectedDay,
                 onDaySelected = { selectedDay = it },
                 onPrevMonth = {
-                    if (selectedMonthIndex > 0) selectedMonthIndex--
+                    val prev = currentYearMonth.minusMonths(1)
+                    if (prev.year >= minYear) {
+                        selectedYear = prev.year
+                        selectedMonth = prev.monthValue
+                    }
                 },
                 onNextMonth = {
-                    if (selectedMonthIndex < months.lastIndex) selectedMonthIndex++
+                    val next = currentYearMonth.plusMonths(1)
+                    if (next.year <= maxYear) {
+                        selectedYear = next.year
+                        selectedMonth = next.monthValue
+                    }
                 }
             )
 
@@ -392,39 +408,161 @@ fun AttendanceStatCard(
 }
 
 // ----------------------------------------------------------------------------
-// COMPONENT 4: MonthSelector (Light Theme Pills)
+// COMPONENT 4: YearMonthDropdownSelector (Month & Year Dropdowns 2025–2030)
 // ----------------------------------------------------------------------------
 @Composable
-fun MonthSelector(
-    months: List<String>,
-    selectedIndex: Int,
+fun YearMonthDropdownSelector(
+    selectedMonth: Int,
+    selectedYear: Int,
+    monthNames: List<String>,
+    years: List<Int>,
     onMonthSelected: (Int) -> Unit,
+    onYearSelected: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val brand = LocalSchoolBrand.current
+    var monthMenuExpanded by remember { mutableStateOf(false) }
+    var yearMenuExpanded by remember { mutableStateOf(false) }
+
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
             .padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        months.forEachIndexed { index, label ->
-            val isSelected = index == selectedIndex
+        // Month Dropdown
+        Box(modifier = Modifier.weight(1.3f)) {
             Surface(
-                color = if (isSelected) brand.primary else Color.White,
-                shape = RoundedCornerShape(999.dp),
-                border = BorderStroke(1.dp, if (isSelected) brand.primary else GenesisColors.Border),
-                shadowElevation = if (isSelected) 2.dp else 0.dp,
-                modifier = Modifier.clickable { onMonthSelected(index) }
+                color = Color.White,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { monthMenuExpanded = true }
             ) {
-                Text(
-                    text = label,
-                    fontSize = 13.sp,
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                    color = if (isSelected) Color.White else GenesisColors.TextPrimary,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.CalendarMonth,
+                            contentDescription = null,
+                            tint = Color(0xFF1E3A8A),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                text = "Month",
+                                fontSize = 10.sp,
+                                color = GenesisColors.TextSecondary,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = monthNames.getOrElse(selectedMonth - 1) { "January" },
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = GenesisColors.TextPrimary
+                            )
+                        }
+                    }
+                    Icon(
+                        imageVector = Icons.Default.KeyboardArrowDown,
+                        contentDescription = "Select Month",
+                        tint = GenesisColors.TextSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            DropdownMenu(
+                expanded = monthMenuExpanded,
+                onDismissRequest = { monthMenuExpanded = false },
+                modifier = Modifier.background(Color.White)
+            ) {
+                monthNames.forEachIndexed { idx, name ->
+                    val monthNum = idx + 1
+                    val isSelected = monthNum == selectedMonth
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = name,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                color = if (isSelected) brand.primary else GenesisColors.TextPrimary
+                            )
+                        },
+                        onClick = {
+                            onMonthSelected(monthNum)
+                            monthMenuExpanded = false
+                        }
+                    )
+                }
+            }
+        }
+
+        // Year Dropdown (2025 – 2030)
+        Box(modifier = Modifier.weight(0.9f)) {
+            Surface(
+                color = Color.White,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { yearMenuExpanded = true }
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column {
+                        Text(
+                            text = "Year",
+                            fontSize = 10.sp,
+                            color = GenesisColors.TextSecondary,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = selectedYear.toString(),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = GenesisColors.TextPrimary
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Default.KeyboardArrowDown,
+                        contentDescription = "Select Year",
+                        tint = GenesisColors.TextSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            DropdownMenu(
+                expanded = yearMenuExpanded,
+                onDismissRequest = { yearMenuExpanded = false },
+                modifier = Modifier.background(Color.White)
+            ) {
+                years.forEach { yr ->
+                    val isSelected = yr == selectedYear
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = yr.toString(),
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                color = if (isSelected) brand.primary else GenesisColors.TextPrimary
+                            )
+                        },
+                        onClick = {
+                            onYearSelected(yr)
+                            yearMenuExpanded = false
+                        }
+                    )
+                }
             }
         }
     }
