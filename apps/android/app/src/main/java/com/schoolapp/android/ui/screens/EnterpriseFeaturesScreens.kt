@@ -299,24 +299,53 @@ fun AttendanceHubScreen(
         )
 
         if (!isAdmin) {
-            TabRow(
-                selectedTabIndex = staffAttendanceTab,
-                containerColor = Color.White,
-                contentColor = GenesisColors.Primary
+            Surface(
+                color = Color(0xFFEEF2F6),
+                shape = RoundedCornerShape(999.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
-                listOf("Mark Roll Call", "Check by Date").forEachIndexed { idx, label ->
-                    Tab(
-                        selected = staffAttendanceTab == idx,
-                        onClick = { staffAttendanceTab = idx },
-                        text = {
-                            Text(
-                                text = label,
-                                fontSize = 14.sp,
-                                fontWeight = if (staffAttendanceTab == idx) FontWeight.Bold else FontWeight.Medium,
-                                color = if (staffAttendanceTab == idx) GenesisColors.Primary else GenesisColors.TextSecondary
-                            )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf(
+                        Triple(0, "Mark Roll Call", Icons.Default.Checklist),
+                        Triple(1, "Check by Date", Icons.Default.CalendarMonth)
+                    ).forEach { (idx, label, icon) ->
+                        val selected = staffAttendanceTab == idx
+                        Surface(
+                            color = if (selected) Color(0xFF2563EB) else Color.Transparent,
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp)
+                                .clickable { staffAttendanceTab = idx }
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxSize(),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = null,
+                                    tint = if (selected) Color.White else GenesisColors.TextSecondary,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = label,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                                    color = if (selected) Color.White else GenesisColors.TextSecondary
+                                )
+                            }
                         }
-                    )
+                    }
                 }
             }
         }
@@ -349,173 +378,195 @@ fun AttendanceHubScreen(
                     Spacer(modifier = Modifier.height(14.dp))
                 }
 
-                // Clean, Modern Attendance Summary Card (Present / Absent + Retake)
+                // 3-Card KPI Row: Total Students | Present | Absent + Action Button
                 item {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = Color.White),
-                        shape = RoundedCornerShape(18.dp),
-                        border = BorderStroke(1.dp, GenesisColors.Border),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                        modifier = Modifier.fillMaxWidth()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                // Present Tile
-                                Surface(
-                                    color = Color(0xFFECFDF5),
-                                    shape = RoundedCornerShape(14.dp),
-                                    border = BorderStroke(1.dp, Color(0xFFA7F3D0)),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(34.dp)
-                                                .background(Color(0xFF16A34A), CircleShape),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Check,
-                                                contentDescription = null,
-                                                tint = Color.White,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                        Column {
-                                            Text(
-                                                text = presentCount.toString(),
-                                                fontSize = 22.sp,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                color = Color(0xFF15803D)
-                                            )
-                                            Text(
-                                                text = "Present",
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = Color(0xFF166534)
-                                            )
-                                        }
-                                    }
-                                }
-
-                                // Absent Tile
-                                Surface(
-                                    color = Color(0xFFFEF2F2),
-                                    shape = RoundedCornerShape(14.dp),
-                                    border = BorderStroke(1.dp, Color(0xFFFECACA)),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(34.dp)
-                                                .background(Color(0xFFDC2626), CircleShape),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Close,
-                                                contentDescription = null,
-                                                tint = Color.White,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                        Column {
-                                            Text(
-                                                text = absentCount.toString(),
-                                                fontSize = 22.sp,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                color = Color(0xFFB91C1C)
-                                            )
-                                            Text(
-                                                text = "Absent",
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = Color(0xFF991B1B)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(12.dp))
-
-                            if (alreadySubmittedToday) {
+                        // Total Students Card
+                        Surface(
+                            color = Color.White,
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.dp, GenesisColors.Border),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.CheckCircle,
-                                            contentDescription = null,
-                                            tint = Color(0xFF16A34A),
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Text(
-                                            text = "Taken at $submissionTime",
-                                            color = GenesisColors.TextSecondary,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 12.5.sp
-                                        )
-                                    }
-                                    OutlinedButton(
-                                        onClick = { isRetakingAttendance = true },
-                                        shape = RoundedCornerShape(10.dp),
-                                        border = BorderStroke(1.dp, GenesisColors.Primary),
-                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                                        modifier = Modifier.height(34.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Refresh,
-                                            contentDescription = null,
-                                            tint = GenesisColors.Primary,
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(5.dp))
-                                        Text(
-                                            text = "Retake",
-                                            color = GenesisColors.Primary,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 12.5.sp
-                                        )
-                                    }
+                                    Text(
+                                        text = classRoster.size.toString(),
+                                        fontSize = 24.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = Color(0xFF1E3A8A)
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Default.Groups,
+                                        contentDescription = null,
+                                        tint = Color(0xFF1E3A8A),
+                                        modifier = Modifier.size(22.dp)
+                                    )
                                 }
-                            } else {
-                                Button(
-                                    onClick = { showMarkAllPresentConfirm = true },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(44.dp),
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = GenesisColors.Primary)
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "Total Students",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = GenesisColors.TextSecondary,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
+                        // Present Card
+                        Surface(
+                            color = Color(0xFFECFDF5),
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.dp, Color(0xFF86EFAC)),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(Icons.Default.DoneAll, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Mark All Present", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                                    Text(
+                                        text = presentCount.toString(),
+                                        fontSize = 24.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = Color(0xFF16A34A)
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Default.Verified,
+                                        contentDescription = null,
+                                        tint = Color(0xFF16A34A),
+                                        modifier = Modifier.size(22.dp)
+                                    )
                                 }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "Present",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFF15803D),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
+                        // Absent Card
+                        Surface(
+                            color = Color(0xFFFEF2F2),
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.dp, Color(0xFFFECACA)),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = absentCount.toString(),
+                                        fontSize = 24.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = Color(0xFFDC2626)
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Default.Cancel,
+                                        contentDescription = null,
+                                        tint = Color(0xFFDC2626),
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "Absent",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFFB91C1C),
+                                    maxLines = 1
+                                )
                             }
                         }
                     }
+
                     Spacer(modifier = Modifier.height(14.dp))
+
+                    if (alreadySubmittedToday) {
+                        Surface(
+                            color = Color.White,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, Color(0xFFBBF7D0)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.CheckCircle,
+                                        contentDescription = null,
+                                        tint = Color(0xFF16A34A),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "Taken at $submissionTime",
+                                        color = Color(0xFF15803D),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp
+                                    )
+                                }
+                                Button(
+                                    onClick = { isRetakingAttendance = true },
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB)),
+                                    modifier = Modifier.height(34.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Refresh,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text("Retake", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                }
+                            }
+                        }
+                    } else {
+                        Button(
+                            onClick = { showMarkAllPresentConfirm = true },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB))
+                        ) {
+                            Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Mark All Present", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
                     Text(
                         text = "Student Roll Call (${classRoster.size})",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 16.sp,
                         color = GenesisColors.TextPrimary
                     )
                     Spacer(modifier = Modifier.height(8.dp))
@@ -524,60 +575,142 @@ fun AttendanceHubScreen(
                 items(classRoster, key = { it.id }) { entry ->
                     Card(
                         colors = CardDefaults.cardColors(containerColor = Color.White),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(16.dp),
                         border = BorderStroke(1.dp, GenesisColors.Border),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 4.dp)
+                            .padding(vertical = 5.dp)
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .background(Color(0xFFEFF6FF), CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = entry.rollNo,
-                                    color = GenesisColors.Primary,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp
-                                )
+                            // Avatar circle with roll-no badge at bottom-right
+                            Box(modifier = Modifier.size(44.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .background(Color(0xFFE0EAFF), CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = entry.studentName.firstOrNull()?.uppercase() ?: "S",
+                                        color = Color(0xFF1D4ED8),
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 16.sp
+                                    )
+                                }
+                                Surface(
+                                    color = Color(0xFFE2E8F0),
+                                    shape = CircleShape,
+                                    border = BorderStroke(1.5.dp, Color.White),
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .align(Alignment.BottomEnd)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = entry.rollNo.takeLast(2),
+                                            color = Color(0xFF1E3A8A),
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 9.sp
+                                        )
+                                    }
+                                }
                             }
                             Spacer(modifier = Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(entry.studentName, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                Text(entry.parentPhone, fontSize = 12.sp, color = GenesisColors.TextSecondary)
+                                Text(
+                                    text = entry.studentName,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.5.sp,
+                                    color = GenesisColors.TextPrimary,
+                                    maxLines = 1
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Phone,
+                                        contentDescription = null,
+                                        tint = GenesisColors.TextSecondary,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Text(
+                                        text = entry.parentPhone,
+                                        fontSize = 12.sp,
+                                        color = GenesisColors.TextSecondary,
+                                        maxLines = 1
+                                    )
+                                }
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf(
-                                    Triple("P", "Present", GenesisColors.Success),
-                                    Triple("A", "Absent", GenesisColors.Emergency)
-                                ).forEach { (shortCode, statusValue, activeColor) ->
-                                    val selected = entry.status == statusValue
-                                    Surface(
-                                        color = if (selected) activeColor else Color(0xFFF8FAFC),
-                                        shape = RoundedCornerShape(8.dp),
-                                        border = BorderStroke(1.dp, if (selected) activeColor else GenesisColors.Border),
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .clickable(enabled = !alreadySubmittedToday) {
-                                                DiscussionRepository.markStudentAttendance(entry.id, statusValue)
-                                            }
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Text(
-                                                text = shortCode,
-                                                color = if (selected) Color.White else GenesisColors.TextSecondary,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 13.sp
-                                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                val isPresent = entry.status == "Present"
+                                val isAbsent = entry.status == "Absent"
+                                // P Pill Button
+                                Surface(
+                                    color = if (isPresent) Color(0xFF16A34A) else Color(0xFFF8FAFC),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, if (isPresent) Color(0xFF16A34A) else Color(0xFFCBD5E1)),
+                                    modifier = Modifier
+                                        .height(36.dp)
+                                        .clickable(enabled = !alreadySubmittedToday) {
+                                            DiscussionRepository.markStudentAttendance(entry.id, "Present")
                                         }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isPresent) Icons.Default.CheckCircleOutline else Icons.Default.CheckBoxOutlineBlank,
+                                            contentDescription = null,
+                                            tint = if (isPresent) Color.White else GenesisColors.TextSecondary,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = "P",
+                                            color = if (isPresent) Color.White else GenesisColors.TextSecondary,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp
+                                        )
+                                    }
+                                }
+                                // A Pill Button
+                                Surface(
+                                    color = if (isAbsent) Color(0xFFDC2626) else Color(0xFFF8FAFC),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, if (isAbsent) Color(0xFFDC2626) else Color(0xFFCBD5E1)),
+                                    modifier = Modifier
+                                        .height(36.dp)
+                                        .clickable(enabled = !alreadySubmittedToday) {
+                                            DiscussionRepository.markStudentAttendance(entry.id, "Absent")
+                                        }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isAbsent) Icons.Default.HighlightOff else Icons.Default.CheckBoxOutlineBlank,
+                                            contentDescription = null,
+                                            tint = if (isAbsent) Color.White else GenesisColors.TextSecondary,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = "A",
+                                            color = if (isAbsent) Color.White else GenesisColors.TextSecondary,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp
+                                        )
                                     }
                                 }
                             }
