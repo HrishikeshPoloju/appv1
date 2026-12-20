@@ -2816,17 +2816,8 @@ object DiscussionRepository {
     )
     val parentAbsenceExplanations: StateFlow<List<ParentAbsenceExplanation>> = _parentAbsenceExplanations.asStateFlow()
 
-    // Parent Helpdesk Tickets
-    private val initialTickets = listOf(
-        HelpdeskTicket(
-            ticketId = "GSB-1042",
-            category = "Transport",
-            priority = "Normal",
-            message = "Kindly share updated GPS timing for Route No. 3 morning stop.",
-            createdDate = "05 Oct 2026",
-            status = "Resolved"
-        )
-    )
+    // Parent Helpdesk Tickets (starts empty — only real parent submissions are shown)
+    private val initialTickets = emptyList<HelpdeskTicket>()
     private val _helpdeskTickets = MutableStateFlow(initialTickets)
     val helpdeskTickets: StateFlow<List<HelpdeskTicket>> = _helpdeskTickets.asStateFlow()
 
