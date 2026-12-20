@@ -57,6 +57,7 @@ internal fun programCategoryFallbackRes(category: String): Int {
 
 private fun programCategoryLabel(category: String): String {
     return when (category.uppercase()) {
+        "ADMISSIONS" -> "Admissions Open"
         "COURSE" -> "Course / IIT"
         "SPORTS" -> "Sports"
         "MARTIAL_ARTS" -> "Kung Fu / Martial Arts"
@@ -80,6 +81,269 @@ fun ProgramBannerDetailDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val brand = LocalSchoolBrand.current
+    val activeSchool by DiscussionRepository.activeSchool.collectAsState()
+    val isAdmissionsBanner = banner.category.equals("ADMISSIONS", ignoreCase = true) ||
+        banner.title.contains("admission", ignoreCase = true)
+
+    // Dedicated Full-Screen Admissions Open & Referral Page for Students / Parents
+    if (isAdmissionsBanner && (currentRole == AppRole.STUDENT || currentRole == AppRole.PARENT)) {
+        var showLeadForm by remember { mutableStateOf(false) }
+        var leadName by remember { mutableStateOf("") }
+        var leadPhone by remember { mutableStateOf("") }
+        var isSendingLead by remember { mutableStateOf(false) }
+        var showSuccessScreen by remember { mutableStateOf(false) }
+        val schoolName = activeSchool.name.ifBlank { "Our School" }
+
+        if (showSuccessScreen) {
+            FullScreenSubmissionSuccessDialog(
+                topBarTitle = "Admissions Open",
+                title = "Student Details Shared!",
+                subtitle = "Thank you for referring a family to $schoolName. Our Admissions Office will contact them shortly.",
+                buttonText = "Back to Home",
+                onAction = {
+                    showSuccessScreen = false
+                    onDismiss()
+                }
+            )
+            return
+        }
+
+        Dialog(
+            onDismissRequest = onDismiss,
+            properties = androidx.compose.ui.window.DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                containerColor = GenesisColors.Background,
+                topBar = {
+                    SubScreenTopBar(title = "Admissions Open", onBack = onDismiss)
+                }
+            ) { innerPadding ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .verticalScroll(rememberScrollState())
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    // Top Hero Card with School's Uploaded Brochure / Banner Image
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        shape = RoundedCornerShape(18.dp),
+                        border = BorderStroke(1.dp, GenesisColors.Border),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(185.dp)
+                            ) {
+                                if (banner.imageUrl.isNotBlank() && !banner.imageUrl.endsWith(".pdf", ignoreCase = true)) {
+                                    AsyncImage(
+                                        model = DiscussionRepository.resolveRenderableMediaUrl(banner.imageUrl),
+                                        contentDescription = banner.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    Image(
+                                        painter = painterResource(programCategoryFallbackRes(banner.category)),
+                                        contentDescription = banner.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.verticalGradient(
+                                                colors = listOf(Color.Transparent, Color(0xCC0F172A))
+                                            )
+                                        )
+                                )
+                                Column(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .padding(16.dp)
+                                ) {
+                                    Surface(
+                                        color = Color(0xFFF59E0B),
+                                        shape = RoundedCornerShape(999.dp)
+                                    ) {
+                                        Text(
+                                            text = "ADMISSIONS OPEN",
+                                            color = Color.White,
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = banner.title.ifBlank { "$schoolName Admissions Open" },
+                                        color = Color.White,
+                                        fontSize = 19.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                    if (banner.subtitle.isNotBlank()) {
+                                        Text(
+                                            text = banner.subtitle,
+                                            color = Color.White.copy(alpha = 0.9f),
+                                            fontSize = 12.5.sp
+                                        )
+                                    }
+                                }
+                            }
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = banner.description.ifBlank {
+                                        "Admissions are open at $schoolName! Refer your friends, neighbours, or colleagues by sharing our school brochure on WhatsApp or submitting their contact details below."
+                                    },
+                                    fontSize = 13.5.sp,
+                                    color = GenesisColors.TextSecondary,
+                                    lineHeight = 20.sp
+                                )
+                            }
+                        }
+                    }
+
+                    // 2 Primary Action Buttons: Share on WhatsApp | Share Student Details
+                    Button(
+                        onClick = {
+                            val shareText = buildString {
+                                append("🎓 *Admissions Open at $schoolName!*\n\n")
+                                append("${banner.title}\n")
+                                if (banner.subtitle.isNotBlank()) append("${banner.subtitle}\n")
+                                if (banner.imageUrl.isNotBlank()) {
+                                    append("\n📄 Brochure: ${DiscussionRepository.resolveRenderableMediaUrl(banner.imageUrl)}\n")
+                                }
+                                append("\nSharing from Campusly Parent Portal.")
+                            }
+                            val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(android.content.Intent.EXTRA_TEXT, shareText)
+                                setPackage("com.whatsapp")
+                            }
+                            try {
+                                context.startActivity(intent)
+                            } catch (_: Exception) {
+                                val chooser = android.content.Intent.createChooser(
+                                    android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(android.content.Intent.EXTRA_TEXT, shareText)
+                                    },
+                                    "Share Admissions Brochure"
+                                )
+                                context.startActivity(chooser)
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A))
+                    ) {
+                        Icon(Icons.Default.Share, contentDescription = null, tint = Color.White, modifier = Modifier.size(19.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Share on WhatsApp", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    }
+
+                    Button(
+                        onClick = { showLeadForm = !showLeadForm },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = GenesisColors.Primary)
+                    ) {
+                        Icon(Icons.Default.PersonAdd, contentDescription = null, tint = Color.White, modifier = Modifier.size(19.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Share Student Details", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    }
+
+                    if (showLeadForm) {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.dp, GenesisColors.Primary.copy(alpha = 0.4f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Text(
+                                    text = "Refer a Friend or Neighbour",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp,
+                                    color = GenesisColors.TextPrimary
+                                )
+                                OutlinedTextField(
+                                    value = leadName,
+                                    onValueChange = { leadName = it },
+                                    label = { Text("Student / Parent Name *") },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedTextField(
+                                    value = leadPhone,
+                                    onValueChange = { leadPhone = it.filter { ch -> ch.isDigit() }.take(10) },
+                                    label = { Text("10-Digit Contact Number *") },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Button(
+                                    onClick = {
+                                        if (leadName.trim().isBlank() || leadPhone.length != 10) {
+                                            Toast.makeText(context, "Enter name and 10-digit mobile number", Toast.LENGTH_SHORT).show()
+                                            return@Button
+                                        }
+                                        DiscussionRepository.submitAdmissionReferral(
+                                            context = context,
+                                            friendParentName = leadName.trim(),
+                                            childName = leadName.trim(),
+                                            targetClass = "Admission Inquiry",
+                                            phone = "+91 $leadPhone",
+                                            notes = "Referred via Admissions Open Home Banner"
+                                        )
+                                        showSuccessScreen = true
+                                    },
+                                    enabled = !isSendingLead && leadName.trim().isNotBlank() && leadPhone.length == 10,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = GenesisColors.Primary)
+                                ) {
+                                    Text(
+                                        text = if (isSendingLead) "Submitting..." else "Submit Student Details",
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(32.dp))
+                }
+            }
+        }
+        return
+    }
     var note by remember { mutableStateOf("") }
     var isSubmitting by remember { mutableStateOf(false) }
     var hasJoined by remember(banner.id, banner.hasEnrolled) { mutableStateOf(banner.hasEnrolled) }
@@ -1108,6 +1372,7 @@ private fun PublishProgramBannerDialog(
     }
 
     val categories = listOf(
+        "ADMISSIONS" to "Admissions Open",
         "COURSE" to "Course / IIT",
         "SPORTS" to "Sports",
         "MARTIAL_ARTS" to "Kung Fu / Martial Arts",
