@@ -1751,7 +1751,7 @@ fun ClassSectionDropdownButton(
                 Surface(
                     color = Color.White,
                     shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.2.dp, GenesisColors.Primary.copy(alpha = 0.65f)),
+                    border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { classMenuExpanded = true }
@@ -1760,9 +1760,15 @@ fun ClassSectionDropdownButton(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 11.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Icon(
+                            imageVector = Icons.Default.School,
+                            contentDescription = null,
+                            tint = Color(0xFF1E3A8A),
+                            modifier = Modifier.size(20.dp)
+                        )
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Class", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = GenesisColors.TextSecondary)
                             Text(
@@ -1776,7 +1782,7 @@ fun ClassSectionDropdownButton(
                         Icon(
                             imageVector = if (classMenuExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
                             contentDescription = "Select Class",
-                            tint = GenesisColors.Primary,
+                            tint = Color(0xFF64748B),
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -1853,7 +1859,7 @@ fun ClassSectionDropdownButton(
                 Surface(
                     color = Color.White,
                     shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.2.dp, GenesisColors.Teal.copy(alpha = 0.65f)),
+                    border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { sectionMenuExpanded = true }
@@ -1862,23 +1868,29 @@ fun ClassSectionDropdownButton(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 11.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Icon(
+                            imageVector = Icons.Default.Groups,
+                            contentDescription = null,
+                            tint = Color(0xFF1E3A8A),
+                            modifier = Modifier.size(20.dp)
+                        )
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Section", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = GenesisColors.TextSecondary)
                             Text(
                                 text = if (isAllSectionsSelected) ALL_SECTIONS_OPTION else "Sec $activeSectionRaw",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp,
-                                color = if (isAllSectionsSelected) GenesisColors.Teal else GenesisColors.TextPrimary,
+                                color = if (isAllSectionsSelected) GenesisColors.Primary else GenesisColors.TextPrimary,
                                 maxLines = 1
                             )
                         }
                         Icon(
                             imageVector = if (sectionMenuExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
                             contentDescription = "Select Section",
-                            tint = GenesisColors.Teal,
+                            tint = Color(0xFF64748B),
                             modifier = Modifier.size(20.dp)
                         )
                     }
