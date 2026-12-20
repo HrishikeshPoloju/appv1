@@ -1018,28 +1018,44 @@ fun TeacherMarksAutomationScreen(
             }
         }
 
-        TabRow(
-            selectedTabIndex = selectedTab,
-            containerColor = Color.White,
-            contentColor = GenesisColors.Primary
+        Surface(
+            color = Color(0xFFEEF2F6),
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
-            val pendingApprovalCount = classSheetsForExam.count { !it.isApproved }
-            listOf(
-                "Enter Marks Once",
-                if (pendingApprovalCount > 0) "Approve & Publish ($pendingApprovalCount)" else "Report Cards"
-            ).forEachIndexed { idx, label ->
-                Tab(
-                    selected = selectedTab == idx,
-                    onClick = { selectedTab = idx },
-                    text = {
-                        Text(
-                            text = label,
-                            fontSize = 14.sp,
-                            fontWeight = if (selectedTab == idx) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selectedTab == idx) GenesisColors.Primary else GenesisColors.TextSecondary
-                        )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                val pendingApprovalCount = classSheetsForExam.count { !it.isApproved }
+                listOf(
+                    0 to "Enter Marks",
+                    1 to if (pendingApprovalCount > 0) "Report Cards ($pendingApprovalCount)" else "Report Cards"
+                ).forEach { (idx, label) ->
+                    val selected = selectedTab == idx
+                    Surface(
+                        color = if (selected) Color(0xFF2563EB) else Color.Transparent,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(38.dp)
+                            .clickable { selectedTab = idx }
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = label,
+                                fontSize = 13.5.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                                color = if (selected) Color.White else GenesisColors.TextSecondary,
+                                maxLines = 1
+                            )
+                        }
                     }
-                )
+                }
             }
         }
 
@@ -1055,15 +1071,19 @@ fun TeacherMarksAutomationScreen(
                     onClassSelected = { cls ->
                         DiscussionRepository.switchClass(cls, coroutineScope)
                     },
-                    label = "Class & Section"
+                    label = "Class & Section",
+                    allowClassManagement = false
                 )
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Text("Examination", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = GenesisColors.TextPrimary)
+                Spacer(modifier = Modifier.height(6.dp))
 
                 Box(modifier = Modifier.fillMaxWidth()) {
                     Surface(
                         color = Color.White,
                         shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, GenesisColors.Primary.copy(alpha = 0.4f)),
+                        border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { examDropdownOpen = true }
@@ -1072,14 +1092,20 @@ fun TeacherMarksAutomationScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 14.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column {
-                                Text("Exam", fontSize = 11.sp, color = GenesisColors.TextSecondary)
-                                Text(selectedExam, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = GenesisColors.Primary)
+                            Icon(
+                                imageVector = Icons.Default.EventNote,
+                                contentDescription = null,
+                                tint = Color(0xFF475569),
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Examination", fontSize = 10.5.sp, color = GenesisColors.TextSecondary)
+                                Text(selectedExam, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = GenesisColors.TextPrimary)
                             }
-                            Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Select Exam", tint = GenesisColors.Primary)
+                            Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Select Exam", tint = Color(0xFF64748B))
                         }
                     }
 
@@ -1148,7 +1174,10 @@ fun TeacherMarksAutomationScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Subject", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = GenesisColors.TextSecondary)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(Icons.Default.MenuBook, contentDescription = null, tint = Color(0xFF475569), modifier = Modifier.size(16.dp))
+                            Text("Subjects", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = GenesisColors.TextPrimary)
+                        }
                         TextButton(
                             onClick = {
                                 newSubjectNameInput = ""
@@ -1159,7 +1188,7 @@ fun TeacherMarksAutomationScreen(
                         ) {
                             Icon(Icons.Default.Add, contentDescription = null, tint = GenesisColors.Primary, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("+ Add Subject", color = GenesisColors.Primary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text("Add Subject", color = GenesisColors.Primary, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                     Spacer(modifier = Modifier.height(4.dp))
@@ -1168,7 +1197,7 @@ fun TeacherMarksAutomationScreen(
                         Surface(
                             color = Color.White,
                             shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, GenesisColors.Border),
+                            border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { subjectDropdownOpen = true }
