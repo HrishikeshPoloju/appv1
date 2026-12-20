@@ -684,12 +684,18 @@ fun HomeScreen(
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 floatingActionButton = {
                     if (currentRole == AppRole.ADMIN || currentRole == AppRole.TEACHER) {
+                        var publishFabExpanded by remember { mutableStateOf(true) }
+                        LaunchedEffect(Unit) {
+                            kotlinx.coroutines.delay(5_000L)
+                            publishFabExpanded = false
+                        }
                         ExtendedFloatingActionButton(
                             onClick = { subRoute = HomeSubRoute.PUBLISH_NOTICE },
+                            expanded = publishFabExpanded,
                             containerColor = GenesisColors.Primary,
                             contentColor = Color.White,
                             shape = RoundedCornerShape(999.dp),
-                            icon = { Icon(Icons.Default.Campaign, contentDescription = null) },
+                            icon = { Icon(Icons.Default.Campaign, contentDescription = "Publish Notice") },
                             text = { Text("Publish Notice", color = Color.White, fontWeight = FontWeight.SemiBold) }
                         )
                     }
