@@ -243,4 +243,65 @@ BEGIN
             (v_school_id, 'GEN-8A-02', 'Ananya Reddy', 'Class 8 – Section A', 'Srinivas Reddy', '+91 9849080102', true, '[{"name":"Rithvik Reddy","age":"7","target_class":"Class 3","current_school":"Sunshine Public School"}]'::jsonb, 'CONTACTED');
     END IF;
 
+    -- 11. Class 8 Section A — Demo Doubts & Verified Teacher Discussions
+    DECLARE
+        v_cls_8a UUID;
+        v_stu_1  UUID;
+        v_stu_2  UUID;
+        v_stu_3  UUID;
+        v_tch_1  UUID;
+        v_tch_2  UUID;
+        v_d1     UUID;
+        v_d2     UUID;
+        v_d3     UUID;
+        v_d4     UUID;
+    BEGIN
+        SELECT id INTO v_cls_8a FROM classes WHERE school_id = v_school_id AND name = 'Class 8' AND section = 'A' LIMIT 1;
+        SELECT id INTO v_stu_1  FROM users   WHERE school_id = v_school_id AND phone = '9849080101' LIMIT 1;
+        SELECT id INTO v_stu_2  FROM users   WHERE school_id = v_school_id AND phone = '9849080102' LIMIT 1;
+        SELECT id INTO v_stu_3  FROM users   WHERE school_id = v_school_id AND phone = '9849080103' LIMIT 1;
+        SELECT id INTO v_tch_1  FROM users   WHERE school_id = v_school_id AND phone = '9848100001' LIMIT 1;
+        SELECT id INTO v_tch_2  FROM users   WHERE school_id = v_school_id AND phone = '9848100002' LIMIT 1;
+
+        IF v_cls_8a IS NOT NULL AND v_stu_1 IS NOT NULL AND NOT EXISTS (
+            SELECT 1 FROM discussions WHERE school_id = v_school_id AND class_id = v_cls_8a::text
+        ) THEN
+            INSERT INTO discussions (school_id, class_id, author_id, author_name, subject_name, topic_title, content, created_at)
+            VALUES (v_school_id, v_cls_8a::text, v_stu_1, 'Aarav Sharma', 'Mathematics', 'How to solve linear equations with variables on both sides?',
+                    'Ma''am, in Exercise 2.3 Q4: 3x + 5 = 2x + 12, should we move 2x to the left first or 5 to the right? I get confused with signs.', NOW() - INTERVAL '6 hours')
+            RETURNING id INTO v_d1;
+
+            INSERT INTO discussions (school_id, class_id, author_id, author_name, subject_name, topic_title, content, created_at)
+            VALUES (v_school_id, v_cls_8a::text, COALESCE(v_stu_2, v_stu_1), 'Ananya Reddy', 'Science', 'Difference between Plant Cell and Animal Cell for Unit Test',
+                    'Sir, for the 5-mark diagram question in Science, how many key differences should we write along with the neat labelled diagram?', NOW() - INTERVAL '14 hours')
+            RETURNING id INTO v_d2;
+
+            INSERT INTO discussions (school_id, class_id, author_id, author_name, subject_name, topic_title, content, created_at)
+            VALUES (v_school_id, v_cls_8a::text, COALESCE(v_stu_3, v_stu_1), 'Vivaan Nair', 'Computer', 'Difference between for loop and while loop in Python',
+                    'When should we use a for loop instead of a while loop? Can someone share a simple example?', NOW() - INTERVAL '1 day')
+            RETURNING id INTO v_d3;
+
+            INSERT INTO discussions (school_id, class_id, author_id, author_name, subject_name, topic_title, content, created_at)
+            VALUES (v_school_id, v_cls_8a::text, v_stu_1, 'Aarav Sharma', 'English', 'Active to Passive Voice rule for Present Continuous tense',
+                    'How do we convert "She is writing a letter" into passive voice? Do we always use "being"?', NOW() - INTERVAL '2 days')
+            RETURNING id INTO v_d4;
+
+            -- Verified Teacher & Peer Replies
+            IF v_tch_1 IS NOT NULL THEN
+                INSERT INTO discussion_replies (discussion_id, school_id, author_id, author_name, content, is_verified, created_at)
+                VALUES
+                    (v_d1, v_school_id, v_tch_1, 'Mrs. Lakshmi Narayanan (Maths)', 'Great question Aarav! Always group variables on the left and constants on the right: 3x - 2x = 12 - 5 => x = 7. Remember: when a term crosses "=" its sign flips!', true, NOW() - INTERVAL '5 hours'),
+                    (v_d1, v_school_id, COALESCE(v_stu_2, v_stu_1), 'Ananya Reddy', 'Thank you Ma''am! That sign-flip rule made Q5 and Q6 super easy too.', false, NOW() - INTERVAL '4 hours');
+            END IF;
+
+            IF v_tch_2 IS NOT NULL THEN
+                INSERT INTO discussion_replies (discussion_id, school_id, author_id, author_name, content, is_verified, created_at)
+                VALUES
+                    (v_d2, v_school_id, v_tch_2, 'Mr. Rajeshwar Rao (Science)', 'Write 4 clear points in a table: Cell Wall, Chloroplasts, Vacuole size, and Shape + draw both diagrams neatly with pencil labels for full 5 marks.', true, NOW() - INTERVAL '12 hours'),
+                    (v_d3, v_school_id, v_tch_2, 'Mr. Rajeshwar Rao (Science)', 'Use a for loop when you know the exact count (e.g. for i in range(1, 11):), and a while loop when looping until a condition becomes false!', true, NOW() - INTERVAL '20 hours'),
+                    (v_d4, v_school_id, COALESCE(v_tch_1, v_tch_2), 'Mrs. Lakshmi Narayanan (Maths)', 'Yes! For Present Continuous passive use: is/am/are + being + V3. So "She is writing a letter" becomes "A letter is being written by her."', true, NOW() - INTERVAL '1 day');
+            END IF;
+        END IF;
+    END;
+
 END $$;
