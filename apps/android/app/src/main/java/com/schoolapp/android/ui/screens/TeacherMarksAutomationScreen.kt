@@ -1372,14 +1372,21 @@ fun TeacherMarksAutomationScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
 
-                    // Clean 1-Tap Entry Point for Photo-to-Marks via ChatGPT Redirect
-                    if (classRoster.isNotEmpty()) {
+                    // AI Marks Scanning Card (Always visible — opens 2-step Photo-to-Marks Auto-Fill)
+                    run {
+                        Text(
+                            text = "AI Marks Scanning",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = GenesisColors.TextPrimary
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
                         Surface(
-                            color = Color(0xFFF5F3FF),
+                            color = Color(0xFFF5F7FF),
                             shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, Color(0xFFDDD6FE)),
+                            border = BorderStroke(1.dp, Color(0xFFD8E0F5)),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { showPhotoAutoFillDialog = true }
@@ -1387,49 +1394,81 @@ fun TeacherMarksAutomationScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 11.dp),
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(38.dp)
+                                        .size(40.dp)
                                         .background(Color(0xFFEDE9FE), RoundedCornerShape(10.dp)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.DocumentScanner,
-                                        contentDescription = "Auto-Fill Marks from Photo",
-                                        tint = Color(0xFF6D28D9),
-                                        modifier = Modifier.size(20.dp)
+                                        contentDescription = "Scan Marks Sheet",
+                                        tint = Color(0xFF7C3AED),
+                                        modifier = Modifier.size(22.dp)
                                     )
                                 }
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = "Scan Marks Sheet",
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = GenesisColors.TextPrimary
+                                        )
+                                        Surface(
+                                            color = Color(0xFF7C3AED),
+                                            shape = RoundedCornerShape(5.dp)
+                                        ) {
+                                            Text(
+                                                text = "AI",
+                                                color = Color.White,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(2.dp))
                                     Text(
-                                        text = "Auto-Fill Marks from Photo",
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = Color(0xFF3B0764)
-                                    )
-                                    Text(
-                                        text = "Upload marks sheet to ChatGPT & paste reply",
-                                        fontSize = 11.sp,
-                                        color = Color(0xFF5B21B6),
+                                        text = "Extract student marks automatically using AI.",
+                                        fontSize = 11.5.sp,
+                                        color = GenesisColors.TextSecondary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Surface(
-                                    color = GenesisColors.Primary,
-                                    shape = RoundedCornerShape(9.dp)
+                                OutlinedButton(
+                                    onClick = { showPhotoAutoFillDialog = true },
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, Color(0xFF93B4F5)),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = Color.White,
+                                        contentColor = GenesisColors.Primary
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier.height(36.dp)
                                 ) {
+                                    Icon(
+                                        imageVector = Icons.Default.CenterFocusWeak,
+                                        contentDescription = null,
+                                        tint = GenesisColors.Primary,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(5.dp))
                                     Text(
-                                        text = "Scan",
-                                        color = Color.White,
-                                        fontSize = 12.sp,
+                                        text = "Upload & Scan",
+                                        color = GenesisColors.Primary,
+                                        fontSize = 11.5.sp,
                                         fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                        maxLines = 1
                                     )
                                 }
                             }

@@ -3,8 +3,12 @@ package com.schoolapp.android.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -20,14 +24,20 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
+import coil.compose.AsyncImage
 import com.schoolapp.android.data.DiscussionRepository
 import com.schoolapp.android.ui.theme.GenesisColors
+import java.io.File
+import java.io.FileOutputStream
 
 // ============================================================================
 // TEACHER LESSON PLANNER (1-TAP VISUAL LESSON PLAN VIA CHATGPT — $0 API COST)
@@ -223,16 +233,87 @@ Keep the language clear, practical, and directly usable in a real classroom.
                             }
                         }
 
-                        // 4. Chapter Name
+                        // 4. Chapter Name OR Textbook Photo (Camera / Gallery)
+                        var attachedPhotoUri by remember { mutableStateOf<Uri?>(null) }
+
+                        val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+                            if (uri != null) attachedPhotoUri = uri
+                        }
+                        val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp: Bitmap? ->
+                            if (bmp != null) {
+                                runCatching {
+                                    val dir = File(context.cacheDir, "lesson_plan_photos").apply { mkdirs() }
+                                    val file = File(dir, "chapter_${System.currentTimeMillis()}.jpg")
+                                    FileOutputStream(file).use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+                                    attachedPhotoUri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                                }
+                            }
+                        }
+
                         OutlinedTextField(
                             value = chapterName,
                             onValueChange = { chapterName = it },
-                            label = { Text("4. Chapter Name *") },
+                            label = { Text(if (attachedPhotoUri != null) "4. Chapter Name (Optional with photo)" else "4. Chapter Name *") },
                             placeholder = { Text("e.g. Quadratic Equations, Photosynthesis, Light") },
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         )
+
+                        // Camera & Gallery Photo Upload (No typing needed if photo is uploaded!)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { cameraLauncher.launch(null) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(42.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, GenesisColors.Primary)
+                            ) {
+                                Icon(Icons.Rounded.PhotoCamera, contentDescription = null, tint = GenesisColors.Primary, modifier = Modifier.size(17.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Camera", color = GenesisColors.Primary, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                            }
+                            OutlinedButton(
+                                onClick = { galleryLauncher.launch("image/*") },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(42.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, GenesisColors.Teal)
+                            ) {
+                                Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, tint = GenesisColors.Teal, modifier = Modifier.size(17.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Gallery", color = GenesisColors.Teal, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                            }
+                        }
+
+                        if (attachedPhotoUri != null) {
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                AsyncImage(
+                                    model = attachedPhotoUri,
+                                    contentDescription = "Chapter Photo",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(130.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                )
+                                IconButton(
+                                    onClick = { attachedPhotoUri = null },
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(6.dp)
+                                        .size(28.dp)
+                                        .background(Color(0xAA0F172A), RoundedCornerShape(999.dp))
+                                ) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Remove photo", tint = Color.White, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
 
                         // 5. Number of Days
                         Column {
@@ -276,12 +357,12 @@ Keep the language clear, practical, and directly usable in a real classroom.
                             )
                         }
 
-                        val canGenerate = chapterName.trim().length >= 2 && (daysInput.toIntOrNull() ?: 0) >= 1
+                        val canGenerate = (chapterName.trim().length >= 2 || attachedPhotoUri != null) && (daysInput.toIntOrNull() ?: 0) >= 1
 
                         Button(
                             onClick = {
                                 val prompt = buildVisualLessonPlanPrompt()
-                                openChatGptWithImages(context, prompt, emptyList())
+                                openChatGptWithImages(context, prompt, listOfNotNull(attachedPhotoUri))
                             },
                             enabled = canGenerate,
                             modifier = Modifier
