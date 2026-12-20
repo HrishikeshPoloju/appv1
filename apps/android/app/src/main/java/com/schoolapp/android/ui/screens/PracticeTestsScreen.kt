@@ -233,72 +233,171 @@ internal fun createTransientShareUris(context: Context, bitmaps: List<Bitmap>): 
     return result
 }
 
+enum class AiProvider(
+    val displayName: String,
+    val packages: List<String>,
+    val webBaseUrl: String
+) {
+    CHATGPT("ChatGPT", listOf("com.openai.chatgpt"), "https://chatgpt.com/"),
+    GEMINI("Gemini", listOf("com.google.android.apps.bard", "com.google.android.googlequicksearchbox"), "https://gemini.google.com/app"),
+    CLAUDE("Claude", listOf("com.anthropic.claude"), "https://claude.ai/new")
+}
+
+internal val selectedAiProviderState = mutableStateOf(AiProvider.CHATGPT)
+
+@Composable
+internal fun AiProviderDropdownButton(
+    modifier: Modifier = Modifier
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val selected by selectedAiProviderState
+
+    Box(modifier = modifier) {
+        OutlinedButton(
+            onClick = { expanded = true },
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, GenesisColors.Primary),
+            colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = Color.White,
+                contentColor = GenesisColors.Primary
+            ),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+            modifier = Modifier.height(52.dp)
+        ) {
+            Text(
+                text = selected.displayName,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = GenesisColors.Primary,
+                maxLines = 1
+            )
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = "Choose AI",
+                tint = GenesisColors.Primary,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier.background(Color.White)
+        ) {
+            AiProvider.entries.forEach { provider ->
+                val isSel = provider == selected
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = provider.displayName,
+                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isSel) GenesisColors.Primary else GenesisColors.TextPrimary,
+                            fontSize = 14.sp
+                        )
+                    },
+                    trailingIcon = if (isSel) {
+                        { Icon(Icons.Rounded.Check, contentDescription = null, tint = GenesisColors.Primary, modifier = Modifier.size(16.dp)) }
+                    } else null,
+                    onClick = {
+                        selectedAiProviderState.value = provider
+                        expanded = false
+                    }
+                )
+            }
+        }
+    }
+}
+
 internal fun openChatGptWithImages(
     context: Context,
     prompt: String?,
-    imageUris: List<Uri>
+    imageUris: List<Uri>,
+    provider: AiProvider = selectedAiProviderState.value
 ) {
+    // Always copy prompt to clipboard so user can 1-tap paste if any AI app ignores EXTRA_TEXT with images
+    if (!prompt.isNullOrBlank()) {
+        runCatching {
+            val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            cb?.setPrimaryClip(ClipData.newPlainText("${provider.displayName} Prompt", prompt))
+        }
+    }
+
     val cleanUris = imageUris.distinct()
     if (cleanUris.size == 1) {
         val singleUri = cleanUris.first()
-        try {
-            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                type = "image/*"
-                putExtra(Intent.EXTRA_STREAM, singleUri)
-                if (!prompt.isNullOrBlank()) putExtra(Intent.EXTRA_TEXT, prompt)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                setPackage("com.openai.chatgpt")
-            }
-            context.startActivity(shareIntent)
-            return
-        } catch (_: Exception) {
+        for (pkg in provider.packages) {
             try {
-                val chooser = Intent.createChooser(
-                    Intent(Intent.ACTION_SEND).apply {
-                        type = "image/*"
-                        putExtra(Intent.EXTRA_STREAM, singleUri)
-                        if (!prompt.isNullOrBlank()) putExtra(Intent.EXTRA_TEXT, prompt)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    },
-                    "Send Photo to ChatGPT"
-                )
-                context.startActivity(chooser)
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "image/*"
+                    putExtra(Intent.EXTRA_STREAM, singleUri)
+                    if (!prompt.isNullOrBlank()) putExtra(Intent.EXTRA_TEXT, prompt)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    setPackage(pkg)
+                }
+                context.startActivity(shareIntent)
                 return
             } catch (_: Exception) {}
         }
+        try {
+            val chooser = Intent.createChooser(
+                Intent(Intent.ACTION_SEND).apply {
+                    type = "image/*"
+                    putExtra(Intent.EXTRA_STREAM, singleUri)
+                    if (!prompt.isNullOrBlank()) putExtra(Intent.EXTRA_TEXT, prompt)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                },
+                "Send Photo to ${provider.displayName}"
+            )
+            context.startActivity(chooser)
+            return
+        } catch (_: Exception) {}
     } else if (cleanUris.size > 1) {
         val uriList = ArrayList(cleanUris)
-        try {
-            val shareIntent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-                type = "image/*"
-                putParcelableArrayListExtra(Intent.EXTRA_STREAM, uriList)
-                if (!prompt.isNullOrBlank()) putExtra(Intent.EXTRA_TEXT, prompt)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                setPackage("com.openai.chatgpt")
-            }
-            context.startActivity(shareIntent)
-            return
-        } catch (_: Exception) {
+        for (pkg in provider.packages) {
             try {
-                val chooser = Intent.createChooser(
-                    Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-                        type = "image/*"
-                        putParcelableArrayListExtra(Intent.EXTRA_STREAM, uriList)
-                        if (!prompt.isNullOrBlank()) putExtra(Intent.EXTRA_TEXT, prompt)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    },
-                    "Send ${cleanUris.size} Photos to ChatGPT"
-                )
-                context.startActivity(chooser)
+                val shareIntent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                    type = "image/*"
+                    putParcelableArrayListExtra(Intent.EXTRA_STREAM, uriList)
+                    if (!prompt.isNullOrBlank()) putExtra(Intent.EXTRA_TEXT, prompt)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    setPackage(pkg)
+                }
+                context.startActivity(shareIntent)
+                return
+            } catch (_: Exception) {}
+        }
+        try {
+            val chooser = Intent.createChooser(
+                Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                    type = "image/*"
+                    putParcelableArrayListExtra(Intent.EXTRA_STREAM, uriList)
+                    if (!prompt.isNullOrBlank()) putExtra(Intent.EXTRA_TEXT, prompt)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                },
+                "Send ${cleanUris.size} Photos to ${provider.displayName}"
+            )
+            context.startActivity(chooser)
+            return
+        } catch (_: Exception) {}
+    } else if (!prompt.isNullOrBlank()) {
+        // Text-only prompt: try direct share to selected AI app first
+        for (pkg in provider.packages) {
+            try {
+                val textIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, prompt)
+                    setPackage(pkg)
+                }
+                context.startActivity(textIntent)
                 return
             } catch (_: Exception) {}
         }
     }
 
-    val url = if (prompt.isNullOrBlank()) {
-        "https://chatgpt.com/"
-    } else {
-        "https://chatgpt.com/?q=" + java.net.URLEncoder.encode(prompt, "UTF-8")
+    val url = when {
+        provider == AiProvider.CHATGPT && !prompt.isNullOrBlank() ->
+            "https://chatgpt.com/?q=" + java.net.URLEncoder.encode(prompt, "UTF-8")
+        else -> provider.webBaseUrl
     }
     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
 }
@@ -1898,39 +1997,40 @@ fun PracticeTestsScreen(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Button(
-                    onClick = { launchPracticeOnChatGPT() },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = brand.primary,
-                        contentColor = Color.White
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
+                val activeAi by selectedAiProviderState
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Start $effectiveQuestionCount-Question Practice on ChatGPT",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Icon(
-                        imageVector = Icons.Rounded.NorthEast,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp)
-                    )
+                    Button(
+                        onClick = { launchPracticeOnChatGPT() },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = brand.primary,
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(52.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Start $effectiveQuestionCount-Q Practice (${activeAi.displayName})",
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    AiProviderDropdownButton()
                 }
 
                 Spacer(modifier = Modifier.height(4.dp))

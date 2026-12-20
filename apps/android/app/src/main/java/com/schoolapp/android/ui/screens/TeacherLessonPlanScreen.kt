@@ -359,26 +359,34 @@ Keep the language clear, practical, and directly usable in a real classroom.
 
                         val canGenerate = (chapterName.trim().length >= 2 || attachedPhotoUri != null) && (daysInput.toIntOrNull() ?: 0) >= 1
 
-                        Button(
-                            onClick = {
-                                val prompt = buildVisualLessonPlanPrompt()
-                                openChatGptWithImages(context, prompt, listOfNotNull(attachedPhotoUri))
-                            },
-                            enabled = canGenerate,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(52.dp),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = GenesisColors.Primary)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Generate Visual Lesson Plan",
-                                color = Color.White,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 14.5.sp
-                            )
+                            Button(
+                                onClick = {
+                                    val prompt = buildVisualLessonPlanPrompt()
+                                    openChatGptWithImages(context, prompt, listOfNotNull(attachedPhotoUri))
+                                },
+                                enabled = canGenerate,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(52.dp),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = GenesisColors.Primary)
+                            ) {
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Generate Lesson Plan",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 13.5.sp,
+                                    maxLines = 1
+                                )
+                            }
+                            AiProviderDropdownButton()
                         }
 
                         OutlinedButton(
