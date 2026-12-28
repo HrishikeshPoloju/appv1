@@ -154,47 +154,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openChatGPT(prompt: String? = null, imageUri: Uri? = null) {
-        if (imageUri != null) {
-            try {
-                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                    type = "image/*"
-                    putExtra(Intent.EXTRA_STREAM, imageUri)
-                    if (!prompt.isNullOrBlank()) {
-                        putExtra(Intent.EXTRA_TEXT, prompt)
-                    }
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    setPackage("com.openai.chatgpt")
-                }
-                startActivity(shareIntent)
-                return
-            } catch (_: Exception) {
-                try {
-                    val chooser = Intent.createChooser(
-                        Intent(Intent.ACTION_SEND).apply {
-                            type = "image/*"
-                            putExtra(Intent.EXTRA_STREAM, imageUri)
-                            if (!prompt.isNullOrBlank()) {
-                                putExtra(Intent.EXTRA_TEXT, prompt)
-                            }
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        },
-                        "Send Doubt Photo to AI / ChatGPT"
-                    )
-                    startActivity(chooser)
-                    return
-                } catch (_: Exception) {
-                    // Fall through to browser
-                }
-            }
-        }
-
-        val url = if (prompt.isNullOrBlank()) {
-            "https://chatgpt.com/"
-        } else {
-            "https://chatgpt.com/?q=" + java.net.URLEncoder.encode(prompt, "UTF-8")
-        }
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-        startActivity(intent)
+        com.schoolapp.android.ui.screens.openChatGptWithImages(
+            context = this,
+            prompt = prompt,
+            imageUris = listOfNotNull(imageUri)
+        )
     }
 }
 

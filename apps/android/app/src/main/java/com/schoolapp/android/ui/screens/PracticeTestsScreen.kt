@@ -308,13 +308,52 @@ internal fun AiProviderDropdownButton(
     }
 }
 
+private fun saveImageToGalleryForChromeAttach(context: Context, uri: Uri) {
+    runCatching {
+        val resolver = context.contentResolver
+        val bytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: return
+        val fileName = "Campusly_AI_${System.currentTimeMillis()}.jpg"
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, fileName)
+            put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Campusly")
+                put(android.provider.MediaStore.Images.Media.IS_PENDING, 1)
+            }
+        }
+        val destUri = resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return
+        resolver.openOutputStream(destUri)?.use { it.write(bytes) }
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            values.clear()
+            values.put(android.provider.MediaStore.Images.Media.IS_PENDING, 0)
+            resolver.update(destUri, values, null, null)
+        }
+    }
+}
+
+private fun openUrlInChromeOrBrowser(context: Context, url: String) {
+    val parsedUri = Uri.parse(url)
+    try {
+        val chromeIntent = Intent(Intent.ACTION_VIEW, parsedUri).apply {
+            setPackage("com.android.chrome")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(chromeIntent)
+    } catch (_: Exception) {
+        val fallback = Intent(Intent.ACTION_VIEW, parsedUri).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(fallback)
+    }
+}
+
 internal fun openChatGptWithImages(
     context: Context,
     prompt: String?,
     imageUris: List<Uri>,
     provider: AiProvider = selectedAiProviderState.value
 ) {
-    // Always copy prompt to clipboard so user can 1-tap paste if any AI app ignores EXTRA_TEXT with images
+    // Always copy prompt to clipboard so user can 1-tap paste if any AI app/browser ignores prefill
     if (!prompt.isNullOrBlank()) {
         runCatching {
             val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -323,6 +362,7 @@ internal fun openChatGptWithImages(
     }
 
     val cleanUris = imageUris.distinct()
+    // 1. Try launching the native AI app directly (with images + prompt) if installed
     if (cleanUris.size == 1) {
         val singleUri = cleanUris.first()
         for (pkg in provider.packages) {
@@ -338,19 +378,6 @@ internal fun openChatGptWithImages(
                 return
             } catch (_: Exception) {}
         }
-        try {
-            val chooser = Intent.createChooser(
-                Intent(Intent.ACTION_SEND).apply {
-                    type = "image/*"
-                    putExtra(Intent.EXTRA_STREAM, singleUri)
-                    if (!prompt.isNullOrBlank()) putExtra(Intent.EXTRA_TEXT, prompt)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                },
-                "Send Photo to ${provider.displayName}"
-            )
-            context.startActivity(chooser)
-            return
-        } catch (_: Exception) {}
     } else if (cleanUris.size > 1) {
         val uriList = ArrayList(cleanUris)
         for (pkg in provider.packages) {
@@ -366,21 +393,7 @@ internal fun openChatGptWithImages(
                 return
             } catch (_: Exception) {}
         }
-        try {
-            val chooser = Intent.createChooser(
-                Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-                    type = "image/*"
-                    putParcelableArrayListExtra(Intent.EXTRA_STREAM, uriList)
-                    if (!prompt.isNullOrBlank()) putExtra(Intent.EXTRA_TEXT, prompt)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                },
-                "Send ${cleanUris.size} Photos to ${provider.displayName}"
-            )
-            context.startActivity(chooser)
-            return
-        } catch (_: Exception) {}
     } else if (!prompt.isNullOrBlank()) {
-        // Text-only prompt: try direct share to selected AI app first
         for (pkg in provider.packages) {
             try {
                 val textIntent = Intent(Intent.ACTION_SEND).apply {
@@ -394,12 +407,26 @@ internal fun openChatGptWithImages(
         }
     }
 
+    // 2. Native AI app not installed -> Open directly in Chrome with pre-filled prompt!
+    // If pictures were attached, save them to Gallery (Pictures/Campusly) so they appear #1 in Recents when tapping Attach in Chrome.
+    if (cleanUris.isNotEmpty()) {
+        cleanUris.forEach { saveImageToGalleryForChromeAttach(context, it) }
+        val photoWord = if (cleanUris.size == 1) "photo is" else "${cleanUris.size} photos are"
+        android.widget.Toast.makeText(
+            context,
+            "Opening ${provider.displayName} in Chrome! Your $photoWord saved at the top of Gallery — tap 📎 to attach.",
+            android.widget.Toast.LENGTH_LONG
+        ).show()
+    }
+
     val url = when {
         provider == AiProvider.CHATGPT && !prompt.isNullOrBlank() ->
             "https://chatgpt.com/?q=" + java.net.URLEncoder.encode(prompt, "UTF-8")
+        provider == AiProvider.CLAUDE && !prompt.isNullOrBlank() ->
+            "https://claude.ai/new?q=" + java.net.URLEncoder.encode(prompt, "UTF-8")
         else -> provider.webBaseUrl
     }
-    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    openUrlInChromeOrBrowser(context, url)
 }
 
 @Composable
