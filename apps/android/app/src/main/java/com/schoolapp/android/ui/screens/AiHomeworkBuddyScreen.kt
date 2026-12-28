@@ -402,57 +402,28 @@ fun AiHomeworkBuddyScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                // Dynamic Class Picker Pill
-                                Box {
-                                    Surface(
-                                        color = Color(0xFF0F172A),
-                                        shape = RoundedCornerShape(999.dp),
-                                        modifier = Modifier.clickable { classDropdownExpanded = true }
+                                // Fixed Student Class Badge (no class switching dropdown)
+                                Surface(
+                                    color = Color(0xFF0F172A),
+                                    shape = RoundedCornerShape(999.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.School,
-                                                contentDescription = null,
-                                                tint = Color(0xFF6EE7B7),
-                                                modifier = Modifier.size(13.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(5.dp))
-                                            Text(
-                                                text = targetClassName,
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color.White
-                                            )
-                                            Icon(
-                                                imageVector = Icons.Rounded.ArrowDropDown,
-                                                contentDescription = "Change class",
-                                                tint = Color.White,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    }
-                                    DropdownMenu(
-                                        expanded = classDropdownExpanded,
-                                        onDismissRequest = { classDropdownExpanded = false }
-                                    ) {
-                                        DefaultClassChoices.forEach { cls ->
-                                            DropdownMenuItem(
-                                                text = {
-                                                    Text(
-                                                        text = cls,
-                                                        fontWeight = if (cls == targetClassName) FontWeight.Bold else FontWeight.Normal,
-                                                        color = if (cls == targetClassName) brand.primary else GenesisColors.TextPrimary
-                                                    )
-                                                },
-                                                onClick = {
-                                                    targetClassName = cls
-                                                    classDropdownExpanded = false
-                                                }
-                                            )
-                                        }
+                                        Icon(
+                                            imageVector = Icons.Rounded.School,
+                                            contentDescription = null,
+                                            tint = Color(0xFF6EE7B7),
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text(
+                                            text = targetClassName,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
                                     }
                                 }
 
