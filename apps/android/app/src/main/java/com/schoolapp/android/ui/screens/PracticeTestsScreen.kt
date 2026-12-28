@@ -236,14 +236,150 @@ internal fun createTransientShareUris(context: Context, bitmaps: List<Bitmap>): 
 enum class AiProvider(
     val displayName: String,
     val packages: List<String>,
+    val playStorePackage: String,
     val webBaseUrl: String
 ) {
-    CHATGPT("ChatGPT", listOf("com.openai.chatgpt"), "https://chatgpt.com/"),
-    GEMINI("Gemini", listOf("com.google.android.apps.bard", "com.google.android.googlequicksearchbox"), "https://gemini.google.com/app"),
-    CLAUDE("Claude", listOf("com.anthropic.claude"), "https://claude.ai/new")
+    CHATGPT("ChatGPT", listOf("com.openai.chatgpt"), "com.openai.chatgpt", "https://chatgpt.com/"),
+    GEMINI("Gemini", listOf("com.google.android.apps.bard", "com.google.android.googlequicksearchbox"), "com.google.android.apps.bard", "https://gemini.google.com/app"),
+    CLAUDE("Claude", listOf("com.anthropic.claude"), "com.anthropic.claude", "https://claude.ai/new")
 }
 
+internal data class PendingAiLaunch(
+    val prompt: String?,
+    val imageUris: List<Uri>,
+    val provider: AiProvider
+)
+
 internal val selectedAiProviderState = mutableStateOf(AiProvider.CHATGPT)
+internal val pendingAiInstallPromptState = mutableStateOf<PendingAiLaunch?>(null)
+internal var pendingAutoLaunchAfterInstall: PendingAiLaunch? = null
+
+internal fun isAiProviderInstalled(context: Context, provider: AiProvider): Boolean {
+    val pm = context.packageManager
+    return provider.packages.any { pkg ->
+        runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageInfo(pkg, android.content.pm.PackageManager.PackageInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageInfo(pkg, 0)
+            }
+            true
+        }.getOrDefault(false)
+    }
+}
+
+private fun openPlayStoreForAiApp(context: Context, packageName: String) {
+    try {
+        val marketIntent = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$packageName")).apply {
+            setPackage("com.android.vending")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(marketIntent)
+    } catch (_: Exception) {
+        val webIntent = Intent(
+            Intent.ACTION_VIEW,
+            Uri.parse("https://play.google.com/store/apps/details?id=$packageName")
+        ).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(webIntent)
+    }
+}
+
+@Composable
+internal fun AiAppInstallPromptDialog() {
+    val pending = pendingAiInstallPromptState.value ?: return
+    val context = LocalContext.current
+    val providerName = pending.provider.displayName
+    val hasPhotos = pending.imageUris.isNotEmpty()
+
+    AlertDialog(
+        onDismissRequest = { pendingAiInstallPromptState.value = null },
+        containerColor = Color.White,
+        shape = RoundedCornerShape(22.dp),
+        icon = {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(GenesisColors.Primary.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AutoAwesome,
+                    contentDescription = null,
+                    tint = GenesisColors.Primary,
+                    modifier = Modifier.size(30.dp)
+                )
+            }
+        },
+        title = {
+            Text(
+                text = "Install $providerName for 1-Tap Photo AI",
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp,
+                color = GenesisColors.TextPrimary
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = if (hasPhotos) {
+                        "$providerName app is not installed on this phone yet. Install the free official $providerName app from Play Store so your photo and prompt open directly inside the app — even without typing!"
+                    } else {
+                        "$providerName app is not installed on this phone yet. Install the free official $providerName app from Play Store for the fastest 1-tap AI experience with photo support."
+                    },
+                    fontSize = 14.sp,
+                    color = GenesisColors.TextSecondary,
+                    lineHeight = 20.sp
+                )
+                Surface(
+                    color = Color(0xFFF0F9FF),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, Color(0xFFBAE6FD))
+                ) {
+                    Text(
+                        text = "Tip: After installing from Play Store, return to Campusly — your photo & prompt will open automatically!",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color(0xFF0369A1),
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    pendingAutoLaunchAfterInstall = pending
+                    pendingAiInstallPromptState.value = null
+                    openPlayStoreForAiApp(context, pending.provider.playStorePackage)
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = GenesisColors.Primary),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text("Download from Play Store", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = {
+                    pendingAiInstallPromptState.value = null
+                    openChatGptWithImages(
+                        context = context,
+                        prompt = pending.prompt,
+                        imageUris = pending.imageUris,
+                        provider = pending.provider,
+                        bypassInstallPrompt = true
+                    )
+                }
+            ) {
+                Text("Continue in Chrome", color = GenesisColors.TextSecondary, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    )
+}
 
 @Composable
 internal fun AiProviderDropdownButton(
@@ -351,7 +487,8 @@ internal fun openChatGptWithImages(
     context: Context,
     prompt: String?,
     imageUris: List<Uri>,
-    provider: AiProvider = selectedAiProviderState.value
+    provider: AiProvider = selectedAiProviderState.value,
+    bypassInstallPrompt: Boolean = false
 ) {
     // Always copy prompt to clipboard so user can 1-tap paste if any AI app/browser ignores prefill
     if (!prompt.isNullOrBlank()) {
@@ -362,49 +499,59 @@ internal fun openChatGptWithImages(
     }
 
     val cleanUris = imageUris.distinct()
-    // 1. Try launching the native AI app directly (with images + prompt) if installed
-    if (cleanUris.size == 1) {
-        val singleUri = cleanUris.first()
-        for (pkg in provider.packages) {
-            try {
-                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                    type = "image/*"
-                    putExtra(Intent.EXTRA_STREAM, singleUri)
-                    if (!prompt.isNullOrBlank()) putExtra(Intent.EXTRA_TEXT, prompt)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    setPackage(pkg)
-                }
-                context.startActivity(shareIntent)
-                return
-            } catch (_: Exception) {}
+    // 1. Check if the selected native AI app is installed -> open directly with images + prompt
+    if (isAiProviderInstalled(context, provider)) {
+        if (cleanUris.size == 1) {
+            val singleUri = cleanUris.first()
+            for (pkg in provider.packages) {
+                try {
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "image/*"
+                        putExtra(Intent.EXTRA_STREAM, singleUri)
+                        if (!prompt.isNullOrBlank()) putExtra(Intent.EXTRA_TEXT, prompt)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        setPackage(pkg)
+                    }
+                    context.startActivity(shareIntent)
+                    return
+                } catch (_: Exception) {}
+            }
+        } else if (cleanUris.size > 1) {
+            val uriList = ArrayList(cleanUris)
+            for (pkg in provider.packages) {
+                try {
+                    val shareIntent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                        type = "image/*"
+                        putParcelableArrayListExtra(Intent.EXTRA_STREAM, uriList)
+                        if (!prompt.isNullOrBlank()) putExtra(Intent.EXTRA_TEXT, prompt)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        setPackage(pkg)
+                    }
+                    context.startActivity(shareIntent)
+                    return
+                } catch (_: Exception) {}
+            }
+        } else if (!prompt.isNullOrBlank()) {
+            for (pkg in provider.packages) {
+                try {
+                    val textIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, prompt)
+                        setPackage(pkg)
+                    }
+                    context.startActivity(textIntent)
+                    return
+                } catch (_: Exception) {}
+            }
         }
-    } else if (cleanUris.size > 1) {
-        val uriList = ArrayList(cleanUris)
-        for (pkg in provider.packages) {
-            try {
-                val shareIntent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-                    type = "image/*"
-                    putParcelableArrayListExtra(Intent.EXTRA_STREAM, uriList)
-                    if (!prompt.isNullOrBlank()) putExtra(Intent.EXTRA_TEXT, prompt)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    setPackage(pkg)
-                }
-                context.startActivity(shareIntent)
-                return
-            } catch (_: Exception) {}
-        }
-    } else if (!prompt.isNullOrBlank()) {
-        for (pkg in provider.packages) {
-            try {
-                val textIntent = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, prompt)
-                    setPackage(pkg)
-                }
-                context.startActivity(textIntent)
-                return
-            } catch (_: Exception) {}
-        }
+    } else if (!bypassInstallPrompt) {
+        // Selected AI app is NOT installed -> show Play Store install popup (with Chrome fallback option)
+        pendingAiInstallPromptState.value = PendingAiLaunch(
+            prompt = prompt,
+            imageUris = cleanUris,
+            provider = provider
+        )
+        return
     }
 
     // 2. Native AI app not installed -> Open directly in Chrome with pre-filled prompt!

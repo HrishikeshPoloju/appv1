@@ -132,6 +132,9 @@ class MainActivity : ComponentActivity() {
                         onOpenChatGPT = { prompt, imageUri -> openChatGPT(prompt, imageUri) }
                     )
                 }
+
+                // Global Play Store install prompt when ChatGPT / Gemini / Claude is not installed
+                com.schoolapp.android.ui.screens.AiAppInstallPromptDialog()
             }
         }
     }
@@ -141,6 +144,17 @@ class MainActivity : ComponentActivity() {
         if (DiscussionRepository.isStudentLoggedIn.value) {
             DiscussionRepository.flushOfflineWriteQueue()
             DiscussionRepository.fetchNoticesFromBackend()
+        }
+        // Auto-launch pending AI photo + prompt immediately once user returns after installing from Play Store
+        val pending = com.schoolapp.android.ui.screens.pendingAutoLaunchAfterInstall
+        if (pending != null && com.schoolapp.android.ui.screens.isAiProviderInstalled(this, pending.provider)) {
+            com.schoolapp.android.ui.screens.pendingAutoLaunchAfterInstall = null
+            com.schoolapp.android.ui.screens.openChatGptWithImages(
+                context = this,
+                prompt = pending.prompt,
+                imageUris = pending.imageUris,
+                provider = pending.provider
+            )
         }
     }
 
