@@ -492,8 +492,22 @@ fun StudyArenaScreen(
             setFocusDnd(false)
         }
         onDispose {
-            // If user leaves StudyArenaScreen while timer is active, switch to floating bubble and restore portrait
+            if (!FocusTimerManager.isFullScreenMode) {
+                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                insetsController?.show(WindowInsetsCompat.Type.systemBars())
+                setFocusDnd(false)
+            }
+        }
+    }
+
+    // ONLY when leaving StudyArenaScreen completely (e.g. tapping Home/My Class/Doubts/Forms),
+    // switch out of full-screen mode so the draggable floating timer bubble appears!
+    DisposableEffect(Unit) {
+        onDispose {
             FocusTimerManager.isFullScreenMode = false
+            val window = activity?.window
+            val insetsController = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             insetsController?.show(WindowInsetsCompat.Type.systemBars())
