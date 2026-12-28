@@ -108,39 +108,45 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                if (isAppLoading) {
-                    AppSplashScreen(
-                        onLoadingComplete = { isAppLoading = false }
-                    )
-                } else if (!isLoggedIn) {
-                    StudentFirstTimeLoginScreen(
-                        onLoginConfirmed = { fullName, className, section, parentPhone, parentEmail, address ->
-                            DiscussionRepository.completeInitialStudentOnboarding(
-                                context = context,
-                                fullName = fullName,
-                                className = className,
-                                section = section,
-                                parentPhone = parentPhone,
-                                parentEmail = parentEmail,
-                                address = address,
-                                scope = coroutineScope
-                            )
-                        }
-                    )
-                } else {
-                    MainScreen(
-                        onOpenChatGPT = { prompt, imageUri -> openChatGPT(prompt, imageUri) }
-                    )
-                }
+                Box(modifier = Modifier.fillMaxSize()) {
+                    if (isAppLoading) {
+                        AppSplashScreen(
+                            onLoadingComplete = { isAppLoading = false }
+                        )
+                    } else if (!isLoggedIn) {
+                        StudentFirstTimeLoginScreen(
+                            onLoginConfirmed = { fullName, className, section, parentPhone, parentEmail, address ->
+                                DiscussionRepository.completeInitialStudentOnboarding(
+                                    context = context,
+                                    fullName = fullName,
+                                    className = className,
+                                    section = section,
+                                    parentPhone = parentPhone,
+                                    parentEmail = parentEmail,
+                                    address = address,
+                                    scope = coroutineScope
+                                )
+                            }
+                        )
+                    } else {
+                        MainScreen(
+                            onOpenChatGPT = { prompt, imageUri -> openChatGPT(prompt, imageUri) }
+                        )
+                    }
 
-                // Global Play Store install prompt when ChatGPT / Gemini / Claude is not installed
-                com.schoolapp.android.ui.screens.AiAppInstallPromptDialog()
+                    // Global Play Store install prompt when ChatGPT / Gemini / Claude is not installed
+                    com.schoolapp.android.ui.screens.AiAppInstallPromptDialog()
+
+                    // Global Draggable Floating Focus Timer Bubble (bottom-right, visible whenever moved out of full-screen Focus Mode)
+                    com.schoolapp.android.ui.screens.FloatingFocusTimerOverlay()
+                }
             }
         }
     }
 
     override fun onResume() {
         super.onResume()
+        com.schoolapp.android.ui.screens.FocusTimerManager.onAppForegrounded(this)
         if (DiscussionRepository.isStudentLoggedIn.value) {
             DiscussionRepository.flushOfflineWriteQueue()
             DiscussionRepository.fetchNoticesFromBackend()
@@ -156,6 +162,16 @@ class MainActivity : ComponentActivity() {
                 provider = pending.provider
             )
         }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        com.schoolapp.android.ui.screens.FocusTimerManager.onAppBackgrounded(this)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        com.schoolapp.android.ui.screens.FocusTimerManager.onAppBackgrounded(this)
     }
 
     override fun onNewIntent(intent: Intent) {

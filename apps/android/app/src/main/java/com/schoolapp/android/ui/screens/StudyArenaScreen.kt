@@ -21,6 +21,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -32,20 +33,26 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -67,6 +74,345 @@ import kotlinx.coroutines.delay
 //    (zero inter-class comparisons).
 // ============================================================================
 
+// ============================================================================
+// GLOBAL FOCUS TIMER MANAGER & DRAGGABLE FLOATING BUBBLE OVERLAY
+//  • Persists active session across all screens inside Campusly
+//  • Moving out of full-screen mode shows a draggable round bubble (bottom-right)
+//  • Tapping the bubble shows 2 options: Pause/Resume Timer & End Session
+//  • Leaving the app automatically pauses; returning to the app auto-resumes
+// ============================================================================
+
+object FocusTimerManager {
+    var isActive by mutableStateOf(false)
+    var isFullScreenMode by mutableStateOf(false)
+    var isManuallyPaused by mutableStateOf(false)
+    var isAppForeground by mutableStateOf(true)
+    var slotMinutes by mutableIntStateOf(30)
+    var remainingSeconds by mutableIntStateOf(30 * 60)
+    var totalSeconds by mutableIntStateOf(30 * 60)
+    var completedRewardPopup by mutableStateOf<Pair<Int, Int>?>(null)
+
+    private var loaded = false
+
+    private fun prefs(context: Context) =
+        context.getSharedPreferences("study_arena_active_timer", Context.MODE_PRIVATE)
+
+    fun loadIfNeeded(context: Context) {
+        if (loaded) return
+        loaded = true
+        val p = prefs(context)
+        val savedActive = p.getBoolean("is_running", false)
+        val savedSlot = p.getInt("slot_minutes", 30).coerceIn(30, 60)
+        val savedRem = p.getInt("remaining_seconds", savedSlot * 60)
+        val savedTot = p.getInt("total_seconds", savedSlot * 60).coerceAtLeast(60)
+        val savedManualPause = p.getBoolean("is_manually_paused", false)
+        slotMinutes = savedSlot
+        if (savedActive && savedRem > 0) {
+            isActive = true
+            isFullScreenMode = false // show floating bubble until user enters Study Arena
+            isManuallyPaused = savedManualPause
+            remainingSeconds = savedRem
+            totalSeconds = savedTot
+        } else {
+            isActive = false
+            isFullScreenMode = false
+            isManuallyPaused = false
+            remainingSeconds = savedSlot * 60
+            totalSeconds = savedSlot * 60
+        }
+    }
+
+    fun persist(context: Context) {
+        prefs(context).edit()
+            .putBoolean("is_running", isActive)
+            .putBoolean("is_manually_paused", isManuallyPaused)
+            .putInt("remaining_seconds", remainingSeconds.coerceAtLeast(0))
+            .putInt("total_seconds", totalSeconds.coerceAtLeast(60))
+            .putInt("slot_minutes", slotMinutes)
+            .apply()
+    }
+
+    fun startSession(context: Context, minutes: Int) {
+        slotMinutes = minutes.coerceIn(30, 60)
+        totalSeconds = slotMinutes * 60
+        remainingSeconds = slotMinutes * 60
+        isManuallyPaused = false
+        isActive = true
+        isFullScreenMode = true
+        persist(context)
+    }
+
+    fun toggleManualPause(context: Context) {
+        if (!isActive) return
+        isManuallyPaused = !isManuallyPaused
+        persist(context)
+    }
+
+    fun endSession(context: Context) {
+        isActive = false
+        isFullScreenMode = false
+        isManuallyPaused = false
+        remainingSeconds = slotMinutes * 60
+        totalSeconds = slotMinutes * 60
+        prefs(context).edit()
+            .putBoolean("is_running", false)
+            .putBoolean("is_manually_paused", false)
+            .remove("remaining_seconds")
+            .remove("total_seconds")
+            .apply()
+    }
+
+    fun onAppBackgrounded(context: Context) {
+        isAppForeground = false
+        if (isActive && remainingSeconds > 0) {
+            persist(context)
+        }
+    }
+
+    fun onAppForegrounded(context: Context) {
+        loadIfNeeded(context)
+        isAppForeground = true
+    }
+
+    fun tickOneSecond(context: Context) {
+        if (!isActive || !isAppForeground || isManuallyPaused) return
+        if (remainingSeconds > 0) {
+            remainingSeconds -= 1
+            if (remainingSeconds % 5 == 0) persist(context)
+        }
+        if (remainingSeconds <= 0) {
+            val mins = slotMinutes
+            val earnedPts = if (mins >= 60) 10 else 5
+            endSession(context)
+            DiscussionRepository.recordCompletedStudySlot(context, mins, earnedPts)
+            completedRewardPopup = mins to earnedPts
+        }
+    }
+}
+
+@Composable
+fun FloatingFocusTimerOverlay() {
+    val context = LocalContext.current
+
+    // Global countdown ticker: runs anywhere inside Campusly, pauses on app exit, resumes on app return
+    LaunchedEffect(
+        FocusTimerManager.isActive,
+        FocusTimerManager.isAppForeground,
+        FocusTimerManager.isManuallyPaused
+    ) {
+        while (FocusTimerManager.isActive && FocusTimerManager.isAppForeground && !FocusTimerManager.isManuallyPaused) {
+            delay(1000L)
+            FocusTimerManager.tickOneSecond(context)
+        }
+    }
+
+    // Global completion celebration dialog (even if timer finished while browsing another screen)
+    FocusTimerManager.completedRewardPopup?.let { (mins, pts) ->
+        AlertDialog(
+            onDismissRequest = { FocusTimerManager.completedRewardPopup = null },
+            containerColor = Color.White,
+            shape = RoundedCornerShape(22.dp),
+            icon = { Icon(Icons.Rounded.EmojiEvents, contentDescription = null, tint = Color(0xFFF59E0B), modifier = Modifier.size(44.dp)) },
+            title = { Text("Focus Slot Complete! 🎉", fontWeight = FontWeight.ExtraBold, color = GenesisColors.TextPrimary) },
+            text = {
+                Text(
+                    text = "Awesome discipline! You stayed focused for $mins minutes and earned +$pts Study Points on your class leaderboard!",
+                    fontSize = 14.sp,
+                    color = GenesisColors.TextSecondary,
+                    textAlign = TextAlign.Center
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = { FocusTimerManager.completedRewardPopup = null },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A))
+                ) {
+                    Text("Awesome!", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
+
+    // Show draggable round floating timer ONLY when active AND moved out of full-screen mode
+    if (!FocusTimerManager.isActive || FocusTimerManager.isFullScreenMode) return
+
+    val density = LocalDensity.current
+    val config = LocalConfiguration.current
+    val bubbleSizeDp = 72.dp
+    val bubblePx = with(density) { bubbleSizeDp.toPx() }
+    val screenWidthPx = with(density) { config.screenWidthDp.dp.toPx() }
+    val screenHeightPx = with(density) { config.screenHeightDp.dp.toPx() }
+    val marginEndPx = with(density) { 16.dp.toPx() }
+    val marginBottomPx = with(density) { 90.dp.toPx() }
+
+    // Default position: bottom-right side of screen (draggable anywhere within screen bounds)
+    var offsetX by remember { mutableFloatStateOf(0f) }
+    var offsetY by remember { mutableFloatStateOf(0f) }
+    var showTimerMenu by remember { mutableStateOf(false) }
+
+    val progress by animateFloatAsState(
+        targetValue = if (FocusTimerManager.totalSeconds > 0) {
+            1f - (FocusTimerManager.remainingSeconds.toFloat() / FocusTimerManager.totalSeconds.toFloat())
+        } else 0f,
+        label = "floating_focus_progress"
+    )
+    val minsLeft = FocusTimerManager.remainingSeconds / 60
+    val secsLeft = FocusTimerManager.remainingSeconds % 60
+    val clockText = String.format("%02d:%02d", minsLeft, secsLeft)
+    val isPaused = FocusTimerManager.isManuallyPaused
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 16.dp, bottom = 90.dp)
+                .offset { IntOffset(offsetX.roundToInt(), offsetY.roundToInt()) }
+                .size(bubbleSizeDp)
+                .shadow(10.dp, CircleShape)
+                .background(
+                    brush = Brush.linearGradient(
+                        if (isPaused) listOf(Color(0xFF334155), Color(0xFF1E293B))
+                        else listOf(Color(0xFF0F172A), Color(0xFF1E3A8A))
+                    ),
+                    shape = CircleShape
+                )
+                .pointerInput(screenWidthPx, screenHeightPx) {
+                    detectDragGestures { change, dragAmount ->
+                        change.consume()
+                        val minX = -(screenWidthPx - bubblePx - marginEndPx - 12f).coerceAtLeast(0f)
+                        val maxX = (marginEndPx - 8f).coerceAtLeast(0f)
+                        val minY = -(screenHeightPx - bubblePx - marginBottomPx - 48f).coerceAtLeast(0f)
+                        val maxY = (marginBottomPx - 16f).coerceAtLeast(0f)
+                        offsetX = (offsetX + dragAmount.x).coerceIn(minX, maxX)
+                        offsetY = (offsetY + dragAmount.y).coerceIn(minY, maxY)
+                    }
+                }
+                .clickable { showTimerMenu = true },
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize().padding(4.dp)) {
+                val stroke = 4.dp.toPx()
+                drawArc(
+                    color = Color.White.copy(alpha = 0.2f),
+                    startAngle = 0f,
+                    sweepAngle = 360f,
+                    useCenter = false,
+                    style = Stroke(width = stroke, cap = StrokeCap.Round)
+                )
+                drawArc(
+                    color = if (isPaused) Color(0xFF94A3B8) else Color(0xFFF59E0B),
+                    startAngle = -90f,
+                    sweepAngle = 360f * progress.coerceIn(0f, 1f),
+                    useCenter = false,
+                    style = Stroke(width = stroke, cap = StrokeCap.Round)
+                )
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = clockText,
+                    color = Color.White,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    text = if (isPaused) "PAUSED" else "FOCUS",
+                    color = if (isPaused) Color(0xFFFCA5A5) else Color(0xFFFDE68A),
+                    fontSize = 8.5.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+
+    if (showTimerMenu) {
+        AlertDialog(
+            onDismissRequest = { showTimerMenu = false },
+            containerColor = Color.White,
+            shape = RoundedCornerShape(22.dp),
+            icon = {
+                Icon(
+                    imageVector = if (isPaused) Icons.Rounded.PlayCircle else Icons.Rounded.Timer,
+                    contentDescription = null,
+                    tint = Color(0xFF1E3A8A),
+                    modifier = Modifier.size(38.dp)
+                )
+            },
+            title = {
+                Text(
+                    text = "Focus Timer • $clockText",
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 18.sp,
+                    color = GenesisColors.TextPrimary
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = if (isPaused) "Timer is paused. Resume when you're ready to keep studying."
+                        else "Staying inside Campusly keeps your timer running! Leaving the app pauses it automatically.",
+                        fontSize = 13.sp,
+                        color = GenesisColors.TextSecondary,
+                        textAlign = TextAlign.Center
+                    )
+                    Button(
+                        onClick = {
+                            FocusTimerManager.toggleManualPause(context)
+                            showTimerMenu = false
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isPaused) Color(0xFF16A34A) else Color(0xFF1E40AF)
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().height(46.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (isPaused) "Resume Timer" else "Pause Timer",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            FocusTimerManager.endSession(context)
+                            showTimerMenu = false
+                            Toast.makeText(context, "Focus session ended", Toast.LENGTH_SHORT).show()
+                        },
+                        border = BorderStroke(1.dp, GenesisColors.Emergency),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().height(46.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.StopCircle,
+                            contentDescription = null,
+                            tint = GenesisColors.Emergency,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "End Session",
+                            color = GenesisColors.Emergency,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showTimerMenu = false }) {
+                    Text("Close", color = GenesisColors.TextSecondary)
+                }
+            }
+        )
+    }
+}
+
 @Composable
 fun StudyArenaScreen(
     onBack: () -> Unit
@@ -85,6 +431,7 @@ fun StudyArenaScreen(
     val coroutineScope = rememberCoroutineScope()
 
     LaunchedEffect(student.id, availableClasses.size) {
+        FocusTimerManager.loadIfNeeded(context)
         DiscussionRepository.loadMyStudyStats(context)
         val myClassName = student.className.ifBlank {
             student.classTitle.substringBefore("–").substringBefore("-").trim()
@@ -98,49 +445,14 @@ fun StudyArenaScreen(
         }
     }
 
-    val timerPrefs = remember(context) {
-        context.getSharedPreferences("study_arena_active_timer", Context.MODE_PRIVATE)
-    }
-
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Focus Timer, 1 = Section Board, 2 = Class Board
-    var selectedSlotMinutes by remember {
-        mutableIntStateOf(timerPrefs.getInt("slot_minutes", 30).coerceIn(30, 60))
-    } // 30 -> 5 pts, 60 -> 10 pts
+    var selectedSlotMinutes by remember { mutableIntStateOf(FocusTimerManager.slotMinutes) }
 
-    // Focus Session State (persisted so exiting/reopening the app pauses and resumes without ever resetting)
-    var isSessionRunning by remember {
-        mutableStateOf(timerPrefs.getBoolean("is_running", false))
-    }
-    var isAppInForeground by remember { mutableStateOf(true) }
-    var remainingSeconds by remember {
-        val savedRunning = timerPrefs.getBoolean("is_running", false)
-        val savedSlot = timerPrefs.getInt("slot_minutes", 30).coerceIn(30, 60)
-        val savedRem = timerPrefs.getInt("remaining_seconds", savedSlot * 60)
-        mutableIntStateOf(if (savedRunning && savedRem > 0) savedRem else savedSlot * 60)
-    }
-    var totalSessionSeconds by remember {
-        val savedSlot = timerPrefs.getInt("slot_minutes", 30).coerceIn(30, 60)
-        mutableIntStateOf(timerPrefs.getInt("total_seconds", savedSlot * 60).coerceAtLeast(60))
-    }
+    // Driven by global FocusTimerManager so leaving full-screen shows the draggable floating bubble
+    val isSessionRunning = FocusTimerManager.isActive && FocusTimerManager.isFullScreenMode
+    val remainingSeconds = FocusTimerManager.remainingSeconds
+    val totalSessionSeconds = FocusTimerManager.totalSeconds
     var showAbandonDialog by remember { mutableStateOf(false) }
-    var completedRewardPopup by remember { mutableStateOf<Pair<Int, Int>?>(null) } // (minutes, points)
-
-    fun persistTimerState(running: Boolean, remaining: Int, total: Int, slotMins: Int) {
-        timerPrefs.edit()
-            .putBoolean("is_running", running)
-            .putInt("remaining_seconds", remaining.coerceAtLeast(0))
-            .putInt("total_seconds", total.coerceAtLeast(60))
-            .putInt("slot_minutes", slotMins)
-            .apply()
-    }
-
-    fun clearPersistedTimerState() {
-        timerPrefs.edit()
-            .putBoolean("is_running", false)
-            .remove("remaining_seconds")
-            .remove("total_seconds")
-            .apply()
-    }
 
     val notificationManager = remember(context) {
         context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
@@ -163,7 +475,7 @@ fun StudyArenaScreen(
         }
     }
 
-    // Full-screen horizontal (landscape) + immersive bars + keep screen awake + DND while studying
+    // Full-screen horizontal (landscape) + immersive bars + keep screen awake + DND while in full-screen study mode
     DisposableEffect(isSessionRunning) {
         val window = activity?.window
         val insetsController = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
@@ -180,6 +492,8 @@ fun StudyArenaScreen(
             setFocusDnd(false)
         }
         onDispose {
+            // If user leaves StudyArenaScreen while timer is active, switch to floating bubble and restore portrait
+            FocusTimerManager.isFullScreenMode = false
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             insetsController?.show(WindowInsetsCompat.Type.systemBars())
@@ -187,60 +501,30 @@ fun StudyArenaScreen(
         }
     }
 
-    // Foreground Lifecycle Observer: timer pauses when exiting/minimizing the app (never resets) and auto-resumes when returning
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> {
                     hasDndPermission = notificationManager?.isNotificationPolicyAccessGranted == true
-                    isAppInForeground = true
                     if (isSessionRunning) setFocusDnd(true)
                 }
                 Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
-                    isAppInForeground = false
                     setFocusDnd(false)
-                    if (isSessionRunning && remainingSeconds > 0) {
-                        persistTimerState(true, remainingSeconds, totalSessionSeconds, selectedSlotMinutes)
-                    }
                 }
                 else -> {}
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
-            if (isSessionRunning && remainingSeconds > 0) {
-                persistTimerState(true, remainingSeconds, totalSessionSeconds, selectedSlotMinutes)
-            }
             lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
 
-    // Countdown ticker: runs continuously while inside the app; pauses (does NOT reset) when exiting the app
-    LaunchedEffect(isSessionRunning, isAppInForeground) {
-        while (isSessionRunning && isAppInForeground && remainingSeconds > 0) {
-            delay(1000L)
-            if (isSessionRunning && isAppInForeground) {
-                remainingSeconds -= 1
-                if (remainingSeconds % 5 == 0) {
-                    persistTimerState(true, remainingSeconds, totalSessionSeconds, selectedSlotMinutes)
-                }
-            }
-        }
-        if (isSessionRunning && remainingSeconds <= 0) {
-            isSessionRunning = false
-            clearPersistedTimerState()
-            setFocusDnd(false)
-            val earnedPts = if (selectedSlotMinutes >= 60) 10 else 5
-            DiscussionRepository.recordCompletedStudySlot(context, selectedSlotMinutes, earnedPts)
-            completedRewardPopup = selectedSlotMinutes to earnedPts
-            remainingSeconds = selectedSlotMinutes * 60
-        }
-    }
-
-    // Intercept Back press during active focus session
+    // Pressing Back during full-screen Focus Mode minimizes into the draggable floating bubble (keeps timer running!)
     BackHandler {
         if (isSessionRunning) {
-            showAbandonDialog = true
+            FocusTimerManager.isFullScreenMode = false
+            onBack()
         } else {
             onBack()
         }
@@ -272,9 +556,7 @@ fun StudyArenaScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        isSessionRunning = false
-                        clearPersistedTimerState()
-                        remainingSeconds = selectedSlotMinutes * 60
+                        FocusTimerManager.endSession(context)
                         showAbandonDialog = false
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = GenesisColors.Emergency)
@@ -285,36 +567,6 @@ fun StudyArenaScreen(
             dismissButton = {
                 OutlinedButton(onClick = { showAbandonDialog = false }) {
                     Text("Keep Studying", color = GenesisColors.Primary, fontWeight = FontWeight.Bold)
-                }
-            }
-        )
-    }
-
-    // Celebratory Reward Dialog
-    completedRewardPopup?.let { (mins, pts) ->
-        AlertDialog(
-            onDismissRequest = { completedRewardPopup = null },
-            containerColor = Color.White,
-            shape = RoundedCornerShape(22.dp),
-            icon = { Icon(Icons.Rounded.EmojiEvents, contentDescription = null, tint = Color(0xFFF59E0B), modifier = Modifier.size(44.dp)) },
-            title = { Text("Focus Slot Complete! 🎉", fontWeight = FontWeight.ExtraBold, color = GenesisColors.TextPrimary) },
-            text = {
-                Text(
-                    text = "Awesome discipline! You stayed focused for $mins minutes and earned +$pts Study Points on your ${student.classTitle} leaderboard!",
-                    fontSize = 14.sp,
-                    color = GenesisColors.TextSecondary,
-                    textAlign = TextAlign.Center
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        completedRewardPopup = null
-                        selectedTab = 1 // Jump to Section Leaderboard to celebrate!
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A))
-                ) {
-                    Text("View Leaderboard", color = Color.White, fontWeight = FontWeight.Bold)
                 }
             }
         )
@@ -411,13 +663,26 @@ fun StudyArenaScreen(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    OutlinedButton(
-                        onClick = { showAbandonDialog = true },
-                        shape = RoundedCornerShape(999.dp),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.4f)),
-                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp)
-                    ) {
-                        Text("End Session", color = Color.White.copy(alpha = 0.9f), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                FocusTimerManager.isFullScreenMode = false
+                                onBack()
+                            },
+                            shape = RoundedCornerShape(999.dp),
+                            border = BorderStroke(1.dp, Color(0x99F59E0B)),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                        ) {
+                            Text("Minimize", color = Color(0xFFFDE68A), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(
+                            onClick = { showAbandonDialog = true },
+                            shape = RoundedCornerShape(999.dp),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.4f)),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                        ) {
+                            Text("End Session", color = Color.White.copy(alpha = 0.9f), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
@@ -561,10 +826,11 @@ fun StudyArenaScreen(
                                     ),
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clickable(enabled = !isSessionRunning) {
+                                        .clickable(enabled = !FocusTimerManager.isActive) {
                                             selectedSlotMinutes = mins
-                                            totalSessionSeconds = mins * 60
-                                            remainingSeconds = mins * 60
+                                            FocusTimerManager.slotMinutes = mins
+                                            FocusTimerManager.totalSeconds = mins * 60
+                                            FocusTimerManager.remainingSeconds = mins * 60
                                         }
                                 ) {
                                     Column(
@@ -676,10 +942,11 @@ fun StudyArenaScreen(
 
                                     Button(
                                         onClick = {
-                                            totalSessionSeconds = selectedSlotMinutes * 60
-                                            remainingSeconds = selectedSlotMinutes * 60
-                                            isSessionRunning = true
-                                            persistTimerState(true, remainingSeconds, totalSessionSeconds, selectedSlotMinutes)
+                                            if (FocusTimerManager.isActive) {
+                                                FocusTimerManager.isFullScreenMode = true
+                                            } else {
+                                                FocusTimerManager.startSession(context, selectedSlotMinutes)
+                                            }
                                         },
                                         modifier = Modifier
                                             .fillMaxWidth()
