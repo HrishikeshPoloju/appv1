@@ -808,11 +808,18 @@ fun MistakeAnalysisScreen(
                                         MultiPhotoPreviewStrip(
                                             imageUris = selectedImageUris,
                                             capturedBitmaps = capturedBitmaps,
-                                            subtitle = "ChatGPT will check all attached pages & explain mistakes",
+                                            subtitle = "AI will check all attached pages & explain mistakes • Tap ↻ to rotate",
                                             accentColor = GenesisColors.Success,
                                             onRemoveUri = { uri -> selectedImageUris = selectedImageUris - uri },
                                             onRemoveBitmap = { idx ->
                                                 capturedBitmaps = capturedBitmaps.filterIndexed { i, _ -> i != idx }
+                                            },
+                                            onRotateUri = { idx, uri ->
+                                                val rotated = rotateImageUri90(context, uri)
+                                                selectedImageUris = selectedImageUris.mapIndexed { i, u -> if (i == idx) rotated else u }
+                                            },
+                                            onRotateBitmap = { idx ->
+                                                capturedBitmaps = capturedBitmaps.mapIndexed { i, b -> if (i == idx) rotateBitmap90(b) else b }
                                             },
                                             onClearAll = {
                                                 selectedImageUris = emptyList()

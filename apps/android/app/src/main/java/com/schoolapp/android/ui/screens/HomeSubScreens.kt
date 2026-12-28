@@ -2625,9 +2625,13 @@ fun PublishNoticeScreen(
                             if (selectedImageUris.isNotEmpty()) {
                                 MultiPhotoPreviewStrip(
                                     imageUris = selectedImageUris,
-                                    subtitle = "All attached photos will publish with this notice",
+                                    subtitle = "All attached photos will publish with this notice • Tap ↻ to rotate",
                                     accentColor = GenesisColors.Success,
                                     onRemoveUri = { uri -> selectedImageUris = selectedImageUris - uri },
+                                    onRotateUri = { idx, uri ->
+                                        val rotated = rotateImageUri90(context, uri)
+                                        selectedImageUris = selectedImageUris.mapIndexed { i, u -> if (i == idx) rotated else u }
+                                    },
                                     onClearAll = { selectedImageUris = emptyList() }
                                 )
                             } else {

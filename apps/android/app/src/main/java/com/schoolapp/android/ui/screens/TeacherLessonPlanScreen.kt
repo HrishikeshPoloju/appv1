@@ -299,9 +299,23 @@ Keep the language clear, practical, and directly usable in a real classroom.
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(130.dp)
+                                        .height(140.dp)
                                         .clip(RoundedCornerShape(12.dp))
                                 )
+                                IconButton(
+                                    onClick = {
+                                        attachedPhotoUri?.let { current ->
+                                            attachedPhotoUri = rotateImageUri90(context, current)
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(6.dp)
+                                        .size(32.dp)
+                                        .background(Color(0xDD1E40AF), RoundedCornerShape(999.dp))
+                                ) {
+                                    Icon(Icons.Rounded.RotateRight, contentDescription = "Rotate 90°", tint = Color.White, modifier = Modifier.size(18.dp))
+                                }
                                 IconButton(
                                     onClick = { attachedPhotoUri = null },
                                     modifier = Modifier

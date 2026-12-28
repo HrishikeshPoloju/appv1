@@ -3208,9 +3208,13 @@ private fun ClassroomDoubtCard(
                     Box(modifier = Modifier.padding(bottom = 8.dp)) {
                         MultiPhotoPreviewStrip(
                             imageUris = replyImageUris,
-                            subtitle = "Ready to post with your reply",
+                            subtitle = "Ready to post with your reply • Tap ↻ to rotate",
                             accentColor = GenesisColors.Success,
                             onRemoveUri = { uri -> replyImageUris = replyImageUris - uri },
+                            onRotateUri = { idx, uri ->
+                                val rotated = rotateImageUri90(context, uri)
+                                replyImageUris = replyImageUris.mapIndexed { i, u -> if (i == idx) rotated else u }
+                            },
                             onClearAll = { replyImageUris = emptyList() }
                         )
                     }
@@ -4018,9 +4022,13 @@ private fun AskDoubtScreen(
                         Spacer(modifier = Modifier.height(12.dp))
                         MultiPhotoPreviewStrip(
                             imageUris = selectedImageUris,
-                            subtitle = "Students & teachers in your section will see all attached photos",
+                            subtitle = "Students & teachers in your section will see all attached photos • Tap ↻ to rotate",
                             accentColor = GenesisColors.Success,
                             onRemoveUri = { uri -> selectedImageUris = selectedImageUris - uri },
+                            onRotateUri = { idx, uri ->
+                                val rotated = rotateImageUri90(context, uri)
+                                selectedImageUris = selectedImageUris.mapIndexed { i, u -> if (i == idx) rotated else u }
+                            },
                             onClearAll = { selectedImageUris = emptyList() }
                         )
                     }
@@ -4333,6 +4341,22 @@ private fun UploadStudyMaterialScreen(
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(Icons.Default.Close, contentDescription = "Remove", tint = Color.White, modifier = Modifier.size(14.dp))
+                                    }
+                                }
+                                Surface(
+                                    color = Color(0xDD1E40AF),
+                                    shape = CircleShape,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(4.dp)
+                                        .size(24.dp)
+                                        .clickable {
+                                            selectedPhotos[idx] = rotateImageUri90(context, uri)
+                                            convertedPdf = null
+                                        }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Rounded.RotateRight, contentDescription = "Rotate 90°", tint = Color.White, modifier = Modifier.size(14.dp))
                                     }
                                 }
                             }

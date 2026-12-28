@@ -576,14 +576,73 @@ internal fun openChatGptWithImages(
     openUrlInChromeOrBrowser(context, url)
 }
 
+internal fun rotateBitmap90(bitmap: Bitmap): Bitmap {
+    return runCatching {
+        val matrix = android.graphics.Matrix().apply { postRotate(90f) }
+        Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+    }.getOrDefault(bitmap)
+}
+
+internal fun rotateImageUri90(context: Context, uri: Uri): Uri {
+    return runCatching {
+        val resolver = context.contentResolver
+        val bytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: return uri
+        val exifDegrees = runCatching {
+            val exif = android.media.ExifInterface(java.io.ByteArrayInputStream(bytes))
+            when (exif.getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, android.media.ExifInterface.ORIENTATION_NORMAL)) {
+                android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                else -> 0f
+            }
+        }.getOrDefault(0f)
+
+        val decoded = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return uri
+        val matrix = android.graphics.Matrix().apply { postRotate(exifDegrees + 90f) }
+        val rotated = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+
+        val dir = java.io.File(context.cacheDir, "rotated_images").apply { mkdirs() }
+        val outFile = java.io.File(dir, "rot_${System.currentTimeMillis()}_${(100..999).random()}.jpg")
+        java.io.FileOutputStream(outFile).use { out ->
+            rotated.compress(Bitmap.CompressFormat.JPEG, 92, out)
+        }
+        androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
+    }.getOrDefault(uri)
+}
+
+internal fun rotateLocalPhotoFile90(file: java.io.File): Boolean {
+    return runCatching {
+        if (!file.exists()) return false
+        val bytes = file.readBytes()
+        val exifDegrees = runCatching {
+            val exif = android.media.ExifInterface(java.io.ByteArrayInputStream(bytes))
+            when (exif.getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, android.media.ExifInterface.ORIENTATION_NORMAL)) {
+                android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                else -> 0f
+            }
+        }.getOrDefault(0f)
+        val decoded = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return false
+        val matrix = android.graphics.Matrix().apply { postRotate(exifDegrees + 90f) }
+        val rotated = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+        java.io.FileOutputStream(file).use { out ->
+            rotated.compress(Bitmap.CompressFormat.JPEG, 92, out)
+        }
+        true
+    }.getOrDefault(false)
+}
+
 @Composable
 internal fun MultiPhotoPreviewStrip(
     imageUris: List<Uri>,
     capturedBitmaps: List<Bitmap> = emptyList(),
-    subtitle: String = "Tap Camera or Gallery to add more",
+    subtitle: String = "Tap Camera or Gallery to add more • Tap ↻ to rotate",
     accentColor: Color = GenesisColors.Primary,
     onRemoveUri: (Uri) -> Unit,
     onRemoveBitmap: (Int) -> Unit = {},
+    onRotateUri: ((Int, Uri) -> Unit)? = null,
+    onRotateBitmap: ((Int) -> Unit)? = null,
     onClearAll: () -> Unit
 ) {
     val totalCount = imageUris.size + capturedBitmaps.size
@@ -632,7 +691,7 @@ internal fun MultiPhotoPreviewStrip(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 capturedBitmaps.forEachIndexed { idx, bmp ->
-                    Box(modifier = Modifier.size(68.dp)) {
+                    Box(modifier = Modifier.size(82.dp)) {
                         Image(
                             bitmap = bmp.asImageBitmap(),
                             contentDescription = "Captured photo ${idx + 1}",
@@ -646,7 +705,7 @@ internal fun MultiPhotoPreviewStrip(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
                                 .padding(3.dp)
-                                .size(20.dp)
+                                .size(22.dp)
                                 .background(Color(0xCCDC2626), CircleShape)
                                 .clickable { onRemoveBitmap(idx) },
                             contentAlignment = Alignment.Center
@@ -655,13 +714,31 @@ internal fun MultiPhotoPreviewStrip(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = "Remove photo",
                                 tint = Color.White,
-                                modifier = Modifier.size(12.dp)
+                                modifier = Modifier.size(13.dp)
                             )
+                        }
+                        if (onRotateBitmap != null) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(3.dp)
+                                    .size(24.dp)
+                                    .background(Color(0xDD1E40AF), CircleShape)
+                                    .clickable { onRotateBitmap(idx) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.RotateRight,
+                                    contentDescription = "Rotate 90°",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
                         }
                     }
                 }
                 imageUris.forEachIndexed { idx, uri ->
-                    Box(modifier = Modifier.size(68.dp)) {
+                    Box(modifier = Modifier.size(82.dp)) {
                         AsyncImage(
                             model = uri,
                             contentDescription = "Selected photo ${idx + 1}",
@@ -675,7 +752,7 @@ internal fun MultiPhotoPreviewStrip(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
                                 .padding(3.dp)
-                                .size(20.dp)
+                                .size(22.dp)
                                 .background(Color(0xCCDC2626), CircleShape)
                                 .clickable { onRemoveUri(uri) },
                             contentAlignment = Alignment.Center
@@ -684,8 +761,26 @@ internal fun MultiPhotoPreviewStrip(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = "Remove photo",
                                 tint = Color.White,
-                                modifier = Modifier.size(12.dp)
+                                modifier = Modifier.size(13.dp)
                             )
+                        }
+                        if (onRotateUri != null) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(3.dp)
+                                    .size(24.dp)
+                                    .background(Color(0xDD1E40AF), CircleShape)
+                                    .clickable { onRotateUri(idx, uri) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.RotateRight,
+                                    contentDescription = "Rotate 90°",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -1532,11 +1627,18 @@ fun PracticeTestsScreen(
                                 MultiPhotoPreviewStrip(
                                     imageUris = selectedImageUris,
                                     capturedBitmaps = capturedBitmaps,
-                                    subtitle = "Questions will be created using all attached pages",
+                                    subtitle = "Questions will be created using all attached pages • Tap ↻ to rotate",
                                     accentColor = GenesisColors.Success,
                                     onRemoveUri = { uri -> selectedImageUris = selectedImageUris - uri },
                                     onRemoveBitmap = { idx ->
                                         capturedBitmaps = capturedBitmaps.filterIndexed { i, _ -> i != idx }
+                                    },
+                                    onRotateUri = { idx, uri ->
+                                        val rotated = rotateImageUri90(context, uri)
+                                        selectedImageUris = selectedImageUris.mapIndexed { i, u -> if (i == idx) rotated else u }
+                                    },
+                                    onRotateBitmap = { idx ->
+                                        capturedBitmaps = capturedBitmaps.mapIndexed { i, b -> if (i == idx) rotateBitmap90(b) else b }
                                     },
                                     onClearAll = {
                                         selectedImageUris = emptyList()

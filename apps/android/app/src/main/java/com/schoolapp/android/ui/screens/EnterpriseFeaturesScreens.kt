@@ -2496,6 +2496,21 @@ fun DigitalStudentIdCardScreen(
                         Text("Choose from Gallery", color = brand.headerStart, fontWeight = FontWeight.Bold)
                     }
                     if (localBitmap != null) {
+                        OutlinedButton(
+                            onClick = {
+                                if (rotateLocalPhotoFile90(localPhotoFile)) {
+                                    DiscussionRepository.notifyLocalAvatarChanged()
+                                    Toast.makeText(context, "Photo rotated 90°", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, GenesisColors.Primary),
+                            modifier = Modifier.fillMaxWidth().height(44.dp)
+                        ) {
+                            Icon(Icons.Rounded.RotateRight, contentDescription = null, tint = GenesisColors.Primary, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Rotate Photo 90°", color = GenesisColors.Primary, fontWeight = FontWeight.Bold)
+                        }
                         TextButton(
                             onClick = {
                                 showPhotoOptionsDialog = false

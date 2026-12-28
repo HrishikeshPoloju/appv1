@@ -315,11 +315,18 @@ fun TeacherMarksAutomationScreen(
                                 MultiPhotoPreviewStrip(
                                     imageUris = selectedMarksPhotoUris,
                                     capturedBitmaps = capturedMarksBitmaps,
-                                    subtitle = "Never uploaded or saved on server",
+                                    subtitle = "Never uploaded or saved on server • Tap ↻ to rotate",
                                     accentColor = GenesisColors.Primary,
                                     onRemoveUri = { uri -> selectedMarksPhotoUris = selectedMarksPhotoUris - uri },
                                     onRemoveBitmap = { idx ->
                                         capturedMarksBitmaps = capturedMarksBitmaps.filterIndexed { i, _ -> i != idx }
+                                    },
+                                    onRotateUri = { idx, uri ->
+                                        val rotated = rotateImageUri90(context, uri)
+                                        selectedMarksPhotoUris = selectedMarksPhotoUris.mapIndexed { i, u -> if (i == idx) rotated else u }
+                                    },
+                                    onRotateBitmap = { idx ->
+                                        capturedMarksBitmaps = capturedMarksBitmaps.mapIndexed { i, b -> if (i == idx) rotateBitmap90(b) else b }
                                     },
                                     onClearAll = {
                                         selectedMarksPhotoUris = emptyList()
