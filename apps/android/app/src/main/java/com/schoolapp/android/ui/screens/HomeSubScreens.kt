@@ -1436,148 +1436,302 @@ fun StudentLockedProfileDialog(
     Dialog(onDismissRequest = onDismiss) {
         Card(
             colors = CardDefaults.cardColors(containerColor = Color.White),
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(28.dp),
+            elevation = CardDefaults.cardElevation(defaultElevation = 10.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
+            val ctx = LocalContext.current
+            val activeStudent by DiscussionRepository.activeStudent.collectAsState()
+            val avatarVersion by DiscussionRepository.localAvatarVersion.collectAsState()
+            val localAvatarBitmap = remember(activeStudent.id, avatarVersion) {
+                val safeId = activeStudent.id.ifBlank { "default_student" }.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+                val photoFile = java.io.File(ctx.filesDir, "student_avatar_$safeId.jpg")
+                if (photoFile.exists()) {
+                    runCatching { android.graphics.BitmapFactory.decodeFile(photoFile.absolutePath) }.getOrNull()
+                } else null
+            }
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(20.dp),
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color(0xFFECFDF5), Color(0xFFF8FAFC), Color.White)
+                        )
+                    )
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                // Top sheet drag pill
                 Box(
                     modifier = Modifier
-                        .size(56.dp)
-                        .background(Color(0xFFDCFCE7), CircleShape),
-                    contentAlignment = Alignment.Center
+                        .width(42.dp)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(0xFFCBD5E1))
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // LOCKED AFTER ONBOARDING badge
+                Surface(
+                    color = Color(0xFFDCFCE7),
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.dp, Color(0xFF86EFAC))
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Lock,
-                        contentDescription = "Locked Profile",
-                        tint = GenesisColors.Success,
-                        modifier = Modifier.size(28.dp)
+                    Text(
+                        text = "🔒 LOCKED AFTER ONBOARDING",
+                        color = Color(0xFF047857),
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.4.sp,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                     )
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                Surface(
-                    color = Color(0xFFDCFCE7),
-                    shape = RoundedCornerShape(999.dp)
-                ) {
-                    Text(
-                        text = "🔒 LOCKED AFTER ONBOARDING",
-                        color = GenesisColors.Success,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
                 Text(
                     text = "Student Classroom Profile",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = GenesisColors.TextPrimary
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color(0xFF0F172A)
                 )
 
                 Spacer(modifier = Modifier.height(6.dp))
 
                 Text(
                     text = "Your Name, Class, and Section were verified and locked during first-time onboarding. Students cannot change these details themselves.",
-                    fontSize = 12.sp,
-                    color = GenesisColors.TextSecondary,
+                    fontSize = 12.5.sp,
+                    color = Color(0xFF475569),
                     textAlign = TextAlign.Center,
-                    lineHeight = 17.sp
+                    lineHeight = 18.sp
                 )
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(18.dp))
 
-                Surface(
-                    color = Color(0xFFF8FAFC),
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, GenesisColors.Border),
-                    modifier = Modifier.fillMaxWidth()
+                // Avatar with Purple -> Teal Gradient Ring + Floating Lock Shield Badge
+                Box(
+                    modifier = Modifier.size(102.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("Student Name:", fontSize = 12.sp, color = GenesisColors.TextSecondary)
-                            Text(fullName, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = GenesisColors.TextPrimary)
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Divider(color = GenesisColors.Border)
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("Student ID:", fontSize = 12.sp, color = GenesisColors.TextSecondary)
-                            Text("#$studentCode", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = GenesisColors.TextPrimary)
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Divider(color = GenesisColors.Border)
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("Assigned Class:", fontSize = 12.sp, color = GenesisColors.TextSecondary)
-                            Text(className, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = GenesisColors.Primary)
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Divider(color = GenesisColors.Border)
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("Assigned Section:", fontSize = 12.sp, color = GenesisColors.TextSecondary)
-                            Text("Section $section", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = GenesisColors.ClassroomPurple)
+                    Box(
+                        modifier = Modifier
+                            .size(96.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.sweepGradient(
+                                    colors = listOf(
+                                        Color(0xFF8B5CF6),
+                                        Color(0xFF3B82F6),
+                                        Color(0xFF10B981),
+                                        Color(0xFF8B5CF6)
+                                    )
+                                )
+                            )
+                            .padding(3.5.dp)
+                            .clip(CircleShape)
+                            .background(Color.White)
+                            .padding(2.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFEFF6FF)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (localAvatarBitmap != null) {
+                            androidx.compose.foundation.Image(
+                                bitmap = localAvatarBitmap.asImageBitmap(),
+                                contentDescription = "Student Photo",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize().clip(CircleShape)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Person,
+                                contentDescription = "Student Avatar",
+                                tint = Color(0xFF1E3A8A),
+                                modifier = Modifier.size(50.dp)
+                            )
                         }
                     }
-                }
 
-                Spacer(modifier = Modifier.height(14.dp))
-
-                Surface(
-                    color = Color(0xFFF3E8FF),
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, Color(0xFFD8B4FE)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.AdminPanelSettings,
-                                contentDescription = null,
-                                tint = GenesisColors.ClassroomPurple,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Need a correction?",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = GenesisColors.ClassroomPurple
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Only your Class Teacher or School Admin can modify your Name, Class, or Section.",
-                            fontSize = 11.sp,
-                            color = Color(0xFF581C87),
-                            lineHeight = 16.sp
+                    // Bottom-right emerald security lock badge
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(2.dp)
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(Color.White)
+                            .padding(2.5.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF10B981)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = "Verified Locked",
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }
 
                 Spacer(modifier = Modifier.height(18.dp))
 
+                // Elevated White Details Card
+                Surface(
+                    color = Color.White,
+                    shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                    shadowElevation = 3.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                        // Row 1: Student Name + Verified Check
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PersonOutline,
+                                    contentDescription = null,
+                                    tint = Color(0xFF64748B),
+                                    modifier = Modifier.size(19.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Student Name", fontSize = 13.sp, color = Color(0xFF475569))
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = fullName,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color(0xFF0F172A),
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Icon(
+                                    imageVector = Icons.Rounded.Verified,
+                                    contentDescription = "Verified",
+                                    tint = Color(0xFF10B981),
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(
+                            color = Color(0xFFF1F5F9),
+                            modifier = Modifier.padding(vertical = 11.dp)
+                        )
+
+                        // Row 2: Assigned Class Pill
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Rounded.School,
+                                    contentDescription = null,
+                                    tint = Color(0xFF64748B),
+                                    modifier = Modifier.size(19.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Assigned Class", fontSize = 13.sp, color = Color(0xFF475569))
+                            }
+                            Surface(
+                                color = Color(0xFFDBEAFE),
+                                shape = RoundedCornerShape(999.dp)
+                            ) {
+                                Text(
+                                    text = className,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF1D4ED8),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(
+                            color = Color(0xFFF1F5F9),
+                            modifier = Modifier.padding(vertical = 11.dp)
+                        )
+
+                        // Row 3: Assigned Section Pill
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MeetingRoom,
+                                    contentDescription = null,
+                                    tint = Color(0xFF64748B),
+                                    modifier = Modifier.size(19.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Assigned Section", fontSize = 13.sp, color = Color(0xFF475569))
+                            }
+                            Surface(
+                                color = Color(0xFFF3E8FF),
+                                shape = RoundedCornerShape(999.dp)
+                            ) {
+                                Text(
+                                    text = "Section $section",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF7E22CE),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Need a correction? Soft Lavender Card
+                Surface(
+                    color = Color(0xFFF5F3FF),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, Color(0xFFDDD6FE)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.AdminPanelSettings,
+                                contentDescription = null,
+                                tint = Color(0xFF4338CA),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Need a correction?",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color(0xFF3730A3)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(5.dp))
+                        Text(
+                            text = "Only your Class Teacher or School Admin can modify your Name, Class, or Section.",
+                            fontSize = 12.sp,
+                            color = Color(0xFF334155),
+                            lineHeight = 17.sp
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                // Action Row: Sign Out (outlined with icon) | Got It (royal blue)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1586,26 +1740,34 @@ fun StudentLockedProfileDialog(
                         onClick = onSwitchToTeacherRole,
                         modifier = Modifier
                             .weight(1f)
-                            .height(46.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, GenesisColors.Border)
+                            .height(48.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+                        colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White)
                     ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Logout,
+                            contentDescription = null,
+                            tint = Color(0xFF334155),
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             "Sign Out",
-                            color = GenesisColors.TextPrimary,
+                            color = Color(0xFF0F172A),
                             fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp
+                            fontSize = 13.5.sp
                         )
                     }
                     Button(
                         onClick = onDismiss,
                         modifier = Modifier
                             .weight(1f)
-                            .height(46.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = GenesisColors.Primary)
+                            .height(48.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB))
                     ) {
-                        Text("Got It", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text("Got It", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     }
                 }
             }
