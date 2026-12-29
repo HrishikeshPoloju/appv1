@@ -386,65 +386,49 @@ fun AiHomeworkBuddyScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. BRIGHT MINT-AQUA COLOURFUL HERO CARD (Matches Practice Tests Family)
+            // 1. MODERN PASTEL MINT-TO-SKY AI HERO CARD (Matches unified AI family)
             item {
+                val activeAi by selectedAiProviderState
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFFD1FAE5)),
+                    colors = CardDefaults.cardColors(containerColor = Color.Transparent),
                     shape = RoundedCornerShape(22.dp),
-                    border = BorderStroke(1.5.dp, Color(0xFF6EE7B7)),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+                    border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                    colors = listOf(Color(0xFFD1FAE5), Color(0xFFECFDF5), Color(0xFFE0F2FE), Color(0xFFE0E7FF))
+                                )
+                            )
+                            .padding(16.dp)
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                // Fixed Student Class Badge (no class switching dropdown)
-                                Surface(
-                                    color = Color(0xFF0F172A),
-                                    shape = RoundedCornerShape(999.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.School,
-                                            contentDescription = null,
-                                            tint = Color(0xFF6EE7B7),
-                                            modifier = Modifier.size(13.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(5.dp))
-                                        Text(
-                                            text = targetClassName,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color.White
-                                        )
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(8.dp))
-
                                 Text(
-                                    text = "Clear Any Doubt Easily",
-                                    fontSize = 19.sp,
+                                    text = "Clear Any Doubt with ${activeAi.displayName}",
+                                    fontSize = 18.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = Color(0xFF0F172A)
+                                    color = Color(0xFF0F172A),
+                                    lineHeight = 23.sp
                                 )
-                                Spacer(modifier = Modifier.height(2.dp))
+                                Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "Visual, short & easy-to-understand explanations (diagrams, tables & steps) on ChatGPT!",
+                                    text = "Snap a textbook question, use dropdowns, or ask by voice for visual steps!",
                                     fontSize = 12.sp,
                                     color = Color(0xFF334155),
                                     lineHeight = 16.sp
                                 )
                             }
                             Spacer(modifier = Modifier.width(8.dp))
-                            StudentReadingDeskIllustration(modifier = Modifier.size(86.dp, 72.dp))
+                            StudentReadingDeskIllustration(modifier = Modifier.size(82.dp, 68.dp))
                         }
 
                         Spacer(modifier = Modifier.height(12.dp))
@@ -455,276 +439,132 @@ fun AiHomeworkBuddyScreen(
                                 .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            HeroSummaryChip(text = "🏛️ $effectiveBoardLabel", borderColor = Color(0xFF10B981).copy(alpha = 0.45f))
-                            HeroSummaryChip(text = "${subjectEmoji(selectedSubject)} $selectedSubject", borderColor = Color(0xFF10B981).copy(alpha = 0.45f))
-                            HeroSummaryChip(text = "✨ ${selectedFormat.shortLabel}", borderColor = Color(0xFF10B981).copy(alpha = 0.45f))
+                            HeroSummaryChip(text = "🎓 $targetClassName", borderColor = Color(0xFFCBD5E1))
+                            HeroSummaryChip(text = "🏛️ $effectiveBoardLabel", borderColor = Color(0xFFCBD5E1))
+                            HeroSummaryChip(text = "${subjectEmoji(selectedSubject)} $selectedSubject", borderColor = Color(0xFFCBD5E1))
+                            HeroSummaryChip(text = "✨ ${selectedFormat.shortLabel}", borderColor = Color(0xFFCBD5E1))
                         }
                     }
                 }
             }
 
-            // 2. BOARD, SUBJECT & DOUBT COLLECTION CARD
+            // 2. COMPACT 2x2 "SELECT OPTIONS" CARD (Class, Board, Subject, Answer Format)
             item {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = Color.White),
-                    shape = RoundedCornerShape(20.dp),
-                    border = BorderStroke(1.dp, GenesisColors.Border),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                    shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        // Step 1: Board Selector (CBSE vs State)
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = "1. Choose Syllabus Board",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = GenesisColors.TextPrimary
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                val isCbse = selectedBoard == "CBSE"
-                                Surface(
-                                    color = if (isCbse) Color(0xFFDBEAFE) else Color(0xFFF8FAFC),
-                                    shape = RoundedCornerShape(14.dp),
-                                    border = BorderStroke(
-                                        width = if (isCbse) 2.dp else 1.dp,
-                                        color = if (isCbse) Color(0xFF2563EB) else GenesisColors.Border
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clickable { selectedBoard = "CBSE" }
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = if (isCbse) Icons.Rounded.CheckCircle else Icons.AutoMirrored.Rounded.MenuBook,
-                                            contentDescription = null,
-                                            tint = if (isCbse) Color(0xFF1D4ED8) else GenesisColors.TextSecondary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Column {
-                                            Text(
-                                                text = "CBSE",
-                                                fontSize = 14.sp,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                color = if (isCbse) Color(0xFF1E3A8A) else GenesisColors.TextPrimary
-                                            )
-                                            Text(
-                                                text = "NCERT Pattern",
-                                                fontSize = 10.sp,
-                                                color = if (isCbse) Color(0xFF1D4ED8) else GenesisColors.TextSecondary
-                                            )
-                                        }
-                                    }
-                                }
-
-                                val isState = selectedBoard == "State"
-                                Surface(
-                                    color = if (isState) Color(0xFFD1FAE5) else Color(0xFFF8FAFC),
-                                    shape = RoundedCornerShape(14.dp),
-                                    border = BorderStroke(
-                                        width = if (isState) 2.dp else 1.dp,
-                                        color = if (isState) Color(0xFF059669) else GenesisColors.Border
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clickable { selectedBoard = "State" }
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = if (isState) Icons.Rounded.CheckCircle else Icons.Rounded.AccountBalance,
-                                            contentDescription = null,
-                                            tint = if (isState) Color(0xFF047857) else GenesisColors.TextSecondary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Column {
-                                            Text(
-                                                text = "State Board",
-                                                fontSize = 14.sp,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                color = if (isState) Color(0xFF065F46) else GenesisColors.TextPrimary
-                                            )
-                                            Text(
-                                                text = "SCERT / State",
-                                                fontSize = 10.sp,
-                                                color = if (isState) Color(0xFF047857) else GenesisColors.TextSecondary
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            AnimatedVisibility(visible = selectedBoard == "State") {
-                                Box(modifier = Modifier.padding(top = 4.dp)) {
-                                    Surface(
-                                        color = Color(0xFFF0FDF4),
-                                        shape = RoundedCornerShape(12.dp),
-                                        border = BorderStroke(1.dp, Color(0xFFA7F3D0)),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable { stateDropdownExpanded = true }
-                                    ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Text(
-                                                    text = "State Syllabus (Optional):",
-                                                    fontSize = 12.sp,
-                                                    color = Color(0xFF065F46),
-                                                    fontWeight = FontWeight.Medium
-                                                )
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Text(
-                                                    text = selectedStateName,
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    color = Color(0xFF047857)
-                                                )
-                                            }
-                                            Icon(
-                                                imageVector = Icons.Rounded.ArrowDropDown,
-                                                contentDescription = "Select state",
-                                                tint = Color(0xFF047857)
-                                            )
-                                        }
-                                    }
-                                    DropdownMenu(
-                                        expanded = stateDropdownExpanded,
-                                        onDismissRequest = { stateDropdownExpanded = false }
-                                    ) {
-                                        PopularStateBoards.forEach { st ->
-                                            DropdownMenuItem(
-                                                text = {
-                                                    Text(
-                                                        text = st,
-                                                        fontWeight = if (st == selectedStateName) FontWeight.Bold else FontWeight.Normal,
-                                                        color = if (st == selectedStateName) Color(0xFF059669) else GenesisColors.TextPrimary
-                                                    )
-                                                },
-                                                onClick = {
-                                                    selectedStateName = st
-                                                    stateDropdownExpanded = false
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        HorizontalDivider(color = GenesisColors.Border)
-
-                        // Step 2: Subject Picker (Sunny Yellow pills matching Practice Tests)
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "2. Select Subject",
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = GenesisColors.TextPrimary
-                                )
-                                Text(
-                                    text = "${subjectEmoji(selectedSubject)} $selectedSubject",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = brand.primary
-                                )
-                            }
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                availableSubjects.forEach { subject ->
-                                    val isSelected = subject == selectedSubject
-                                    Surface(
-                                        color = if (isSelected) Color(0xFFFACC15) else Color(0xFFF8FAFC),
-                                        shape = RoundedCornerShape(999.dp),
-                                        border = BorderStroke(
-                                            width = if (isSelected) 1.5.dp else 1.dp,
-                                            color = if (isSelected) Color(0xFFEAB308) else Color(0xFFE2E8F0)
-                                        ),
-                                        modifier = Modifier.clickable { selectedSubject = subject }
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(text = subjectEmoji(subject), fontSize = 13.sp)
-                                            Spacer(modifier = Modifier.width(5.dp))
-                                            Text(
-                                                text = subject,
-                                                fontSize = 12.sp,
-                                                fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
-                                                color = if (isSelected) Color(0xFF0F172A) else Color(0xFF334155)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        HorizontalDivider(color = GenesisColors.Border)
-
-                        // Step 3: Snap Photo or Ask Your Doubt (Modern Photo-First + Voice Input Card)
-                        AiSnapPhotoAndInputCard(
-                            sectionTitle = "3. Snap Photo or Ask Your Doubt",
-                            textValue = doubtText,
-                            onTextValueChange = { doubtText = it },
-                            placeholderText = "Type your question or tap mic to speak...",
-                            voicePromptHint = "Speak your $selectedSubject doubt clearly...",
-                            onCameraClick = { cameraLauncher.launch() },
-                            onGalleryClick = { galleryLauncher.launch("image/*") },
-                            imageUris = selectedImageUris,
-                            capturedBitmaps = capturedBitmaps,
-                            photoPreviewSubtitle = "All selected photos will be shared directly to AI • Tap ↻ to rotate",
-                            onRemoveUri = { uri -> selectedImageUris = selectedImageUris - uri },
-                            onRemoveBitmap = { idx ->
-                                capturedBitmaps = capturedBitmaps.filterIndexed { i, _ -> i != idx }
-                            },
-                            onRotateUri = { idx, uri ->
-                                val rotated = rotateImageUri90(context, uri)
-                                selectedImageUris = selectedImageUris.mapIndexed { i, u -> if (i == idx) rotated else u }
-                            },
-                            onRotateBitmap = { idx ->
-                                capturedBitmaps = capturedBitmaps.mapIndexed { i, b -> if (i == idx) rotateBitmap90(b) else b }
-                            },
-                            onClearAllPhotos = {
-                                selectedImageUris = emptyList()
-                                capturedBitmaps = emptyList()
-                            },
-                            quickChipsLabel = "Quick pick for $selectedSubject:",
-                            quickChips = sampleDoubtsForSubject(selectedSubject),
-                            onQuickChipClick = { sample -> doubtText = sample }
+                        Text(
+                            text = "Select Options",
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color(0xFF0F172A)
                         )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            AiOptionDropdownCell(
+                                label = "Class",
+                                value = targetClassName,
+                                icon = Icons.Rounded.School,
+                                iconTint = Color(0xFF1E3A8A),
+                                modifier = Modifier.weight(1f)
+                            )
+                            AiOptionDropdownCell(
+                                label = "Board",
+                                value = if (selectedBoard == "CBSE") "CBSE (NCERT)" else "State Board",
+                                icon = Icons.Rounded.AccountBalance,
+                                iconTint = Color(0xFF059669),
+                                options = listOf("CBSE (NCERT)", "State Board"),
+                                onSelect = { picked ->
+                                    selectedBoard = if (picked.startsWith("CBSE")) "CBSE" else "State"
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        AnimatedVisibility(visible = selectedBoard == "State") {
+                            AiOptionDropdownCell(
+                                label = "State Syllabus",
+                                value = selectedStateName,
+                                icon = Icons.Rounded.Public,
+                                iconTint = Color(0xFF047857),
+                                options = PopularStateBoards,
+                                onSelect = { selectedStateName = it },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            AiOptionDropdownCell(
+                                label = "Subject",
+                                value = selectedSubject,
+                                icon = Icons.AutoMirrored.Rounded.MenuBook,
+                                iconTint = Color(0xFF2563EB),
+                                options = availableSubjects,
+                                onSelect = { selectedSubject = it },
+                                modifier = Modifier.weight(1f)
+                            )
+                            AiOptionDropdownCell(
+                                label = "Answer Style",
+                                value = selectedFormat.shortLabel,
+                                icon = Icons.Rounded.AutoAwesome,
+                                iconTint = Color(0xFF0D9488),
+                                options = TutorAnswerFormat.entries.map { it.shortLabel },
+                                onSelect = { label ->
+                                    TutorAnswerFormat.entries.find { it.shortLabel == label }?.let { selectedFormat = it }
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
+            }
+
+            // 3. SNAP PHOTO OR ASK YOUR DOUBT CARD (Visible immediately above the fold!)
+            item {
+                AiSnapPhotoAndInputCard(
+                    sectionTitle = "Snap Photo or Ask Your Doubt",
+                    textValue = doubtText,
+                    onTextValueChange = { doubtText = it },
+                    placeholderText = "Type your question or tap mic to speak...",
+                    voicePromptHint = "Speak your $selectedSubject doubt clearly...",
+                    onCameraClick = { cameraLauncher.launch() },
+                    onGalleryClick = { galleryLauncher.launch("image/*") },
+                    imageUris = selectedImageUris,
+                    capturedBitmaps = capturedBitmaps,
+                    photoPreviewSubtitle = "All selected photos will be shared directly to AI • Tap ↻ to rotate",
+                    onRemoveUri = { uri -> selectedImageUris = selectedImageUris - uri },
+                    onRemoveBitmap = { idx ->
+                        capturedBitmaps = capturedBitmaps.filterIndexed { i, _ -> i != idx }
+                    },
+                    onRotateUri = { idx, uri ->
+                        val rotated = rotateImageUri90(context, uri)
+                        selectedImageUris = selectedImageUris.mapIndexed { i, u -> if (i == idx) rotated else u }
+                    },
+                    onRotateBitmap = { idx ->
+                        capturedBitmaps = capturedBitmaps.mapIndexed { i, b -> if (i == idx) rotateBitmap90(b) else b }
+                    },
+                    onClearAllPhotos = {
+                        selectedImageUris = emptyList()
+                        capturedBitmaps = emptyList()
+                    },
+                    quickChipsLabel = "Quick pick for $selectedSubject:",
+                    quickChips = sampleDoubtsForSubject(selectedSubject),
+                    onQuickChipClick = { sample -> doubtText = sample }
+                )
             }
 
             // 3. COLOURFUL ANSWER FORMAT CARDS (Simple & Short / Step-by-Step / Exam Points)

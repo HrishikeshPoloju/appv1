@@ -117,120 +117,132 @@ Keep the language clear, practical, and directly usable in a real classroom.
         ) {
             // Simple helpful intro banner
             item {
+                val activeAi by selectedAiProviderState
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFFEFF6FF)),
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, Color(0xFFBFDBFE)),
+                    colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+                    shape = RoundedCornerShape(22.dp),
+                    border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                    colors = listOf(Color(0xFFFEF08A), Color(0xFFFEF9C3), Color(0xFFE0E7FF), Color(0xFFDDD6FE))
+                                )
+                            )
+                            .padding(16.dp)
                     ) {
-                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = GenesisColors.Primary, modifier = Modifier.size(24.dp))
-                        Column {
-                            Text(
-                                text = "Ready-to-Teach Visual Lesson Plan in 10 Seconds",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.5.sp,
-                                color = GenesisColors.TextPrimary
-                            )
-                            Text(
-                                text = "Enter board, chapter & days — get a day-by-day plan with blackboard diagrams, activities & homework.",
-                                fontSize = 11.5.sp,
-                                color = GenesisColors.TextSecondary,
-                                lineHeight = 16.sp
-                            )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Smart Lesson Plan with ${activeAi.displayName}",
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color(0xFF0F172A),
+                                    lineHeight = 23.sp
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "Snap a textbook page or pick options — get a visual day-by-day teaching plan!",
+                                    fontSize = 12.sp,
+                                    color = Color(0xFF334155),
+                                    lineHeight = 16.sp
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color(0xFF4F46E5), modifier = Modifier.size(38.dp))
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            HeroSummaryChip(text = "🏛️ $board", borderColor = Color(0xFFCBD5E1))
+                            HeroSummaryChip(text = "🎓 $className", borderColor = Color(0xFFCBD5E1))
+                            HeroSummaryChip(text = "${subjectEmoji(subject)} $subject", borderColor = Color(0xFFCBD5E1))
+                            HeroSummaryChip(text = "📅 ${daysInput.ifBlank { "3" }} Days", borderColor = Color(0xFFCBD5E1))
                         }
                     }
                 }
             }
 
-            // Form Card
+            // Compact 2x2 Select Options Card + Photo/Chapter Card
             item {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = Color.White),
                     shape = RoundedCornerShape(18.dp),
-                    border = BorderStroke(1.dp, GenesisColors.Border),
+                    border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        // 1. Board Selector: CBSE vs State Board
-                        Column {
-                            Text("1. Select Board *", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = GenesisColors.TextPrimary)
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                listOf("CBSE", "State Board").forEach { option ->
-                                    val selected = board == option
-                                    Surface(
-                                        color = if (selected) GenesisColors.Primary else Color(0xFFF8FAFC),
-                                        shape = RoundedCornerShape(12.dp),
-                                        border = BorderStroke(1.dp, if (selected) GenesisColors.Primary else GenesisColors.Border),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(44.dp)
-                                            .clickable { board = option }
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Text(
-                                                text = option,
-                                                color = if (selected) Color.White else GenesisColors.TextPrimary,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 13.5.sp
-                                            )
-                                        }
-                                    }
-                                }
-                            }
+                        Text(
+                            text = "Select Options",
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color(0xFF0F172A)
+                        )
+
+                        // Row 1: Board | Class
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            AiOptionDropdownCell(
+                                label = "Board",
+                                value = board,
+                                icon = Icons.Rounded.AccountBalance,
+                                iconTint = Color(0xFF059669),
+                                options = listOf("CBSE", "State Board"),
+                                onSelect = { board = it },
+                                modifier = Modifier.weight(1f)
+                            )
+                            AiOptionDropdownCell(
+                                label = "Class",
+                                value = className,
+                                icon = Icons.Rounded.School,
+                                iconTint = Color(0xFF1E3A8A),
+                                options = (1..12).map { "Class $it" },
+                                onSelect = { className = it },
+                                modifier = Modifier.weight(1f)
+                            )
                         }
 
-                        // 2. Class Quick Selector
-                        Column {
-                            Text("2. Class *", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = GenesisColors.TextPrimary)
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                (1..12).map { "Class $it" }.forEach { cls ->
-                                    SubjectChip(
-                                        label = cls,
-                                        selected = className.equals(cls, ignoreCase = true),
-                                        activeColor = GenesisColors.Primary,
-                                        onClick = { className = cls }
-                                    )
-                                }
-                            }
-                        }
-
-                        // 3. Subject Quick Selector
-                        Column {
-                            Text("3. Subject *", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = GenesisColors.TextPrimary)
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                classSubjects.forEach { subj ->
-                                    SubjectChip(
-                                        label = subj,
-                                        selected = subject.equals(subj, ignoreCase = true),
-                                        activeColor = GenesisColors.Teal,
-                                        onClick = { subject = subj }
-                                    )
-                                }
-                            }
+                        // Row 2: Subject | Days
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            AiOptionDropdownCell(
+                                label = "Subject",
+                                value = subject,
+                                icon = Icons.Rounded.MenuBook,
+                                iconTint = Color(0xFF2563EB),
+                                options = classSubjects,
+                                onSelect = { subject = it },
+                                modifier = Modifier.weight(1f)
+                            )
+                            AiOptionDropdownCell(
+                                label = "Days",
+                                value = "${daysInput.ifBlank { "3" }} Days",
+                                icon = Icons.Rounded.CalendarMonth,
+                                iconTint = Color(0xFF4F46E5),
+                                options = listOf("2 Days", "3 Days", "5 Days", "7 Days", "10 Days"),
+                                onSelect = { d -> daysInput = d.substringBefore(" ").trim() },
+                                modifier = Modifier.weight(1f)
+                            )
                         }
 
                         // 4. Chapter Name OR Textbook Photo (Camera / Gallery)
