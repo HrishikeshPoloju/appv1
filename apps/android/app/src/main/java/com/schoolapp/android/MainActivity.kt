@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Badge
@@ -224,38 +225,43 @@ fun MainScreen(onOpenChatGPT: (String?, Uri?) -> Unit) {
         tabResetSignal++
     }
 
+    val isFocusFullScreen = com.schoolapp.android.ui.screens.FocusTimerManager.isActive &&
+        com.schoolapp.android.ui.screens.FocusTimerManager.isFullScreenMode
+
     Scaffold(
-        containerColor = brand.headerStart,
+        containerColor = if (isFocusFullScreen) Color.Transparent else brand.headerStart,
         bottomBar = {
-            Column {
-                HorizontalDivider(color = GenesisColors.Border, thickness = 1.dp)
-                NavigationBar(
-                    containerColor = GenesisColors.Surface,
-                    tonalElevation = 0.dp
-                ) {
-                    items.forEachIndexed { index, item ->
-                        NavigationBarItem(
-                            icon = { Icon(icons[index], contentDescription = item) },
-                            label = {
-                                Text(
-                                    text = item,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (selectedItem == index) FontWeight.Bold else FontWeight.Medium
+            if (!isFocusFullScreen) {
+                Column {
+                    HorizontalDivider(color = GenesisColors.Border, thickness = 1.dp)
+                    NavigationBar(
+                        containerColor = GenesisColors.Surface,
+                        tonalElevation = 0.dp
+                    ) {
+                        items.forEachIndexed { index, item ->
+                            NavigationBarItem(
+                                icon = { Icon(icons[index], contentDescription = item) },
+                                label = {
+                                    Text(
+                                        text = item,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (selectedItem == index) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                },
+                                selected = selectedItem == index,
+                                onClick = {
+                                    selectedItem = index
+                                    tabResetSignal++
+                                },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = brand.primary,
+                                    selectedTextColor = brand.primary,
+                                    indicatorColor = brand.softTint,
+                                    unselectedIconColor = GenesisColors.TextSecondary,
+                                    unselectedTextColor = GenesisColors.TextSecondary
                                 )
-                            },
-                            selected = selectedItem == index,
-                            onClick = {
-                                selectedItem = index
-                                tabResetSignal++
-                            },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = brand.primary,
-                                selectedTextColor = brand.primary,
-                                indicatorColor = brand.softTint,
-                                unselectedIconColor = GenesisColors.TextSecondary,
-                                unselectedTextColor = GenesisColors.TextSecondary
                             )
-                        )
+                        }
                     }
                 }
             }
@@ -264,8 +270,8 @@ fun MainScreen(onOpenChatGPT: (String?, Uri?) -> Unit) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .background(GenesisColors.Background),
+                .then(if (isFocusFullScreen) Modifier else Modifier.padding(innerPadding))
+                .background(if (isFocusFullScreen) Color.Black else GenesisColors.Background),
             contentAlignment = Alignment.Center
         ) {
             when (selectedItem) {
@@ -328,6 +334,40 @@ fun MainScreen(onOpenChatGPT: (String?, Uri?) -> Unit) {
                     },
                     resetSignal = tabResetSignal
                 )
+            }
+
+            // Transparent floating bottom bar ONLY during Full-Screen Focus Mode
+            if (isFocusFullScreen) {
+                NavigationBar(
+                    containerColor = Color.Transparent,
+                    tonalElevation = 0.dp,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                ) {
+                    items.forEachIndexed { index, item ->
+                        NavigationBarItem(
+                            icon = { Icon(icons[index], contentDescription = item) },
+                            label = {
+                                Text(
+                                    text = item,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (selectedItem == index) FontWeight.Bold else FontWeight.Medium
+                                )
+                            },
+                            selected = selectedItem == index,
+                            onClick = {
+                                selectedItem = index
+                                tabResetSignal++
+                            },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = Color.White,
+                                selectedTextColor = Color.White,
+                                indicatorColor = Color.White.copy(alpha = 0.18f),
+                                unselectedIconColor = Color.White.copy(alpha = 0.72f),
+                                unselectedTextColor = Color.White.copy(alpha = 0.72f)
+                            )
+                        )
+                    }
+                }
             }
         }
     }
