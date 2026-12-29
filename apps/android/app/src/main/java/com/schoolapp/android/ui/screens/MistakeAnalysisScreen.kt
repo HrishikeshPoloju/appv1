@@ -1002,9 +1002,8 @@ fun MistakeAnalysisScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
                     .imePadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Row(
@@ -1020,7 +1019,7 @@ fun MistakeAnalysisScreen(
                     AiProviderDropdownButton()
                 }
 
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(2.dp))
 
                 Text(
                     text = "$targetClassName • $effectiveBoardLabel • $selectedSubject • ${selectedFixMode.shortLabel}",
