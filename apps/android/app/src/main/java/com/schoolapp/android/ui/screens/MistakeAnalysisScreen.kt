@@ -761,189 +761,33 @@ fun MistakeAnalysisScreen(
                                 }
                             }
 
-                            // Colourful Photo Upload Box
-                            Surface(
-                                color = if (hasPhoto) Color(0xFFF0FDF4) else Color(0xFFFFFBEB),
-                                shape = RoundedCornerShape(14.dp),
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (hasPhoto) GenesisColors.Success.copy(alpha = 0.55f) else Color(0xFFFDE68A)
-                                ),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    if (hasPhoto) {
-                                        MultiPhotoPreviewStrip(
-                                            imageUris = selectedImageUris,
-                                            capturedBitmaps = capturedBitmaps,
-                                            subtitle = "AI will check all attached pages & explain mistakes • Tap ↻ to rotate",
-                                            accentColor = GenesisColors.Success,
-                                            onRemoveUri = { uri -> selectedImageUris = selectedImageUris - uri },
-                                            onRemoveBitmap = { idx ->
-                                                capturedBitmaps = capturedBitmaps.filterIndexed { i, _ -> i != idx }
-                                            },
-                                            onRotateUri = { idx, uri ->
-                                                val rotated = rotateImageUri90(context, uri)
-                                                selectedImageUris = selectedImageUris.mapIndexed { i, u -> if (i == idx) rotated else u }
-                                            },
-                                            onRotateBitmap = { idx ->
-                                                capturedBitmaps = capturedBitmaps.mapIndexed { i, b -> if (i == idx) rotateBitmap90(b) else b }
-                                            },
-                                            onClearAll = {
-                                                selectedImageUris = emptyList()
-                                                capturedBitmaps = emptyList()
-                                            }
-                                        )
-                                    } else {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(38.dp)
-                                                    .background(Color(0xFFFEF3C7), RoundedCornerShape(10.dp)),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.DocumentScanner,
-                                                    contentDescription = null,
-                                                    tint = Color(0xFFD97706),
-                                                    modifier = Modifier.size(20.dp)
-                                                )
-                                            }
-                                            Spacer(modifier = Modifier.width(10.dp))
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = "Snap Your Checked Answer Sheet",
-                                                    fontSize = 13.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = Color(0xFF0F172A)
-                                                )
-                                                Text(
-                                                    text = "Take a clear photo of the question & your written answer",
-                                                    fontSize = 11.sp,
-                                                    color = Color(0xFF475569)
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        OutlinedButton(
-                                            onClick = { cameraLauncher.launch() },
-                                            shape = RoundedCornerShape(12.dp),
-                                            border = BorderStroke(1.dp, brand.primary.copy(alpha = 0.5f)),
-                                            colors = ButtonDefaults.outlinedButtonColors(
-                                                containerColor = Color.White,
-                                                contentColor = brand.primary
-                                            ),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(42.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.PhotoCamera,
-                                                contentDescription = "Camera",
-                                                tint = brand.primary,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = "Camera",
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = brand.primary
-                                            )
-                                        }
-
-                                        OutlinedButton(
-                                            onClick = { galleryLauncher.launch("image/*") },
-                                            shape = RoundedCornerShape(12.dp),
-                                            border = BorderStroke(1.dp, brand.primary.copy(alpha = 0.5f)),
-                                            colors = ButtonDefaults.outlinedButtonColors(
-                                                containerColor = Color.White,
-                                                contentColor = brand.primary
-                                            ),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(42.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.PhotoLibrary,
-                                                contentDescription = "Gallery",
-                                                tint = brand.primary,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = "Gallery",
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = brand.primary
-                                            )
-                                        }
-                                    }
+                            // Modern Photo-First + Mistake Note + Voice Card
+                            AiSnapPhotoAndInputCard(
+                                sectionTitle = "Snap Checked Sheet or Describe Mistake",
+                                textValue = mistakeNote,
+                                onTextValueChange = { mistakeNote = it },
+                                placeholderText = "Describe mistake or tap mic to speak...",
+                                voicePromptHint = "Speak what went wrong in your test...",
+                                onCameraClick = { cameraLauncher.launch() },
+                                onGalleryClick = { galleryLauncher.launch("image/*") },
+                                imageUris = selectedImageUris,
+                                capturedBitmaps = capturedBitmaps,
+                                photoPreviewSubtitle = "AI will check all attached pages & explain mistakes • Tap ↻ to rotate",
+                                onRemoveUri = { uri -> selectedImageUris = selectedImageUris - uri },
+                                onRemoveBitmap = { idx ->
+                                    capturedBitmaps = capturedBitmaps.filterIndexed { i, _ -> i != idx }
+                                },
+                                onRotateUri = { idx, uri ->
+                                    val rotated = rotateImageUri90(context, uri)
+                                    selectedImageUris = selectedImageUris.mapIndexed { i, u -> if (i == idx) rotated else u }
+                                },
+                                onRotateBitmap = { idx ->
+                                    capturedBitmaps = capturedBitmaps.mapIndexed { i, b -> if (i == idx) rotateBitmap90(b) else b }
+                                },
+                                onClearAllPhotos = {
+                                    selectedImageUris = emptyList()
+                                    capturedBitmaps = emptyList()
                                 }
-                            }
-
-                            // Mistake Note Input + Voice Capture
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "Mistake Note / Question (Optional if photo attached)",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = GenesisColors.TextSecondary,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                VoiceCaptureChipButton(
-                                    label = "Speak",
-                                    promptHint = "Speak what went wrong in your test...",
-                                    onResultText = { spoken ->
-                                        mistakeNote = mergeVoiceText(mistakeNote, spoken)
-                                    }
-                                )
-                            }
-
-                            OutlinedTextField(
-                                value = mistakeNote,
-                                onValueChange = { mistakeNote = it },
-                                placeholder = {
-                                    Text(
-                                        text = "e.g., Q5 lost 2 marks — I got -5 instead of +5 in quadratic equation",
-                                        fontSize = 13.sp,
-                                        color = GenesisColors.TextSecondary
-                                    )
-                                },
-                                minLines = 2,
-                                maxLines = 4,
-                                shape = RoundedCornerShape(14.dp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = brand.primary,
-                                    unfocusedBorderColor = GenesisColors.Border,
-                                    focusedContainerColor = Color.White,
-                                    unfocusedContainerColor = Color(0xFFFAFCFF)
-                                ),
-                                trailingIcon = {
-                                    if (mistakeNote.isNotEmpty()) {
-                                        IconButton(onClick = { mistakeNote = "" }) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Close,
-                                                contentDescription = "Clear note",
-                                                tint = GenesisColors.TextSecondary,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth()
                             )
 
                             // Quick Tap Common Mistake Chips
@@ -1396,39 +1240,16 @@ fun MistakeAnalysisScreen(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                val activeAi by selectedAiProviderState
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Button(
+                    AiGradientPrimaryButton(
+                        text = "Analyze Mistake",
                         onClick = { launchMistakeFixOnChatGPT() },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = brand.primary,
-                            contentColor = Color.White
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(52.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Analyze Mistake (${activeAi.displayName})",
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                        modifier = Modifier.weight(1f)
+                    )
                     AiProviderDropdownButton()
                 }
 

@@ -391,26 +391,27 @@ internal fun AiProviderDropdownButton(
     Box(modifier = modifier) {
         OutlinedButton(
             onClick = { expanded = true },
-            shape = RoundedCornerShape(14.dp),
-            border = BorderStroke(1.dp, GenesisColors.Primary),
+            shape = RoundedCornerShape(999.dp),
+            border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
             colors = ButtonDefaults.outlinedButtonColors(
                 containerColor = Color.White,
-                contentColor = GenesisColors.Primary
+                contentColor = Color(0xFF0F172A)
             ),
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-            modifier = Modifier.height(52.dp)
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+            modifier = Modifier.height(50.dp)
         ) {
             Text(
                 text = selected.displayName,
-                fontSize = 12.5.sp,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
-                color = GenesisColors.Primary,
+                color = Color(0xFF0F172A),
                 maxLines = 1
             )
+            Spacer(modifier = Modifier.width(2.dp))
             Icon(
                 imageVector = Icons.Rounded.KeyboardArrowDown,
                 contentDescription = "Choose AI",
-                tint = GenesisColors.Primary,
+                tint = Color(0xFF475569),
                 modifier = Modifier.size(18.dp)
             )
         }
@@ -439,6 +440,302 @@ internal fun AiProviderDropdownButton(
                         expanded = false
                     }
                 )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AiGradientPrimaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val gradientBrush = androidx.compose.ui.graphics.Brush.horizontalGradient(
+        colors = listOf(Color(0xFF2563EB), Color(0xFF4F46E5))
+    )
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        shadowElevation = 3.dp,
+        color = Color.Transparent,
+        modifier = modifier
+            .height(50.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(gradientBrush)
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.AutoAwesome,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(7.dp))
+            Text(
+                text = text,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+internal fun AiSnapPhotoAndInputCard(
+    sectionTitle: String,
+    textValue: String,
+    onTextValueChange: (String) -> Unit,
+    placeholderText: String,
+    voicePromptHint: String,
+    onCameraClick: () -> Unit,
+    onGalleryClick: () -> Unit,
+    imageUris: List<Uri> = emptyList(),
+    capturedBitmaps: List<Bitmap> = emptyList(),
+    photoPreviewSubtitle: String = "Tap ↻ to rotate photo",
+    onRemoveUri: (Uri) -> Unit = {},
+    onRemoveBitmap: (Int) -> Unit = {},
+    onRotateUri: ((Int, Uri) -> Unit)? = null,
+    onRotateBitmap: ((Int) -> Unit)? = null,
+    onClearAllPhotos: () -> Unit = {},
+    quickChipsLabel: String? = null,
+    quickChips: List<String> = emptyList(),
+    onQuickChipClick: ((String) -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val speechLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        val spoken = res.data
+            ?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)
+            ?.firstOrNull()
+            ?.trim()
+        if (!spoken.isNullOrBlank()) {
+            onTextValueChange(mergeVoiceText(textValue, spoken))
+        }
+    }
+
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = sectionTitle,
+            fontSize = 14.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = Color(0xFF0F172A)
+        )
+
+        Card(
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+            elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Prominent 2-Tile Photo Bar: Take Photo | Upload Photo
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        color = Color(0xFFF1F5F9),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(74.dp)
+                            .clickable(onClick = onCameraClick)
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PhotoCamera,
+                                contentDescription = "Take Photo",
+                                tint = Color(0xFF1E293B),
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.height(5.dp))
+                            Text(
+                                text = "Take Photo",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF0F172A)
+                            )
+                        }
+                    }
+
+                    Surface(
+                        color = Color(0xFFF1F5F9),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(74.dp)
+                            .clickable(onClick = onGalleryClick)
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PhotoLibrary,
+                                contentDescription = "Upload Photo",
+                                tint = Color(0xFF1E293B),
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.height(5.dp))
+                            Text(
+                                text = "Upload Photo",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF0F172A)
+                            )
+                        }
+                    }
+                }
+
+                // Rounded Text Input with Circular Blue Mic Icon Inside
+                OutlinedTextField(
+                    value = textValue,
+                    onValueChange = onTextValueChange,
+                    placeholder = {
+                        Text(
+                            text = placeholderText,
+                            fontSize = 13.sp,
+                            color = Color(0xFF94A3B8)
+                        )
+                    },
+                    minLines = 1,
+                    maxLines = 3,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Color(0xFF2563EB),
+                        unfocusedBorderColor = Color(0xFFCBD5E1),
+                        focusedContainerColor = Color.White,
+                        unfocusedContainerColor = Color.White
+                    ),
+                    trailingIcon = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(end = 6.dp)
+                        ) {
+                            if (textValue.isNotEmpty()) {
+                                IconButton(
+                                    onClick = { onTextValueChange("") },
+                                    modifier = Modifier.size(30.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Clear",
+                                        tint = Color(0xFF64748B),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF2563EB))
+                                    .clickable {
+                                        runCatching {
+                                            val intent = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                                putExtra(
+                                                    android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                                    android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                                                )
+                                                putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, voicePromptHint)
+                                            }
+                                            speechLauncher.launch(intent)
+                                        }.onFailure {
+                                            Toast.makeText(context, "Voice input not available on this device", Toast.LENGTH_SHORT).show()
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Mic,
+                                    contentDescription = "Speak",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                // Attached Photo Preview Strip with 1-Tap Rotate 90°
+                if (imageUris.isNotEmpty() || capturedBitmaps.isNotEmpty()) {
+                    MultiPhotoPreviewStrip(
+                        imageUris = imageUris,
+                        capturedBitmaps = capturedBitmaps,
+                        subtitle = photoPreviewSubtitle,
+                        accentColor = GenesisColors.Success,
+                        onRemoveUri = onRemoveUri,
+                        onRemoveBitmap = onRemoveBitmap,
+                        onRotateUri = onRotateUri,
+                        onRotateBitmap = onRotateBitmap,
+                        onClearAll = onClearAllPhotos
+                    )
+                }
+
+                // Micro Suggestion Chips
+                if (quickChips.isNotEmpty() && onQuickChipClick != null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (!quickChipsLabel.isNullOrBlank()) {
+                            Text(
+                                text = quickChipsLabel,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = GenesisColors.TextSecondary
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            quickChips.forEach { chip ->
+                                val isPicked = textValue.equals(chip, ignoreCase = true)
+                                Surface(
+                                    color = if (isPicked) Color(0xFFDBEAFE) else Color(0xFFF8FAFC),
+                                    shape = RoundedCornerShape(999.dp),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (isPicked) Color(0xFF2563EB) else Color(0xFFCBD5E1)
+                                    ),
+                                    modifier = Modifier.clickable { onQuickChipClick(chip) }
+                                ) {
+                                    Text(
+                                        text = chip,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = if (isPicked) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isPicked) Color(0xFF1D4ED8) else Color(0xFF334155),
+                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -1131,16 +1428,25 @@ fun PracticeTestsScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. SUNNY YELLOW COLOURFUL HERO CARD (Live Test Summary + Class Selector)
+            // 1. MODERN PASTEL INDIGO/SKY AI HERO CARD (Live Test Summary)
             item {
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFFFEF08A)),
+                    colors = CardDefaults.cardColors(containerColor = Color.Transparent),
                     shape = RoundedCornerShape(22.dp),
-                    border = BorderStroke(1.5.dp, Color(0xFFFDE047)),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+                    border = BorderStroke(1.dp, Color(0xFFC7D2FE)),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                androidx.compose.ui.graphics.Brush.linearGradient(
+                                    colors = listOf(Color(0xFFEFF6FF), Color(0xFFE0E7FF), Color(0xFFEDE9FE))
+                                )
+                            )
+                            .padding(16.dp)
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -1149,7 +1455,7 @@ fun PracticeTestsScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 // Fixed Student Class Badge (no class switching dropdown)
                                 Surface(
-                                    color = Color(0xFF0F172A),
+                                    color = Color(0xFF1E3A8A),
                                     shape = RoundedCornerShape(999.dp)
                                 ) {
                                     Row(
@@ -1159,7 +1465,7 @@ fun PracticeTestsScreen(
                                         Icon(
                                             imageVector = Icons.Rounded.School,
                                             contentDescription = null,
-                                            tint = Color(0xFFFACC15),
+                                            tint = Color(0xFF93C5FD),
                                             modifier = Modifier.size(13.dp)
                                         )
                                         Spacer(modifier = Modifier.width(5.dp))
@@ -1182,7 +1488,7 @@ fun PracticeTestsScreen(
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "Pick your board, chapter, question style & open straight in ChatGPT!",
+                                    text = "Snap a textbook page or pick a topic to practice with AI",
                                     fontSize = 12.sp,
                                     color = Color(0xFF334155),
                                     lineHeight = 16.sp
@@ -1201,11 +1507,11 @@ fun PracticeTestsScreen(
                                 .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            HeroSummaryChip(text = "🏛️ $effectiveBoardLabel")
-                            HeroSummaryChip(text = "${subjectEmoji(selectedSubject)} $selectedSubject")
-                            HeroSummaryChip(text = "🔢 $effectiveQuestionCount Qs")
-                            HeroSummaryChip(text = "⚡ ${selectedDifficulty.label}")
-                            HeroSummaryChip(text = "📋 ${selectedFormat.shortLabel}")
+                            HeroSummaryChip(text = "🏛️ $effectiveBoardLabel", borderColor = Color(0xFFBFDBFE))
+                            HeroSummaryChip(text = "${subjectEmoji(selectedSubject)} $selectedSubject", borderColor = Color(0xFFBFDBFE))
+                            HeroSummaryChip(text = "🔢 $effectiveQuestionCount Qs", borderColor = Color(0xFFBFDBFE))
+                            HeroSummaryChip(text = "⚡ ${selectedDifficulty.label}", borderColor = Color(0xFFBFDBFE))
+                            HeroSummaryChip(text = "📋 ${selectedFormat.shortLabel}", borderColor = Color(0xFFBFDBFE))
                         }
                     }
                 }
@@ -1441,183 +1747,37 @@ fun PracticeTestsScreen(
 
                         HorizontalDivider(color = GenesisColors.Border)
 
-                        // Step 1C: Chapter or Concept Input + Quick Chips + Photo
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "3. Chapter or Concept",
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = GenesisColors.TextPrimary
-                                )
-                                VoiceCaptureChipButton(
-                                    label = "Speak Topic",
-                                    promptHint = "Speak chapter or concept name...",
-                                    onResultText = { spoken ->
-                                        chapterInput = mergeVoiceText(chapterInput, spoken)
-                                    }
-                                )
-                            }
-
-                            OutlinedTextField(
-                                value = chapterInput,
-                                onValueChange = { chapterInput = it },
-                                placeholder = {
-                                    Text(
-                                        text = "e.g., Fractions, Ohm's Law, Photosynthesis, Tenses...",
-                                        fontSize = 13.sp,
-                                        color = GenesisColors.TextSecondary
-                                    )
-                                },
-                                minLines = 2,
-                                maxLines = 3,
-                                shape = RoundedCornerShape(14.dp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = brand.primary,
-                                    unfocusedBorderColor = GenesisColors.Border,
-                                    focusedContainerColor = Color.White,
-                                    unfocusedContainerColor = Color(0xFFFAFCFF)
-                                ),
-                                trailingIcon = {
-                                    if (chapterInput.isNotEmpty()) {
-                                        IconButton(onClick = { chapterInput = "" }) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Close,
-                                                contentDescription = "Clear chapter",
-                                                tint = GenesisColors.TextSecondary,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-
-                            // Quick Tap Chapter Suggestions for Selected Subject
-                            Text(
-                                text = "Quick pick for $selectedSubject:",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = GenesisColors.TextSecondary
-                            )
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(7.dp)
-                            ) {
-                                quickChaptersForSubject(selectedSubject).forEach { chap ->
-                                    val isPicked = chapterInput.equals(chap, ignoreCase = true)
-                                    Surface(
-                                        color = if (isPicked) Color(0xFFEDE9FE) else Color(0xFFF1F5F9),
-                                        shape = RoundedCornerShape(10.dp),
-                                        border = BorderStroke(
-                                            1.dp,
-                                            if (isPicked) Color(0xFF7C3AED) else Color(0xFFE2E8F0)
-                                        ),
-                                        modifier = Modifier.clickable { chapterInput = chap }
-                                    ) {
-                                        Text(
-                                            text = chap,
-                                            fontSize = 11.sp,
-                                            fontWeight = if (isPicked) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (isPicked) Color(0xFF5B21B6) else GenesisColors.TextPrimary,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                        )
-                                    }
-                                }
-                            }
-
-                            // Optional Textbook / Worksheet Photo Row
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                OutlinedButton(
-                                    onClick = { cameraLauncher.launch() },
-                                    shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(1.dp, brand.primary.copy(alpha = 0.45f)),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        containerColor = Color(0xFFF8FAFF),
-                                        contentColor = brand.primary
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(42.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.PhotoCamera,
-                                        contentDescription = "Camera",
-                                        tint = brand.primary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "Page Photo",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = brand.primary
-                                    )
-                                }
-
-                                OutlinedButton(
-                                    onClick = { galleryLauncher.launch("image/*") },
-                                    shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(1.dp, brand.primary.copy(alpha = 0.45f)),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        containerColor = Color(0xFFF8FAFF),
-                                        contentColor = brand.primary
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(42.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.PhotoLibrary,
-                                        contentDescription = "Gallery",
-                                        tint = brand.primary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "From Gallery",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = brand.primary
-                                    )
-                                }
-                            }
-
-                            if (hasPhoto) {
-                                MultiPhotoPreviewStrip(
-                                    imageUris = selectedImageUris,
-                                    capturedBitmaps = capturedBitmaps,
-                                    subtitle = "Questions will be created using all attached pages • Tap ↻ to rotate",
-                                    accentColor = GenesisColors.Success,
-                                    onRemoveUri = { uri -> selectedImageUris = selectedImageUris - uri },
-                                    onRemoveBitmap = { idx ->
-                                        capturedBitmaps = capturedBitmaps.filterIndexed { i, _ -> i != idx }
-                                    },
-                                    onRotateUri = { idx, uri ->
-                                        val rotated = rotateImageUri90(context, uri)
-                                        selectedImageUris = selectedImageUris.mapIndexed { i, u -> if (i == idx) rotated else u }
-                                    },
-                                    onRotateBitmap = { idx ->
-                                        capturedBitmaps = capturedBitmaps.mapIndexed { i, b -> if (i == idx) rotateBitmap90(b) else b }
-                                    },
-                                    onClearAll = {
-                                        selectedImageUris = emptyList()
-                                        capturedBitmaps = emptyList()
-                                    }
-                                )
-                            }
-                        }
+                        // Step 1C: Snap Photo or Enter Topic (Modern Photo-First + Voice Input Card)
+                        AiSnapPhotoAndInputCard(
+                            sectionTitle = "3. Snap Photo or Enter Topic",
+                            textValue = chapterInput,
+                            onTextValueChange = { chapterInput = it },
+                            placeholderText = "Type chapter or tap mic to speak...",
+                            voicePromptHint = "Speak chapter or concept name...",
+                            onCameraClick = { cameraLauncher.launch() },
+                            onGalleryClick = { galleryLauncher.launch("image/*") },
+                            imageUris = selectedImageUris,
+                            capturedBitmaps = capturedBitmaps,
+                            photoPreviewSubtitle = "Questions will be created using all attached pages • Tap ↻ to rotate",
+                            onRemoveUri = { uri -> selectedImageUris = selectedImageUris - uri },
+                            onRemoveBitmap = { idx ->
+                                capturedBitmaps = capturedBitmaps.filterIndexed { i, _ -> i != idx }
+                            },
+                            onRotateUri = { idx, uri ->
+                                val rotated = rotateImageUri90(context, uri)
+                                selectedImageUris = selectedImageUris.mapIndexed { i, u -> if (i == idx) rotated else u }
+                            },
+                            onRotateBitmap = { idx ->
+                                capturedBitmaps = capturedBitmaps.mapIndexed { i, b -> if (i == idx) rotateBitmap90(b) else b }
+                            },
+                            onClearAllPhotos = {
+                                selectedImageUris = emptyList()
+                                capturedBitmaps = emptyList()
+                            },
+                            quickChipsLabel = "Quick pick for $selectedSubject:",
+                            quickChips = quickChaptersForSubject(selectedSubject),
+                            onQuickChipClick = { chap -> chapterInput = chap }
+                        )
                     }
                 }
             }
@@ -2247,36 +2407,14 @@ fun PracticeTestsScreen(
                 val activeAi by selectedAiProviderState
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Button(
+                    AiGradientPrimaryButton(
+                        text = "Start $effectiveQuestionCount-Q Practice",
                         onClick = { launchPracticeOnChatGPT() },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = brand.primary,
-                            contentColor = Color.White
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(52.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Start $effectiveQuestionCount-Q Practice (${activeAi.displayName})",
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                        modifier = Modifier.weight(1f)
+                    )
                     AiProviderDropdownButton()
                 }
 

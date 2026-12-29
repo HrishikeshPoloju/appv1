@@ -250,84 +250,23 @@ Keep the language clear, practical, and directly usable in a real classroom.
                             }
                         }
 
-                        OutlinedTextField(
-                            value = chapterName,
-                            onValueChange = { chapterName = it },
-                            label = { Text(if (attachedPhotoUri != null) "4. Chapter Name (Optional with photo)" else "4. Chapter Name *") },
-                            placeholder = { Text("e.g. Quadratic Equations, Photosynthesis, Light") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
+                        AiSnapPhotoAndInputCard(
+                            sectionTitle = if (attachedPhotoUri != null) "4. Snap Textbook Page or Chapter (Optional)" else "4. Snap Textbook Page or Enter Chapter *",
+                            textValue = chapterName,
+                            onTextValueChange = { chapterName = it },
+                            placeholderText = "Type chapter name or tap mic to speak...",
+                            voicePromptHint = "Speak chapter name...",
+                            onCameraClick = { cameraLauncher.launch(null) },
+                            onGalleryClick = { galleryLauncher.launch("image/*") },
+                            imageUris = listOfNotNull(attachedPhotoUri),
+                            photoPreviewSubtitle = "Textbook page attached • Tap ↻ to rotate",
+                            onRemoveUri = { attachedPhotoUri = null },
+                            onRotateUri = { _, uri -> attachedPhotoUri = rotateImageUri90(context, uri) },
+                            onClearAllPhotos = { attachedPhotoUri = null },
+                            quickChipsLabel = "Quick chapter examples:",
+                            quickChips = listOf("Quadratic Equations", "Photosynthesis", "Force & Pressure", "Light & Reflection", "Tenses"),
+                            onQuickChipClick = { chap -> chapterName = chap }
                         )
-
-                        // Camera & Gallery Photo Upload (No typing needed if photo is uploaded!)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = { cameraLauncher.launch(null) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(42.dp),
-                                shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, GenesisColors.Primary)
-                            ) {
-                                Icon(Icons.Rounded.PhotoCamera, contentDescription = null, tint = GenesisColors.Primary, modifier = Modifier.size(17.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Camera", color = GenesisColors.Primary, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-                            }
-                            OutlinedButton(
-                                onClick = { galleryLauncher.launch("image/*") },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(42.dp),
-                                shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, GenesisColors.Teal)
-                            ) {
-                                Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, tint = GenesisColors.Teal, modifier = Modifier.size(17.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Gallery", color = GenesisColors.Teal, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-                            }
-                        }
-
-                        if (attachedPhotoUri != null) {
-                            Box(modifier = Modifier.fillMaxWidth()) {
-                                AsyncImage(
-                                    model = attachedPhotoUri,
-                                    contentDescription = "Chapter Photo",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(140.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                )
-                                IconButton(
-                                    onClick = {
-                                        attachedPhotoUri?.let { current ->
-                                            attachedPhotoUri = rotateImageUri90(context, current)
-                                        }
-                                    },
-                                    modifier = Modifier
-                                        .align(Alignment.BottomEnd)
-                                        .padding(6.dp)
-                                        .size(32.dp)
-                                        .background(Color(0xDD1E40AF), RoundedCornerShape(999.dp))
-                                ) {
-                                    Icon(Icons.Rounded.RotateRight, contentDescription = "Rotate 90°", tint = Color.White, modifier = Modifier.size(18.dp))
-                                }
-                                IconButton(
-                                    onClick = { attachedPhotoUri = null },
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(6.dp)
-                                        .size(28.dp)
-                                        .background(Color(0xAA0F172A), RoundedCornerShape(999.dp))
-                                ) {
-                                    Icon(Icons.Rounded.Close, contentDescription = "Remove photo", tint = Color.White, modifier = Modifier.size(16.dp))
-                                }
-                            }
-                        }
 
                         // 5. Number of Days
                         Column {
@@ -375,31 +314,21 @@ Keep the language clear, practical, and directly usable in a real classroom.
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Button(
+                            AiGradientPrimaryButton(
+                                text = "Generate Lesson Plan",
                                 onClick = {
-                                    val prompt = buildVisualLessonPlanPrompt()
-                                    openChatGptWithImages(context, prompt, listOfNotNull(attachedPhotoUri))
+                                    if (!canGenerate) {
+                                        Toast.makeText(context, "Please enter a chapter name or attach a textbook photo", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        val prompt = buildVisualLessonPlanPrompt()
+                                        openChatGptWithImages(context, prompt, listOfNotNull(attachedPhotoUri))
+                                    }
                                 },
-                                enabled = canGenerate,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(52.dp),
-                                shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = GenesisColors.Primary)
-                            ) {
-                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "Generate Lesson Plan",
-                                    color = Color.White,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 13.5.sp,
-                                    maxLines = 1
-                                )
-                            }
+                                modifier = Modifier.weight(1f)
+                            )
                             AiProviderDropdownButton()
                         }
 

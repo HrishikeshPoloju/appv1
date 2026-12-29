@@ -692,185 +692,37 @@ fun AiHomeworkBuddyScreen(
 
                         HorizontalDivider(color = GenesisColors.Border)
 
-                        // Step 3: Chapter/Topic + Doubt Input + Voice + Photo
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "3. Your Doubt / Question",
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = GenesisColors.TextPrimary
-                                )
-                                VoiceCaptureChipButton(
-                                    label = "Speak Doubt",
-                                    promptHint = "Speak your $selectedSubject doubt clearly...",
-                                    isAcademicText = true,
-                                    onResultText = { spoken ->
-                                        doubtText = mergeVoiceText(doubtText, spoken)
-                                    }
-                                )
-                            }
-
-                            OutlinedTextField(
-                                value = doubtText,
-                                onValueChange = { doubtText = it },
-                                placeholder = {
-                                    Text(
-                                        text = "Type or speak your question clearly...\ne.g., Why does ice float on water?",
-                                        fontSize = 13.sp,
-                                        color = GenesisColors.TextSecondary,
-                                        lineHeight = 19.sp
-                                    )
-                                },
-                                minLines = 3,
-                                maxLines = 6,
-                                shape = RoundedCornerShape(14.dp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = brand.primary,
-                                    unfocusedBorderColor = GenesisColors.Border,
-                                    focusedContainerColor = Color.White,
-                                    unfocusedContainerColor = Color(0xFFFAFCFF)
-                                ),
-                                trailingIcon = {
-                                    if (doubtText.isNotEmpty()) {
-                                        IconButton(onClick = { doubtText = "" }) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Close,
-                                                contentDescription = "Clear doubt",
-                                                tint = GenesisColors.TextSecondary,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-
-                            // Quick sample doubts for selected subject
-                            Text(
-                                text = "Quick pick for $selectedSubject:",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = GenesisColors.TextSecondary
-                            )
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(7.dp)
-                            ) {
-                                sampleDoubtsForSubject(selectedSubject).forEach { sample ->
-                                    val isPicked = doubtText.equals(sample, ignoreCase = true)
-                                    Surface(
-                                        color = if (isPicked) Color(0xFFEDE9FE) else Color(0xFFF1F5F9),
-                                        shape = RoundedCornerShape(10.dp),
-                                        border = BorderStroke(
-                                            1.dp,
-                                            if (isPicked) Color(0xFF7C3AED) else Color(0xFFE2E8F0)
-                                        ),
-                                        modifier = Modifier.clickable { doubtText = sample }
-                                    ) {
-                                        Text(
-                                            text = sample,
-                                            fontSize = 11.sp,
-                                            fontWeight = if (isPicked) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (isPicked) Color(0xFF5B21B6) else GenesisColors.TextPrimary,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                        )
-                                    }
-                                }
-                            }
-
-                            // Question Photo Row
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 2.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                OutlinedButton(
-                                    onClick = { cameraLauncher.launch() },
-                                    shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(1.dp, brand.primary.copy(alpha = 0.45f)),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        containerColor = Color(0xFFF8FAFF),
-                                        contentColor = brand.primary
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(42.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.PhotoCamera,
-                                        contentDescription = "Camera",
-                                        tint = brand.primary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "Snap Question",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = brand.primary
-                                    )
-                                }
-
-                                OutlinedButton(
-                                    onClick = { galleryLauncher.launch("image/*") },
-                                    shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(1.dp, brand.primary.copy(alpha = 0.45f)),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        containerColor = Color(0xFFF8FAFF),
-                                        contentColor = brand.primary
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(42.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.PhotoLibrary,
-                                        contentDescription = "Gallery",
-                                        tint = brand.primary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "From Gallery",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = brand.primary
-                                    )
-                                }
-                            }
-
-                            if (hasPhoto) {
-                                MultiPhotoPreviewStrip(
-                                    imageUris = selectedImageUris,
-                                    capturedBitmaps = capturedBitmaps,
-                                    subtitle = "All selected photos will be shared directly to AI • Tap ↻ to rotate",
-                                    accentColor = GenesisColors.Success,
-                                    onRemoveUri = { uri -> selectedImageUris = selectedImageUris - uri },
-                                    onRemoveBitmap = { idx ->
-                                        capturedBitmaps = capturedBitmaps.filterIndexed { i, _ -> i != idx }
-                                    },
-                                    onRotateUri = { idx, uri ->
-                                        val rotated = rotateImageUri90(context, uri)
-                                        selectedImageUris = selectedImageUris.mapIndexed { i, u -> if (i == idx) rotated else u }
-                                    },
-                                    onRotateBitmap = { idx ->
-                                        capturedBitmaps = capturedBitmaps.mapIndexed { i, b -> if (i == idx) rotateBitmap90(b) else b }
-                                    },
-                                    onClearAll = {
-                                        selectedImageUris = emptyList()
-                                        capturedBitmaps = emptyList()
-                                    }
-                                )
-                            }
-                        }
+                        // Step 3: Snap Photo or Ask Your Doubt (Modern Photo-First + Voice Input Card)
+                        AiSnapPhotoAndInputCard(
+                            sectionTitle = "3. Snap Photo or Ask Your Doubt",
+                            textValue = doubtText,
+                            onTextValueChange = { doubtText = it },
+                            placeholderText = "Type your question or tap mic to speak...",
+                            voicePromptHint = "Speak your $selectedSubject doubt clearly...",
+                            onCameraClick = { cameraLauncher.launch() },
+                            onGalleryClick = { galleryLauncher.launch("image/*") },
+                            imageUris = selectedImageUris,
+                            capturedBitmaps = capturedBitmaps,
+                            photoPreviewSubtitle = "All selected photos will be shared directly to AI • Tap ↻ to rotate",
+                            onRemoveUri = { uri -> selectedImageUris = selectedImageUris - uri },
+                            onRemoveBitmap = { idx ->
+                                capturedBitmaps = capturedBitmaps.filterIndexed { i, _ -> i != idx }
+                            },
+                            onRotateUri = { idx, uri ->
+                                val rotated = rotateImageUri90(context, uri)
+                                selectedImageUris = selectedImageUris.mapIndexed { i, u -> if (i == idx) rotated else u }
+                            },
+                            onRotateBitmap = { idx ->
+                                capturedBitmaps = capturedBitmaps.mapIndexed { i, b -> if (i == idx) rotateBitmap90(b) else b }
+                            },
+                            onClearAllPhotos = {
+                                selectedImageUris = emptyList()
+                                capturedBitmaps = emptyList()
+                            },
+                            quickChipsLabel = "Quick pick for $selectedSubject:",
+                            quickChips = sampleDoubtsForSubject(selectedSubject),
+                            onQuickChipClick = { sample -> doubtText = sample }
+                        )
                     }
                 }
             }
@@ -1186,45 +1038,16 @@ fun AiHomeworkBuddyScreen(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                val activeAi by selectedAiProviderState
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Button(
+                    AiGradientPrimaryButton(
+                        text = "Ask AI Tutor",
                         onClick = { launchChatGptWithDoubt() },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = brand.primary,
-                            contentColor = Color.White
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(52.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Ask AI Tutor (${activeAi.displayName})",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            maxLines = 1
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Icon(
-                            imageVector = Icons.Rounded.NorthEast,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(15.dp)
-                        )
-                    }
+                        modifier = Modifier.weight(1f)
+                    )
                     AiProviderDropdownButton()
                 }
 
