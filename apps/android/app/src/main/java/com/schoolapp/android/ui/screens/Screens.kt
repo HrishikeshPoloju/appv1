@@ -1787,7 +1787,7 @@ private fun ShortcutTilesGrid(
         ShortcutTileData("Digital ID", Icons.Rounded.Badge, GenesisColors.Teal, Color.Transparent, iconRes = R.drawable.ic_student_digital_id),
         ShortcutTileData("Calendar", Icons.Rounded.CalendarMonth, GenesisColors.Teal, Color.Transparent, iconRes = R.drawable.ic_student_calendar),
         ShortcutTileData("Ask AI Tutor", Icons.Rounded.AutoAwesome, GenesisColors.Primary, Color.Transparent, iconRes = R.drawable.ic_student_ask_ai),
-        ShortcutTileData("Study Arena", Icons.Rounded.Timer, Color(0xFFD97706), Color(0xFFFEF3C7), badgeText = "Board")
+        ShortcutTileData("Study Arena", Icons.Rounded.Timer, Color(0xFFD97706), Color.Transparent, iconRes = R.drawable.ic_student_arena, badgeText = "Board")
     )
 
     Column(
