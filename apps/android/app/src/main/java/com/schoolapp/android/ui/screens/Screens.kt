@@ -93,6 +93,7 @@ private enum class HomeSubRoute {
     STAFF_HR,
     FEE_STRUCTURE,
     FEE_REMINDER,
+    ADMIN_ADMISSIONS,
     MARKS_AUTOMATION,
     PROUD_PARENT_QR,
     CLASS_YEAR_MANAGER,
@@ -671,6 +672,15 @@ fun HomeScreen(
                 subRoute = HomeSubRoute.FEED
             }
         }
+        HomeSubRoute.ADMIN_ADMISSIONS -> {
+            if (currentRole == AppRole.ADMIN) {
+                AdmissionReferralScreen(
+                    onBack = { subRoute = HomeSubRoute.FEED }
+                )
+            } else {
+                subRoute = HomeSubRoute.FEED
+            }
+        }
         HomeSubRoute.FEED -> {
             if (showSiblingsPopup && !isSiblingsFormSubmitted && currentRole != AppRole.ADMIN && currentRole != AppRole.TEACHER) {
                 SiblingsCaptureDialog(onDismiss = {
@@ -889,6 +899,7 @@ fun HomeScreen(
                                     "Fee Structure" -> subRoute = HomeSubRoute.FEE_STRUCTURE
                                     "Fee Reminder" -> subRoute = HomeSubRoute.FEE_REMINDER
                                     "Calendar" -> subRoute = HomeSubRoute.CALENDAR
+                                    "Admissions" -> subRoute = HomeSubRoute.ADMIN_ADMISSIONS
                                     "Programs & Banners" -> subRoute = HomeSubRoute.PROGRAM_BANNERS
                                 }
                             }
@@ -1575,7 +1586,8 @@ private fun AdminShortcutTilesGrid(
         ShortcutTileData("Sibling Leads", Icons.Rounded.FamilyRestroom, GenesisColors.Primary, Color.Transparent, iconRes = R.drawable.ic_admin_sibling_leads),
         ShortcutTileData("Fee Structure", Icons.Rounded.CurrencyRupee, GenesisColors.Primary, Color.Transparent, iconRes = R.drawable.ic_admin_fee_structure),
         ShortcutTileData("Fee Reminder", Icons.Rounded.NotificationsActive, GenesisColors.Primary, Color.Transparent, iconRes = R.drawable.ic_admin_fee_reminder),
-        ShortcutTileData("Calendar", Icons.Rounded.EventNote, GenesisColors.Teal, Color.Transparent, iconRes = R.drawable.ic_admin_calendar)
+        ShortcutTileData("Calendar", Icons.Rounded.EventNote, GenesisColors.Teal, Color.Transparent, iconRes = R.drawable.ic_admin_calendar),
+        ShortcutTileData("Admissions", Icons.Rounded.PersonAdd, GenesisColors.Success, Color(0xFFDCFCE7), badgeText = "Leads")
     )
     ShortcutTileGridContent(tiles = tiles, onShortcutClick = onShortcutClick, cleanSimpleStyle = true)
 }

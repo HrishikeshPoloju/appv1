@@ -14,6 +14,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -80,7 +81,7 @@ fun AdmissionReferralScreen(
             .background(GenesisColors.Background)
     ) {
         SubScreenTopBar(
-            title = if (isAdmin) "Admission Referral Drive" else "Admission Referral",
+            title = if (isAdmin) "Admissions & Referral Leads" else "Admission Referral",
             onBack = onBack
         )
 
@@ -193,11 +194,249 @@ private fun AdminAdmissionReferralContent(
         if (uri != null) savePickedBrochure(uri, "application/pdf", "pdf", "School_Admissions_Brochure.pdf")
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
+    var activeAdminTab by remember { mutableIntStateOf(0) } // 0 = Student Leads, 1 = Drive Settings
+    var sourceFilter by remember { mutableIntStateOf(0) } // 0 = All, 1 = From Banner, 2 = From Form
+
+    val bannerLeadsCount = remember(submissions) {
+        submissions.count { it.notes.contains("Banner", ignoreCase = true) }
+    }
+    val formLeadsCount = submissions.size - bannerLeadsCount
+    val filteredSubmissions = remember(submissions, sourceFilter) {
+        when (sourceFilter) {
+            1 -> submissions.filter { it.notes.contains("Banner", ignoreCase = true) }
+            2 -> submissions.filter { !it.notes.contains("Banner", ignoreCase = true) }
+            else -> submissions
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Segmented Tab Switcher: Student Leads (Default) | Drive Settings
+        Surface(
+            color = Color(0xFFF1F5F9),
+            shape = RoundedCornerShape(999.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+        ) {
+            Row(modifier = Modifier.padding(4.dp)) {
+                listOf("Student Leads (${submissions.size})", "Drive Settings").forEachIndexed { idx, label ->
+                    val sel = activeAdminTab == idx
+                    Surface(
+                        color = if (sel) GenesisColors.Primary else Color.Transparent,
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { activeAdminTab = idx }
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (sel) Color.White else GenesisColors.TextSecondary,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(vertical = 9.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        if (activeAdminTab == 0) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // 3-Card Summary KPI Strip (Total | From Banner | From Form)
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(
+                            Triple("Total Leads", submissions.size.toString(), Color(0xFF1E3A8A)),
+                            Triple("From Banner", bannerLeadsCount.toString(), Color(0xFF2563EB)),
+                            Triple("From Form", formLeadsCount.toString(), Color(0xFF059669))
+                        ).forEach { (lbl, cnt, col) ->
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = Color.White),
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, GenesisColors.Border),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text(cnt, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = col)
+                                    Text(lbl, fontSize = 10.5.sp, color = GenesisColors.TextSecondary, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Filter Pills: All | From Banner | From Form
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf("All (${submissions.size})", "Banner ($bannerLeadsCount)", "Form ($formLeadsCount)").forEachIndexed { idx, txt ->
+                            val sel = sourceFilter == idx
+                            Surface(
+                                color = if (sel) Color(0xFFDBEAFE) else Color.White,
+                                shape = RoundedCornerShape(999.dp),
+                                border = BorderStroke(1.dp, if (sel) GenesisColors.Primary else Color(0xFFCBD5E1)),
+                                modifier = Modifier.clickable { sourceFilter = idx }
+                            ) {
+                                Text(
+                                    text = txt,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (sel) GenesisColors.Primary else GenesisColors.TextPrimary,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (filteredSubmissions.isEmpty()) {
+                    item {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.dp, GenesisColors.Border),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Icon(Icons.Rounded.PersonAdd, contentDescription = null, tint = Color(0xFF94A3B8), modifier = Modifier.size(40.dp))
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text("No Admission Leads Yet", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = GenesisColors.TextPrimary)
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    "Student details submitted by parents through the Admissions Open Banner or Admission Referral Form will appear right here.",
+                                    fontSize = 12.sp,
+                                    color = GenesisColors.TextSecondary,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    items(filteredSubmissions, key = { it.id }) { sub ->
+                        val isBannerLead = sub.notes.contains("Banner", ignoreCase = true)
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = sub.childName.ifBlank { "Prospective Student" },
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 15.sp,
+                                        color = GenesisColors.TextPrimary,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Surface(
+                                        color = if (isBannerLead) Color(0xFFDBEAFE) else Color(0xFFDCFCE7),
+                                        shape = RoundedCornerShape(999.dp)
+                                    ) {
+                                        Text(
+                                            text = if (isBannerLead) "Banner Lead" else "Form Lead",
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isBannerLead) Color(0xFF1D4ED8) else Color(0xFF047857),
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "Target Class: ${sub.targetClass.ifBlank { "General Admission" }}",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = GenesisColors.Primary
+                                )
+                                Text(
+                                    text = "Parent: ${sub.friendParentName} • ${sub.phone}",
+                                    fontSize = 12.5.sp,
+                                    color = GenesisColors.TextPrimary
+                                )
+                                if (sub.referredByStudent.isNotBlank()) {
+                                    Text(
+                                        text = "Referred by: ${sub.referredByStudent}",
+                                        fontSize = 11.5.sp,
+                                        color = GenesisColors.TextSecondary
+                                    )
+                                }
+                                if (sub.notes.isNotBlank()) {
+                                    Text(
+                                        text = sub.notes,
+                                        fontSize = 11.5.sp,
+                                        color = GenesisColors.TextSecondary
+                                    )
+                                }
+                                if (sub.phone.isNotBlank()) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${sub.phone}")))
+                                            },
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(1.dp, GenesisColors.Primary),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                            modifier = Modifier.weight(1f).height(38.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Phone, contentDescription = "Call", tint = GenesisColors.Primary, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Call Parent", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = GenesisColors.Primary)
+                                        }
+                                        Button(
+                                            onClick = {
+                                                val cleanPhone = sub.phone.filter { it.isDigit() }.let { if (it.length == 10) "91$it" else it }
+                                                val msg = Uri.encode("Hello ${sub.friendParentName}, thank you for your admission enquiry for ${sub.childName} (${sub.targetClass}). We would love to assist you!")
+                                                val waIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$cleanPhone?text=$msg"))
+                                                runCatching { context.startActivity(waIntent) }
+                                            },
+                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A)),
+                                            shape = RoundedCornerShape(10.dp),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                            modifier = Modifier.weight(1f).height(38.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Share, contentDescription = "WhatsApp", tint = Color.White, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("WhatsApp", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
         // Status Banner
         item {
             Card(
@@ -395,85 +634,6 @@ private fun AdminAdmissionReferralContent(
                 }
             }
         }
-
-        // Submitted Referrals List
-        item {
-            Text(
-                text = "Parent Referrals Received (${submissions.size})",
-                fontWeight = FontWeight.Bold,
-                fontSize = 15.sp,
-                color = GenesisColors.TextPrimary
-            )
-        }
-
-        if (submissions.isEmpty()) {
-            item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, GenesisColors.Border),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "No parent admission referrals submitted yet.",
-                        fontSize = 13.sp,
-                        color = GenesisColors.TextSecondary,
-                        modifier = Modifier.padding(16.dp)
-                    )
-                }
-            }
-        } else {
-            items(submissions, key = { it.id }) { sub ->
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, GenesisColors.Border),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "${sub.childName} • ${sub.targetClass}",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp,
-                                color = GenesisColors.TextPrimary
-                            )
-                            Text(
-                                text = "Parent: ${sub.friendParentName} • ${sub.phone}",
-                                fontSize = 12.sp,
-                                color = GenesisColors.TextSecondary
-                            )
-                            Text(
-                                text = "Referred by: ${sub.referredByStudent}",
-                                fontSize = 11.sp,
-                                color = GenesisColors.Primary,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            if (sub.notes.isNotBlank()) {
-                                Text(
-                                    text = sub.notes,
-                                    fontSize = 11.sp,
-                                    color = GenesisColors.TextSecondary
-                                )
-                            }
-                        }
-                        if (sub.phone.isNotBlank()) {
-                            IconButton(
-                                onClick = {
-                                    context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${sub.phone}")))
-                                }
-                            ) {
-                                Icon(Icons.Rounded.Phone, contentDescription = "Call", tint = GenesisColors.Primary)
-                            }
-                        }
-                    }
-                }
             }
         }
     }
