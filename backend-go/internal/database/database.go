@@ -612,6 +612,24 @@ func (db *DB) InitSchema(ctx context.Context) error {
 		updated_at timestamptz NOT NULL DEFAULT now()
 	);
 
+	CREATE TABLE IF NOT EXISTS student_fee_records (
+		id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+		school_id uuid NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+		student_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		academic_year text NOT NULL DEFAULT '2026-27',
+		term_name text NOT NULL DEFAULT 'Term 1',
+		total_amount integer NOT NULL DEFAULT 0,
+		paid_amount integer NOT NULL DEFAULT 0,
+		status varchar(20) NOT NULL DEFAULT 'UNPAID',
+		payment_mode varchar(32) NOT NULL DEFAULT '',
+		receipt_no text NOT NULL DEFAULT '',
+		notes text NOT NULL DEFAULT '',
+		updated_by text NOT NULL DEFAULT '',
+		updated_at timestamptz NOT NULL DEFAULT now(),
+		UNIQUE (school_id, student_id, academic_year, term_name)
+	);
+	CREATE INDEX IF NOT EXISTS student_fee_records_school_student_idx ON student_fee_records(school_id, student_id);
+
 	CREATE TABLE IF NOT EXISTS staff_attendance (
 		id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
 		school_id uuid NOT NULL REFERENCES schools(id) ON DELETE CASCADE,

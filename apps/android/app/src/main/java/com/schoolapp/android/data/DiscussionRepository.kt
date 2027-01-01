@@ -598,6 +598,28 @@ data class FeeStructureItem(
     val annualTotal: Int get() = termTotal * termsCount.coerceAtLeast(1)
 }
 
+data class StudentFeeLedgerItem(
+    val studentId: String,
+    val fullName: String = "",
+    val rollNo: String = "",
+    val studentCode: String = "",
+    val className: String = "",
+    val section: String = "",
+    val parentPhone: String = "",
+    val academicYear: String = "2026-27",
+    val termName: String = "Term 1",
+    val totalAmount: Int = 0,
+    val paidAmount: Int = 0,
+    val status: String = "UNPAID", // PAID, PARTIAL, UNPAID
+    val paymentMode: String = "",
+    val receiptNo: String = "",
+    val notes: String = "",
+    val updatedBy: String = "",
+    val updatedAt: String = ""
+) {
+    val balanceAmount: Int get() = (totalAmount - paidAmount).coerceAtLeast(0)
+}
+
 data class SchoolIntelligenceSnapshot(
     val activeStudents: Int = 0,
     val absentTodayCount: Int = 0,
@@ -1984,6 +2006,199 @@ object DiscussionRepository {
 
     private val _feeStructures = MutableStateFlow<List<FeeStructureItem>>(emptyList())
     val feeStructuresFlow: StateFlow<List<FeeStructureItem>> = _feeStructures.asStateFlow()
+
+    private val _studentFeeLedger = MutableStateFlow<List<StudentFeeLedgerItem>>(emptyList())
+    val studentFeeLedgerFlow: StateFlow<List<StudentFeeLedgerItem>> = _studentFeeLedger.asStateFlow()
+
+    private val _activeStudentFeeStatus = MutableStateFlow<List<StudentFeeLedgerItem>>(emptyList())
+    val activeStudentFeeStatusFlow: StateFlow<List<StudentFeeLedgerItem>> = _activeStudentFeeStatus.asStateFlow()
+
+    fun fetchClassFeeLedger(
+        classId: String,
+        termName: String = "Term 1",
+        academicYear: String = "2026-27",
+        scope: CoroutineScope = ioScope,
+        onComplete: (Boolean) -> Unit = {}
+    ) {
+        scope.launch(Dispatchers.IO) {
+            try {
+                val encClass = java.net.URLEncoder.encode(classId, "UTF-8")
+                val encTerm = java.net.URLEncoder.encode(termName, "UTF-8")
+                val encYear = java.net.URLEncoder.encode(academicYear, "UTF-8")
+                val url = URL("$BASE_URL/fees/ledger?class_id=$encClass&term=$encTerm&academic_year=$encYear")
+                val conn = openSchoolHttpConnection(url).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                }
+                val code = conn.responseCode
+                val body = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                    ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                conn.disconnect()
+                val json = runCatching { JSONObject(body) }.getOrNull()
+                val arr = json?.optJSONObject("data")?.optJSONArray("records")
+                if (code in 200..299 && arr != null) {
+                    val parsed = mutableListOf<StudentFeeLedgerItem>()
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        parsed.add(
+                            StudentFeeLedgerItem(
+                                studentId = obj.optString("student_id"),
+                                fullName = obj.optString("full_name"),
+                                rollNo = obj.optString("roll_no"),
+                                studentCode = obj.optString("student_code"),
+                                className = obj.optString("class_name"),
+                                section = obj.optString("section"),
+                                parentPhone = obj.optString("parent_phone"),
+                                academicYear = obj.optString("academic_year", academicYear),
+                                termName = obj.optString("term_name", termName),
+                                totalAmount = obj.optInt("total_amount", 0),
+                                paidAmount = obj.optInt("paid_amount", 0),
+                                status = obj.optString("status", "UNPAID").uppercase(),
+                                paymentMode = obj.optString("payment_mode"),
+                                receiptNo = obj.optString("receipt_no"),
+                                notes = obj.optString("notes"),
+                                updatedBy = obj.optString("updated_by"),
+                                updatedAt = obj.optString("updated_at")
+                            )
+                        )
+                    }
+                    _studentFeeLedger.value = parsed
+                    withContext(Dispatchers.Main) { onComplete(true) }
+                } else {
+                    withContext(Dispatchers.Main) { onComplete(false) }
+                }
+            } catch (_: Exception) {
+                withContext(Dispatchers.Main) { onComplete(false) }
+            }
+        }
+    }
+
+    fun markStudentFeeStatus(
+        studentId: String,
+        termName: String,
+        academicYear: String = "2026-27",
+        totalAmount: Int,
+        paidAmount: Int,
+        status: String,
+        paymentMode: String,
+        notes: String = "",
+        updatedBy: String = "School Office",
+        scope: CoroutineScope = ioScope,
+        onResult: (Boolean, String) -> Unit = { _, _ -> }
+    ) {
+        // Optimistic UI update
+        _studentFeeLedger.value = _studentFeeLedger.value.map { item ->
+            if (item.studentId == studentId && item.termName == termName) {
+                item.copy(
+                    totalAmount = if (totalAmount > 0) totalAmount else item.totalAmount,
+                    paidAmount = if (status == "UNPAID") 0 else paidAmount,
+                    status = status.uppercase(),
+                    paymentMode = if (status == "UNPAID") "" else paymentMode,
+                    notes = notes,
+                    updatedBy = updatedBy
+                )
+            } else item
+        }
+        scope.launch(Dispatchers.IO) {
+            try {
+                val url = URL("$BASE_URL/fees/ledger/mark")
+                val conn = openSchoolHttpConnection(url).apply {
+                    requestMethod = "POST"
+                    doOutput = true
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                    setRequestProperty("Content-Type", "application/json")
+                }
+                val payload = JSONObject().apply {
+                    put("student_id", studentId)
+                    put("academic_year", academicYear)
+                    put("term_name", termName)
+                    put("total_amount", totalAmount)
+                    put("paid_amount", paidAmount)
+                    put("status", status.uppercase())
+                    put("payment_mode", paymentMode)
+                    put("notes", notes)
+                    put("updated_by", updatedBy)
+                }
+                OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
+                val code = conn.responseCode
+                val body = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                    ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                conn.disconnect()
+                val json = runCatching { JSONObject(body) }.getOrNull()
+                if (code in 200..299 && json?.optBoolean("success") == true) {
+                    val data = json.optJSONObject("data")
+                    val receiptNo = data?.optString("receipt_no").orEmpty()
+                    if (receiptNo.isNotBlank()) {
+                        _studentFeeLedger.value = _studentFeeLedger.value.map { item ->
+                            if (item.studentId == studentId && item.termName == termName) {
+                                item.copy(receiptNo = receiptNo)
+                            } else item
+                        }
+                    }
+                    withContext(Dispatchers.Main) {
+                        onResult(true, json.optString("message", "Fee status updated"))
+                    }
+                } else {
+                    withContext(Dispatchers.Main) {
+                        onResult(false, json?.optString("error").orEmpty().ifBlank { "Failed to update fee status" })
+                    }
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    onResult(false, e.localizedMessage ?: "Network error")
+                }
+            }
+        }
+    }
+
+    fun fetchStudentFeeStatus(
+        studentId: String,
+        scope: CoroutineScope = ioScope
+    ) {
+        if (studentId.isBlank()) return
+        scope.launch(Dispatchers.IO) {
+            try {
+                val url = URL("$BASE_URL/students/${java.net.URLEncoder.encode(studentId, "UTF-8")}/fee-status")
+                val conn = openSchoolHttpConnection(url).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 7000
+                    readTimeout = 7000
+                }
+                val code = conn.responseCode
+                val body = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                    ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                conn.disconnect()
+                val json = runCatching { JSONObject(body) }.getOrNull()
+                val arr = json?.optJSONObject("data")?.optJSONArray("records")
+                if (code in 200..299 && arr != null) {
+                    val parsed = mutableListOf<StudentFeeLedgerItem>()
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        parsed.add(
+                            StudentFeeLedgerItem(
+                                studentId = obj.optString("student_id", studentId),
+                                academicYear = obj.optString("academic_year", "2026-27"),
+                                termName = obj.optString("term_name", "Term 1"),
+                                totalAmount = obj.optInt("total_amount", 0),
+                                paidAmount = obj.optInt("paid_amount", 0),
+                                status = obj.optString("status", "UNPAID").uppercase(),
+                                paymentMode = obj.optString("payment_mode"),
+                                receiptNo = obj.optString("receipt_no"),
+                                notes = obj.optString("notes"),
+                                updatedBy = obj.optString("updated_by"),
+                                updatedAt = obj.optString("updated_at")
+                            )
+                        )
+                    }
+                    _activeStudentFeeStatus.value = parsed
+                }
+            } catch (_: Exception) {
+                // Keep existing state on transient error
+            }
+        }
+    }
 
     // Mistake Analysis
     private val initialMistakes = listOf(

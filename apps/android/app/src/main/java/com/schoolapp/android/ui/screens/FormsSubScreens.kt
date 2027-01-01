@@ -338,11 +338,15 @@ fun FeeDetailsScreen(
     val currentRole by DiscussionRepository.currentRole.collectAsState()
     val activeSchool by DiscussionRepository.activeSchool.collectAsState()
     val feeStructures by DiscussionRepository.feeStructuresFlow.collectAsState()
+    val studentFeeRecords by DiscussionRepository.activeStudentFeeStatusFlow.collectAsState()
     val availableClasses by DiscussionRepository.availableClassesFlow.collectAsState()
     val isAdmin = currentRole == AppRole.ADMIN
 
-    LaunchedEffect(activeSchool.id) {
+    LaunchedEffect(activeSchool.id, student.id) {
         DiscussionRepository.fetchFeeStructuresFromBackend(coroutineScope, forceRefresh = true)
+        if (!isAdmin && student.id.isNotBlank()) {
+            DiscussionRepository.fetchStudentFeeStatus(student.id, coroutineScope)
+        }
     }
 
     var editingItem by remember { mutableStateOf<FeeStructureItem?>(null) }
@@ -750,7 +754,15 @@ fun FeeDetailsScreen(
 
                 val defaultPeriods = listOf("June – September", "October – December", "January – March", "April – May")
                 (1..termsCount.coerceIn(1, 4)).forEach { termIdx ->
-                    val periodText = defaultPeriods.getOrElse(termIdx - 1) { "Term $termIdx" }
+                    val termLabel = "Term $termIdx"
+                    val periodText = defaultPeriods.getOrElse(termIdx - 1) { termLabel }
+                    val record = studentFeeRecords.firstOrNull { it.termName.equals(termLabel, ignoreCase = true) }
+                    val status = record?.status?.uppercase() ?: "UNPAID"
+                    val (badgeBg, badgeText) = when (status) {
+                        "PAID" -> Color(0xFFDCFCE7) to Color(0xFF15803D)
+                        "PARTIAL" -> Color(0xFFFEF3C7) to Color(0xFFB45309)
+                        else -> Color(0xFFFEE2E2) to Color(0xFFB91C1C)
+                    }
                     Card(
                         colors = CardDefaults.cardColors(containerColor = Color.White),
                         shape = RoundedCornerShape(14.dp),
@@ -759,24 +771,78 @@ fun FeeDetailsScreen(
                             .fillMaxWidth()
                             .padding(vertical = 5.dp)
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(16.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(16.dp)
                         ) {
-                            Column {
-                                Text("Term $termIdx", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = GenesisColors.TextPrimary)
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(periodText, fontSize = 13.sp, color = GenesisColors.TextSecondary)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(termLabel, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = GenesisColors.TextPrimary)
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Surface(color = badgeBg, shape = RoundedCornerShape(999.dp)) {
+                                            Text(
+                                                text = status,
+                                                color = badgeText,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontSize = 10.sp,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(periodText, fontSize = 13.sp, color = GenesisColors.TextSecondary)
+                                }
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(
+                                        text = "₹ %,d".format(termFee),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 16.sp,
+                                        color = GenesisColors.Primary
+                                    )
+                                    if (record != null && record.paidAmount > 0 && status == "PARTIAL") {
+                                        Text(
+                                            text = "Paid ₹ %,d".format(record.paidAmount),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color(0xFFB45309)
+                                        )
+                                    }
+                                }
                             }
-                            Text(
-                                text = "₹ %,d".format(termFee),
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp,
-                                color = GenesisColors.Primary
-                            )
+                            if (record != null && record.paidAmount > 0) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                OutlinedButton(
+                                    onClick = {
+                                        downloadAndOpenFeeReceiptPdf(
+                                            context = context,
+                                            student = student,
+                                            schoolName = activeSchool.name,
+                                            record = record.copy(totalAmount = if (record.totalAmount > 0) record.totalAmount else termFee)
+                                        )
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, Color(0xFF86EFAC)),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = Color(0xFFF0FDF4),
+                                        contentColor = Color(0xFF15803D)
+                                    )
+                                ) {
+                                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Download Official Receipt PDF (${record.paymentMode.ifBlank { "Verified" }})",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.5.sp
+                                    )
+                                }
+                            }
                         }
                     }
                 }

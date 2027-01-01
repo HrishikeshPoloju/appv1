@@ -41,6 +41,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import com.schoolapp.android.R
 import com.schoolapp.android.ui.theme.LocalSchoolBrand
 import androidx.compose.ui.text.input.KeyboardType
@@ -5181,6 +5182,7 @@ fun PrincipalExecutiveCommandCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AdminFeeReminderScreen(
     onBack: () -> Unit
@@ -5190,24 +5192,66 @@ fun AdminFeeReminderScreen(
     val coroutineScope = rememberCoroutineScope()
     val availableClasses by DiscussionRepository.availableClassesFlow.collectAsState()
     val activeStudent by DiscussionRepository.activeStudent.collectAsState()
+    val activeSchool by DiscussionRepository.activeSchool.collectAsState()
+    val ledger by DiscussionRepository.studentFeeLedgerFlow.collectAsState()
+
+    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Fee Status Tracker, 1 = Send Reminder
     var sentTargetAudience by remember { mutableStateOf<String?>(null) }
+    var prefillTargetSection by remember { mutableStateOf<String?>(null) }
+    var prefillTermLabel by remember { mutableStateOf<String?>(null) }
+    var prefillUnpaidOnly by remember { mutableStateOf(false) }
+
+    val classOptions = remember(availableClasses) {
+        availableClasses.ifEmpty {
+            listOf(SchoolClass(id = "class-8a", name = "Class 8 – Section A", className = "Class 8", section = "A"))
+        }
+    }
+    var selectedClass by remember(classOptions) { mutableStateOf(classOptions.first()) }
+    var classDropdownExpanded by remember { mutableStateOf(false) }
+    val terms = listOf("Term 1", "Term 2", "Term 3")
+    var selectedTerm by remember { mutableStateOf("Term 1") }
+    var statusFilter by remember { mutableStateOf("ALL") } // ALL, UNPAID, PARTIAL, PAID
+    var isLoadingLedger by remember { mutableStateOf(false) }
+    var editingStudent by remember { mutableStateOf<StudentFeeLedgerItem?>(null) }
+
+    LaunchedEffect(selectedClass.id, selectedTerm, activeSchool.id) {
+        isLoadingLedger = true
+        DiscussionRepository.fetchClassFeeLedger(
+            classId = selectedClass.id,
+            termName = selectedTerm,
+            scope = coroutineScope
+        ) {
+            isLoadingLedger = false
+        }
+    }
 
     if (sentTargetAudience != null) {
         FullScreenSubmissionSuccessDialog(
             topBarTitle = "Fee Payment Reminder",
             title = "Fee Reminder Sent!",
             subtitle = "Your fee payment reminder has been delivered to $sentTargetAudience.",
-            buttonText = "Back to Home",
+            buttonText = "Back to Fee Tracker",
             onAction = {
                 sentTargetAudience = null
-                onBack()
+                selectedTab = 0
             }
         )
-    } else {
+        return
+    }
+
+    if (selectedTab == 1) {
         TermFeeReminderNotificationDialog(
             availableClasses = availableClasses,
             authorName = activeStudent.fullName.ifBlank { "Principal's Office" },
-            onDismiss = onBack,
+            initialTargetSection = prefillTargetSection,
+            initialTermLabel = prefillTermLabel,
+            initialUnpaidOnly = prefillUnpaidOnly,
+            onDismiss = {
+                prefillTargetSection = null
+                prefillTermLabel = null
+                prefillUnpaidOnly = false
+                selectedTab = 0
+            },
             onSend = { title, message, targetAudience, expiresAtIso ->
                 DiscussionRepository.postAdminNotice(
                     title = title,
@@ -5218,9 +5262,471 @@ fun AdminFeeReminderScreen(
                     expiresAtIso = expiresAtIso,
                     scope = coroutineScope
                 )
+                prefillTargetSection = null
+                prefillTermLabel = null
+                prefillUnpaidOnly = false
                 sentTargetAudience = targetAudience
             }
         )
+        return
+    }
+
+    editingStudent?.let { item ->
+        var chosenStatus by remember(item) { mutableStateOf(if (item.status == "UNPAID") "PAID" else item.status) }
+        var chosenMode by remember(item) { mutableStateOf(item.paymentMode.ifBlank { "Cash" }) }
+        var paidAmountText by remember(item) {
+            mutableStateOf(
+                when {
+                    item.paidAmount > 0 -> item.paidAmount.toString()
+                    item.totalAmount > 0 -> item.totalAmount.toString()
+                    else -> ""
+                }
+            )
+        }
+        var notesText by remember(item) { mutableStateOf(item.notes) }
+
+        AlertDialog(
+            onDismissRequest = { editingStudent = null },
+            containerColor = Color.White,
+            title = {
+                Column {
+                    Text(item.fullName, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = GenesisColors.TextPrimary)
+                    Text(
+                        "${selectedClass.name} • $selectedTerm" + if (item.totalAmount > 0) " • Fee ₹%,d".format(item.totalAmount) else "",
+                        fontSize = 12.sp,
+                        color = GenesisColors.TextSecondary
+                    )
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Payment Status", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = GenesisColors.TextPrimary)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        listOf("PAID", "PARTIAL", "UNPAID").forEach { st ->
+                            val selected = chosenStatus == st
+                            val activeBg = when (st) {
+                                "PAID" -> Color(0xFF15803D)
+                                "PARTIAL" -> Color(0xFFD97706)
+                                else -> Color(0xFFDC2626)
+                            }
+                            Surface(
+                                color = if (selected) activeBg else Color(0xFFF1F5F9),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable {
+                                        chosenStatus = st
+                                        if (st == "PAID" && item.totalAmount > 0) {
+                                            paidAmountText = item.totalAmount.toString()
+                                        } else if (st == "UNPAID") {
+                                            paidAmountText = "0"
+                                        }
+                                    }
+                            ) {
+                                Text(
+                                    text = st,
+                                    color = if (selected) Color.White else GenesisColors.TextPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(vertical = 10.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    if (chosenStatus != "UNPAID") {
+                        Text("Received Via (School Office)", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = GenesisColors.TextPrimary)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            listOf("Cash", "School QR", "Bank").forEach { mode ->
+                                val selected = chosenMode.equals(mode, ignoreCase = true)
+                                Surface(
+                                    color = if (selected) GenesisColors.Primary else Color(0xFFF1F5F9),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable { chosenMode = mode }
+                                ) {
+                                    Text(
+                                        text = mode,
+                                        color = if (selected) Color.White else GenesisColors.TextPrimary,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 12.sp,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(vertical = 9.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = paidAmountText,
+                            onValueChange = { paidAmountText = it.filter { ch -> ch.isDigit() } },
+                            label = { Text("Amount Received (₹)") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = notesText,
+                        onValueChange = { notesText = it },
+                        label = { Text("Office Remark / Receipt Ref (Optional)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val paidVal = if (chosenStatus == "UNPAID") 0 else (paidAmountText.toIntOrNull() ?: item.totalAmount)
+                        val target = item
+                        editingStudent = null
+                        DiscussionRepository.markStudentFeeStatus(
+                            studentId = target.studentId,
+                            termName = selectedTerm,
+                            academicYear = target.academicYear,
+                            totalAmount = target.totalAmount,
+                            paidAmount = paidVal,
+                            status = chosenStatus,
+                            paymentMode = chosenMode,
+                            notes = notesText.trim(),
+                            updatedBy = activeStudent.fullName.ifBlank { "School Office" },
+                            scope = coroutineScope
+                        ) { ok, msg ->
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = GenesisColors.Primary, contentColor = Color.White)
+                ) {
+                    Text("Save Status", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingStudent = null }) {
+                    Text("Cancel", color = GenesisColors.TextSecondary)
+                }
+            }
+        )
+    }
+
+    val paidCount = ledger.count { it.status == "PAID" }
+    val partialCount = ledger.count { it.status == "PARTIAL" }
+    val unpaidList = ledger.filter { it.status != "PAID" }
+    val filteredLedger = when (statusFilter) {
+        "PAID" -> ledger.filter { it.status == "PAID" }
+        "PARTIAL" -> ledger.filter { it.status == "PARTIAL" }
+        "UNPAID" -> ledger.filter { it.status == "UNPAID" }
+        else -> ledger
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(GenesisColors.Background)
+    ) {
+        SubScreenTopBar(title = "Fee Tracker & Reminders", onBack = onBack)
+
+        // Top 2-Tab Switcher
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color.White)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Surface(
+                color = GenesisColors.Primary,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable { selectedTab = 0 }
+            ) {
+                Text(
+                    text = "Fee Status Tracker",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(vertical = 10.dp)
+                )
+            }
+            Surface(
+                color = Color(0xFFF1F5F9),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable {
+                        prefillTargetSection = selectedClass.name
+                        prefillTermLabel = "$selectedTerm Fee"
+                        prefillUnpaidOnly = false
+                        selectedTab = 1
+                    }
+            ) {
+                Text(
+                    text = "Broadcast Reminder",
+                    color = GenesisColors.TextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(vertical = 10.dp)
+                )
+            }
+        }
+        HorizontalDivider(color = GenesisColors.Border)
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp),
+            contentPadding = PaddingValues(top = 12.dp, bottom = 90.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Class & Term Selector Card
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, GenesisColors.Border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ExposedDropdownMenuBox(
+                            expanded = classDropdownExpanded,
+                            onExpandedChange = { classDropdownExpanded = !classDropdownExpanded }
+                        ) {
+                            OutlinedTextField(
+                                value = selectedClass.name,
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text("Select Class & Section") },
+                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = classDropdownExpanded) },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .menuAnchor()
+                            )
+                            ExposedDropdownMenu(
+                                expanded = classDropdownExpanded,
+                                onDismissRequest = { classDropdownExpanded = false }
+                            ) {
+                                classOptions.forEach { cls ->
+                                    DropdownMenuItem(
+                                        text = { Text(cls.name) },
+                                        onClick = {
+                                            selectedClass = cls
+                                            classDropdownExpanded = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            terms.forEach { term ->
+                                val active = selectedTerm == term
+                                Surface(
+                                    color = if (active) GenesisColors.LightBlue else Color(0xFFF8FAFC),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, if (active) GenesisColors.Primary else GenesisColors.Border),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable { selectedTerm = term }
+                                ) {
+                                    Text(
+                                        text = term,
+                                        color = if (active) GenesisColors.Primary else GenesisColors.TextSecondary,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.5.sp,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(vertical = 8.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        // Summary Stats & Filter Row
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            val chips = listOf(
+                                Triple("ALL", "All (${ledger.size})", GenesisColors.Primary),
+                                Triple("PAID", "Paid ($paidCount)", Color(0xFF15803D)),
+                                Triple("PARTIAL", "Partial ($partialCount)", Color(0xFFD97706)),
+                                Triple("UNPAID", "Unpaid (${ledger.count { it.status == "UNPAID" }})", Color(0xFFDC2626))
+                            )
+                            chips.forEach { (code, label, tint) ->
+                                val sel = statusFilter == code
+                                Surface(
+                                    color = if (sel) tint else Color(0xFFF1F5F9),
+                                    shape = RoundedCornerShape(999.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable { statusFilter = code }
+                                ) {
+                                    Text(
+                                        text = label,
+                                        color = if (sel) Color.White else tint,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        if (unpaidList.isNotEmpty()) {
+                            Button(
+                                onClick = {
+                                    prefillTargetSection = selectedClass.name
+                                    prefillTermLabel = "$selectedTerm Fee"
+                                    prefillUnpaidOnly = true
+                                    selectedTab = 1
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(44.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFFDC2626),
+                                    contentColor = Color.White
+                                )
+                            ) {
+                                Icon(Icons.Rounded.NotificationsActive, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Remind Unpaid Only (${unpaidList.size} Students)",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (isLoadingLedger) {
+                item {
+                    Box(modifier = Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = GenesisColors.Primary)
+                    }
+                }
+            } else if (filteredLedger.isEmpty()) {
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, GenesisColors.Border),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "No students match this filter in ${selectedClass.name}.",
+                            fontSize = 13.sp,
+                            color = GenesisColors.TextSecondary,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(24.dp)
+                        )
+                    }
+                }
+            } else {
+                items(filteredLedger, key = { it.studentId }) { item ->
+                    val (bg, fg) = when (item.status) {
+                        "PAID" -> Color(0xFFDCFCE7) to Color(0xFF15803D)
+                        "PARTIAL" -> Color(0xFFFEF3C7) to Color(0xFFB45309)
+                        else -> Color(0xFFFEE2E2) to Color(0xFFB91C1C)
+                    }
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, GenesisColors.Border),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = if (item.rollNo.isNotBlank()) "#${item.rollNo} ${item.fullName}" else item.fullName,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp,
+                                        color = GenesisColors.TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Surface(color = bg, shape = RoundedCornerShape(999.dp)) {
+                                        Text(
+                                            text = item.status,
+                                            color = fg,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 9.5.sp,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(3.dp))
+                                val detailLine = when (item.status) {
+                                    "PAID" -> "Paid ₹%,d • %s".format(item.paidAmount, item.paymentMode.ifBlank { "Office" })
+                                    "PARTIAL" -> "Paid ₹%,d / ₹%,d • Balance ₹%,d".format(item.paidAmount, item.totalAmount, item.balanceAmount)
+                                    else -> if (item.totalAmount > 0) "Pending ₹%,d ($selectedTerm)".format(item.totalAmount) else "$selectedTerm Pending"
+                                }
+                                Text(detailLine, fontSize = 12.sp, color = GenesisColors.TextSecondary)
+                            }
+
+                            if (item.status != "PAID" && item.parentPhone.isNotBlank()) {
+                                IconButton(
+                                    onClick = {
+                                        val digits = item.parentPhone.filter { it.isDigit() }.let { d ->
+                                            if (d.length == 10) "91$d" else d
+                                        }
+                                        val msg = "Namaste! Gentle fee reminder from ${activeSchool.name.ifBlank { "School Office" }} for ${item.fullName} (${selectedClass.name}) — $selectedTerm fee" +
+                                            (if (item.balanceAmount > 0) " of ₹%,d".format(item.balanceAmount) else "") +
+                                            " is pending. Please pay at the school office / official school QR and collect your digital receipt in the app. Thank you!"
+                                        val intent = android.content.Intent(
+                                            android.content.Intent.ACTION_VIEW,
+                                            android.net.Uri.parse("https://wa.me/$digits?text=${java.net.URLEncoder.encode(msg, "UTF-8")}")
+                                        )
+                                        runCatching { context.startActivity(intent) }
+                                            .onFailure { Toast.makeText(context, "WhatsApp not installed", Toast.LENGTH_SHORT).show() }
+                                    }
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Chat,
+                                        contentDescription = "WhatsApp Reminder",
+                                        tint = Color(0xFF16A34A),
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+
+                            OutlinedButton(
+                                onClick = { editingStudent = item },
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, GenesisColors.Primary),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = if (item.status == "PAID") "Edit" else "Mark Paid",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = GenesisColors.Primary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -5229,6 +5735,9 @@ fun AdminFeeReminderScreen(
 private fun TermFeeReminderNotificationDialog(
     availableClasses: List<SchoolClass>,
     authorName: String,
+    initialTargetSection: String? = null,
+    initialTermLabel: String? = null,
+    initialUnpaidOnly: Boolean = false,
     onDismiss: () -> Unit,
     onSend: (title: String, message: String, targetAudience: String, expiresAtIso: String) -> Unit
 ) {
@@ -5236,7 +5745,7 @@ private fun TermFeeReminderNotificationDialog(
     val dateFmt = remember { DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.US) }
 
     // 1. Target Audience Mode: Entire School, Specific Class, Specific Section
-    var audienceMode by remember { mutableStateOf("SCHOOL") } // SCHOOL, CLASS, SECTION
+    var audienceMode by remember { mutableStateOf(if (!initialTargetSection.isNullOrBlank()) "SECTION" else "SCHOOL") } // SCHOOL, CLASS, SECTION
     val distinctClassNames = remember(availableClasses) {
         availableClasses.map { it.name.substringBefore("–").substringBefore("-").trim() }
             .filter { it.isNotBlank() }
@@ -5244,13 +5753,15 @@ private fun TermFeeReminderNotificationDialog(
             .ifEmpty { listOf("Class 1", "Class 2", "Class 3", "Class 10") }
     }
     var selectedClassName by remember(distinctClassNames) { mutableStateOf(distinctClassNames.first()) }
-    var selectedSectionLabel by remember(availableClasses) {
-        mutableStateOf(availableClasses.firstOrNull()?.name ?: "Class 10 – Section A")
+    var selectedSectionLabel by remember(availableClasses, initialTargetSection) {
+        mutableStateOf(initialTargetSection?.ifBlank { null } ?: availableClasses.firstOrNull()?.name ?: "Class 10 – Section A")
     }
 
     // 2. Fee Term / Type
     val feeTypePresets = listOf("Term 1 Fee", "Term 2 Fee", "Term 3 Fee", "Annual Fee", "Exam Fee", "Custom")
-    var selectedFeeType by remember { mutableStateOf("Term 2 Fee") }
+    var selectedFeeType by remember {
+        mutableStateOf(initialTermLabel?.takeIf { it in feeTypePresets } ?: "Term 2 Fee")
+    }
     var customFeeLabel by remember { mutableStateOf("") }
 
     // 3. Optional Amount & Customizable Due Date
@@ -5269,12 +5780,17 @@ private fun TermFeeReminderNotificationDialog(
         else -> "Entire School"
     }
 
-    fun buildDefaultTitle(): String = "$resolvedFeeLabel Payment Reminder"
+    fun buildDefaultTitle(): String = if (initialUnpaidOnly) {
+        "$resolvedFeeLabel Pending Balance Reminder"
+    } else {
+        "$resolvedFeeLabel Payment Reminder"
+    }
     fun buildDefaultMessage(): String {
         val amountClause = amountText.trim().takeIf { it.isNotBlank() }?.let { " of ₹$it" } ?: ""
         val dueClause = dueDateText.trim().takeIf { it.isNotBlank() }?.let { " on or before $it" } ?: " at the earliest"
         val audienceClause = if (resolvedTarget == "Entire School") "" else " ($resolvedTarget)"
-        return "Dear Parents$audienceClause, this is a gentle reminder to pay the $resolvedFeeLabel$amountClause$dueClause. Please ignore this notice if already paid. Thank you — $authorName."
+        val unpaidPrefix = if (initialUnpaidOnly) "For parents with pending fee balance only: " else ""
+        return "${unpaidPrefix}Dear Parents$audienceClause, this is a gentle reminder to pay the $resolvedFeeLabel$amountClause$dueClause. Parents who have already paid can download their official receipt from the Fee Structure screen. Thank you — $authorName."
     }
 
     var titleText by remember { mutableStateOf(buildDefaultTitle()) }

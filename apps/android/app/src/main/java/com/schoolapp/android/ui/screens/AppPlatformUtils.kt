@@ -43,6 +43,7 @@ import androidx.compose.material3.*
 import androidx.compose.ui.window.Dialog
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import com.schoolapp.android.data.StudentFeeLedgerItem
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -1022,29 +1023,52 @@ fun downloadAndOpenClassNotePdf(context: Context, note: ClassNote, classNameLabe
     return result
 }
 
-fun downloadAndOpenFeeReceiptPdf(context: Context, student: StudentProfile) {
+fun downloadAndOpenFeeReceiptPdf(
+    context: Context,
+    student: StudentProfile,
+    schoolName: String = "School Official Portal",
+    record: StudentFeeLedgerItem? = null
+) {
+    val cleanSchool = schoolName.ifBlank { "Campusly School" }
+    val receiptNo = record?.receiptNo?.ifBlank { null } ?: "RCP-2026-${student.studentCode.ifBlank { "001" }}"
+    val termLabel = record?.termName?.ifBlank { null } ?: "Term 1"
+    val ayLabel = record?.academicYear?.ifBlank { null } ?: "2026-27"
+    val totalAmt = record?.totalAmount?.takeIf { it > 0 } ?: student.totalFeeInr
+    val paidAmt = record?.paidAmount?.takeIf { it > 0 } ?: totalAmt
+    val balanceAmt = (totalAmt - paidAmt).coerceAtLeast(0)
+    val statusText = record?.status?.ifBlank { "PAID" } ?: "PAID"
+    val modeText = record?.paymentMode?.ifBlank { "School Office" } ?: "School Office"
+
+    val bodyLines = mutableListOf(
+        "FEE RECEIPT DETAILS                                   AMOUNT (INR)",
+        "------------------------------------------------------------------",
+        "Term / Cycle                                          $termLabel",
+        "Total Term Fee                                        Rs. $totalAmt",
+        "Amount Received                                       Rs. $paidAmt"
+    )
+    if (balanceAmt > 0) {
+        bodyLines.add("Balance Remaining                                     Rs. $balanceAmt")
+    }
+    bodyLines.add("------------------------------------------------------------------")
+    bodyLines.add("Payment Status: $statusText   |   Mode: $modeText")
+    if (!record?.notes.isNullOrBlank()) {
+        bodyLines.add("Office Remarks: ${record?.notes}")
+    }
+    bodyLines.add("")
+    bodyLines.add("Issued by: $cleanSchool Accounts Office")
+    bodyLines.add("This is a computer-generated official school fee receipt.")
+
     val result = generateAndSaveSchoolPdf(
         context = context,
-        fileNameBase = "Genesis_Fee_Receipt_${student.studentCode}",
-        documentCategory = "Official Fee Payment Receipt • AY 2026-27",
-        documentTitle = "Fee Receipt #GSB-2026-${student.studentCode}",
+        fileNameBase = "Fee_Receipt_${student.studentCode.ifBlank { "Student" }}_${termLabel.replace(" ", "_")}",
+        documentCategory = "$cleanSchool • Official Fee Receipt • AY $ayLabel",
+        documentTitle = "Fee Receipt #$receiptNo",
         subtitleLine = "${student.fullName} (ID: ${student.studentCode})  •  ${student.classTitle}",
         metaLines = listOf(
-            "Parent Contact: ${student.parentPhone}   •   Status: PAID & VERIFIED",
-            "Residential Address: ${student.address}"
+            "Parent Contact: ${student.parentPhone}   •   Status: $statusText",
+            "Verified By: ${record?.updatedBy?.ifBlank { "School Office" } ?: "School Office"}"
         ),
-        bodyLines = listOf(
-            "FEE PARTICULARS                                       AMOUNT (INR)",
-            "------------------------------------------------------------------",
-            "1. Tuition Fee (Term 1)                               Rs. ${student.tuitionFeeInr}",
-            "2. Examination & Lab Assessment Fee                   Rs. ${student.examFeeInr}",
-            "3. Sports, Co-Curricular & Smart Class Fee            Rs. ${student.activityFeeInr}",
-            "------------------------------------------------------------------",
-            "TOTAL AMOUNT RECEIVED                                 Rs. ${student.totalFeeInr}",
-            "",
-            "Payment Mode: UPI / Digital School Portal",
-            "This is a computer-generated official school fee receipt."
-        )
+        bodyLines = bodyLines
     )
     if (result != null) {
         Toast.makeText(context, "Fee Receipt saved to Downloads/${result.fileName}", Toast.LENGTH_LONG).show()

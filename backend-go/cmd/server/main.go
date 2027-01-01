@@ -259,6 +259,11 @@ func main() {
 		api.Put("/api/v1/fee-structures/{feeId}", feeHandler.UpdateFeeStructure)
 		api.Delete("/api/v1/fee-structures/{feeId}", feeHandler.DeleteFeeStructure)
 
+		// Per-Student Fee Status Tracker (Risk-free office-marked Paid/Partial/Unpaid + Receipt data)
+		api.Get("/api/v1/fees/ledger", feeHandler.GetClassFeeLedger)
+		api.Post("/api/v1/fees/ledger/mark", feeHandler.MarkStudentFeeStatus)
+		api.Get("/api/v1/students/{studentId}/fee-status", feeHandler.GetStudentFeeStatus)
+
 		// School Programs & Home Banner Showcase (Courses, Sports, Clubs with expiry & 1-tap join)
 		api.Get("/api/v1/school/programs", programBannerHandler.ListPrograms)
 		api.Post("/api/v1/school/programs/{programId}/enroll", programBannerHandler.EnrollInProgram)
