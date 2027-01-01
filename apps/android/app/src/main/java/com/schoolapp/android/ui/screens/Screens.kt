@@ -951,6 +951,73 @@ fun HomeScreen(
                         )
                     }
                     AppRole.TEACHER -> {
+                        // Crisp pastel Teacher Hero Pill Header matching AI & Classroom Profile polish
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            shape = RoundedCornerShape(18.dp),
+                            border = BorderStroke(1.dp, GenesisColors.Border),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            listOf(Color(0xFFEFF6FF), Color(0xFFF0FDF4))
+                                        )
+                                    )
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .background(Color(0xFFDBEAFE), CircleShape)
+                                        .border(1.5.dp, Color(0xFF93C5FD), CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.School,
+                                        contentDescription = null,
+                                        tint = GenesisColors.Primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = activeStudent.fullName.ifBlank { "Faculty Desk" },
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = GenesisColors.TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${selectedClass.name} • Daily Teaching Tools",
+                                        fontSize = 11.5.sp,
+                                        color = GenesisColors.TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Surface(
+                                    color = Color(0xFFE0E7FF),
+                                    shape = RoundedCornerShape(999.dp)
+                                ) {
+                                    Text(
+                                        text = "TEACHER",
+                                        color = Color(0xFF3730A3),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
                         TeacherShortcutTilesGrid(
                             onShortcutClick = { label ->
                                 when (label) {
@@ -1479,14 +1546,21 @@ private fun PrincipalMorningBriefCard(
         colors = CardDefaults.cardColors(containerColor = Color.White),
         shape = RoundedCornerShape(18.dp),
         border = BorderStroke(1.dp, GenesisColors.Border),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp)
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(Color(0xFFFFFBEB), Color(0xFFEFF6FF))
+                        )
+                    )
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1494,13 +1568,14 @@ private fun PrincipalMorningBriefCard(
                     Box(
                         modifier = Modifier
                             .size(30.dp)
-                            .background(GenesisColors.LightBlue, RoundedCornerShape(8.dp)),
+                            .background(Color.White, RoundedCornerShape(9.dp))
+                            .border(1.dp, Color(0xFFFDE68A), RoundedCornerShape(9.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.WbSunny,
                             contentDescription = null,
-                            tint = GenesisColors.Primary,
+                            tint = Color(0xFFD97706),
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -1532,10 +1607,12 @@ private fun PrincipalMorningBriefCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            HorizontalDivider(color = GenesisColors.Border, thickness = 0.8.dp)
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 // 1. Pending Attendance (Classes whose roll call is NOT marked yet today)
@@ -5323,40 +5400,57 @@ private fun ServiceMenuCard(
     isSecondaryAccent: Boolean = false,
     onClick: () -> Unit
 ) {
-    val iconBg = if (isSecondaryAccent) Color(0xFFCCFBF1) else GenesisColors.LightBlue
+    val iconBg = if (isSecondaryAccent) Color(0xFFECFDF5) else Color(0xFFEFF6FF)
+    val iconBorder = if (isSecondaryAccent) Color(0xFFA7F3D0) else Color(0xFFBFDBFE)
     val iconFg = if (isSecondaryAccent) GenesisColors.Teal else GenesisColors.Primary
 
     Card(
-        colors = CardDefaults.cardColors(containerColor = GenesisColors.Surface),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
         shape = RoundedCornerShape(16.dp),
         border = BorderStroke(1.dp, GenesisColors.Border),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 6.dp)
+            .padding(vertical = 5.dp)
             .clickable { onClick() }
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(horizontal = 14.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
                     .size(44.dp)
-                    .background(iconBg, RoundedCornerShape(12.dp)),
+                    .background(iconBg, RoundedCornerShape(13.dp))
+                    .border(1.dp, iconBorder, RoundedCornerShape(13.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(icon, contentDescription = title, tint = iconFg, modifier = Modifier.size(22.dp))
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = GenesisColors.TextPrimary)
+                Text(title, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = GenesisColors.TextPrimary)
                 Spacer(modifier = Modifier.height(2.dp))
-                Text(subtitle, fontSize = 12.sp, color = GenesisColors.TextSecondary)
+                Text(subtitle, fontSize = 12.sp, color = GenesisColors.TextSecondary, lineHeight = 16.sp)
             }
-            Icon(Icons.Rounded.ChevronRight, contentDescription = "Open", tint = GenesisColors.TextSecondary)
+            Spacer(modifier = Modifier.width(8.dp))
+            Surface(
+                color = Color(0xFFF8FAFC),
+                shape = CircleShape,
+                border = BorderStroke(1.dp, GenesisColors.Border),
+                modifier = Modifier.size(28.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Rounded.ChevronRight,
+                        contentDescription = "Open",
+                        tint = GenesisColors.TextSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
         }
     }
 }

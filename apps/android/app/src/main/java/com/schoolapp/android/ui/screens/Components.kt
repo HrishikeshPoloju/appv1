@@ -173,47 +173,75 @@ fun AdminProfileCard(
     Surface(
         color = Color.White,
         shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(1.dp, brand.borderTint.copy(alpha = 0.45f)),
-        shadowElevation = 2.dp,
+        border = BorderStroke(1.dp, GenesisColors.Border),
+        shadowElevation = 1.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 5.dp)
+            .padding(horizontal = 16.dp, vertical = 6.dp)
     ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
-            CardCornerVectorAccent(
-                tint = brand.primary,
-                modifier = Modifier.matchParentSize()
-            )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(Color(0xFFEEF2FF), Color(0xFFFFFBEB))
+                    )
+                )
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 13.dp),
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
-                        .size(42.dp)
-                        .background(brand.softTint, CircleShape)
-                        .border(1.5.dp, brand.borderTint, CircleShape),
+                        .size(44.dp)
+                        .background(
+                            Brush.linearGradient(listOf(brand.primary, brand.accent)),
+                            CircleShape
+                        )
+                        .border(2.dp, Color.White, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = initial,
-                        color = brand.primary,
+                        color = Color.White,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
                 }
                 Spacer(modifier = Modifier.width(12.dp))
-                Text(
-                    text = displayName,
-                    color = Color(0xFF0F172A),
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = displayName,
+                        color = Color(0xFF0F172A),
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "School Command Center",
+                        color = GenesisColors.TextSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+                Surface(
+                    color = Color(0xFFDCFCE7),
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.dp, Color(0xFF86EFAC))
+                ) {
+                    Text(
+                        text = "ADMIN",
+                        color = Color(0xFF15803D),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                    )
+                }
             }
         }
     }
