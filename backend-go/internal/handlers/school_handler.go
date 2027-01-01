@@ -25,17 +25,18 @@ func NewSchoolHandler(db *database.DB, auth *middleware.AuthMiddleware) *SchoolH
 }
 
 type SchoolBrandingDTO struct {
-	ID           string  `json:"id"`
-	SchoolCode   string  `json:"school_code"`
-	Name         string  `json:"name"`
-	Slug         string  `json:"slug"`
-	Tagline      string  `json:"tagline"`
-	LogoURL      string  `json:"logo_url"`
-	PrimaryColor string  `json:"primary_color"`
-	AccentColor  string  `json:"accent_color"`
-	CampusLat    float64 `json:"campus_lat"`
-	CampusLng    float64 `json:"campus_lng"`
-	CampusRadius int     `json:"campus_radius"`
+	ID           string          `json:"id"`
+	SchoolCode   string          `json:"school_code"`
+	Name         string          `json:"name"`
+	Slug         string          `json:"slug"`
+	Tagline      string          `json:"tagline"`
+	LogoURL      string          `json:"logo_url"`
+	PrimaryColor string          `json:"primary_color"`
+	AccentColor  string          `json:"accent_color"`
+	CampusLat    float64         `json:"campus_lat"`
+	CampusLng    float64         `json:"campus_lng"`
+	CampusRadius int             `json:"campus_radius"`
+	UIConfig     json.RawMessage `json:"ui_config"`
 }
 
 func (h *SchoolHandler) lookupSchool(ctx context.Context, codeOrID string) (*SchoolBrandingDTO, error) {
@@ -44,6 +45,7 @@ func (h *SchoolHandler) lookupSchool(ctx context.Context, codeOrID string) (*Sch
 		key = "GENESIS"
 	}
 	var s SchoolBrandingDTO
+	var uiConfigBytes []byte
 	err := h.db.Pool.QueryRow(ctx, `
 		SELECT id::text,
 		       COALESCE(NULLIF(school_code, ''), UPPER(slug)),
@@ -55,7 +57,8 @@ func (h *SchoolHandler) lookupSchool(ctx context.Context, codeOrID string) (*Sch
 		       COALESCE(NULLIF(accent_color, ''), '#38BDF8'),
 		       COALESCE(campus_lat, 18.560556),
 		       COALESCE(campus_lng, 73.914722),
-		       COALESCE(campus_radius, 500)
+		       COALESCE(campus_radius, 500),
+		       COALESCE(ui_config, '{}'::jsonb)
 		FROM schools
 		WHERE UPPER(school_code) = UPPER($1)
 		   OR LOWER(slug) = LOWER($1)
@@ -63,10 +66,15 @@ func (h *SchoolHandler) lookupSchool(ctx context.Context, codeOrID string) (*Sch
 		LIMIT 1
 	`, key).Scan(
 		&s.ID, &s.SchoolCode, &s.Name, &s.Slug, &s.Tagline, &s.LogoURL,
-		&s.PrimaryColor, &s.AccentColor, &s.CampusLat, &s.CampusLng, &s.CampusRadius,
+		&s.PrimaryColor, &s.AccentColor, &s.CampusLat, &s.CampusLng, &s.CampusRadius, &uiConfigBytes,
 	)
 	if err != nil {
 		return nil, err
+	}
+	if len(uiConfigBytes) == 0 {
+		s.UIConfig = json.RawMessage("{}")
+	} else {
+		s.UIConfig = json.RawMessage(uiConfigBytes)
 	}
 	return &s, nil
 }
@@ -84,7 +92,8 @@ func (h *SchoolHandler) ListSchools(w http.ResponseWriter, r *http.Request) {
 		       COALESCE(NULLIF(accent_color, ''), '#38BDF8'),
 		       COALESCE(campus_lat, 18.560556),
 		       COALESCE(campus_lng, 73.914722),
-		       COALESCE(campus_radius, 500)
+		       COALESCE(campus_radius, 500),
+		       COALESCE(ui_config, '{}'::jsonb)
 		FROM schools
 		ORDER BY created_at ASC
 	`)
@@ -97,7 +106,13 @@ func (h *SchoolHandler) ListSchools(w http.ResponseWriter, r *http.Request) {
 	list := make([]SchoolBrandingDTO, 0)
 	for rows.Next() {
 		var s SchoolBrandingDTO
-		if sErr := rows.Scan(&s.ID, &s.SchoolCode, &s.Name, &s.Slug, &s.Tagline, &s.LogoURL, &s.PrimaryColor, &s.AccentColor, &s.CampusLat, &s.CampusLng, &s.CampusRadius); sErr == nil {
+		var uiConfigBytes []byte
+		if sErr := rows.Scan(&s.ID, &s.SchoolCode, &s.Name, &s.Slug, &s.Tagline, &s.LogoURL, &s.PrimaryColor, &s.AccentColor, &s.CampusLat, &s.CampusLng, &s.CampusRadius, &uiConfigBytes); sErr == nil {
+			if len(uiConfigBytes) == 0 {
+				s.UIConfig = json.RawMessage("{}")
+			} else {
+				s.UIConfig = json.RawMessage(uiConfigBytes)
+			}
 			list = append(list, s)
 		}
 	}
@@ -261,21 +276,27 @@ func (h *SchoolHandler) UpdateSchoolBranding(w http.ResponseWriter, r *http.Requ
 	}
 
 	var req struct {
-		Name              string  `json:"name"`
-		Tagline           string  `json:"tagline"`
-		LogoURL           string  `json:"logo_url"`
-		PrimaryColor      string  `json:"primary_color"`
-		AccentColor       string  `json:"accent_color"`
-		CampusLat         float64 `json:"campus_lat"`
-		CampusLng         float64 `json:"campus_lng"`
-		CampusRadius      int     `json:"campus_radius"`
-		StudentAccessCode string  `json:"student_access_code"`
-		TeacherAccessCode string  `json:"teacher_access_code"`
-		AdminAccessCode   string  `json:"admin_access_code"`
+		Name              string          `json:"name"`
+		Tagline           string          `json:"tagline"`
+		LogoURL           string          `json:"logo_url"`
+		PrimaryColor      string          `json:"primary_color"`
+		AccentColor       string          `json:"accent_color"`
+		CampusLat         float64         `json:"campus_lat"`
+		CampusLng         float64         `json:"campus_lng"`
+		CampusRadius      int             `json:"campus_radius"`
+		StudentAccessCode string          `json:"student_access_code"`
+		TeacherAccessCode string          `json:"teacher_access_code"`
+		AdminAccessCode   string          `json:"admin_access_code"`
+		UIConfig          json.RawMessage `json:"ui_config"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		sendJSON(w, http.StatusBadRequest, models.ApiResponse{Success: false, Error: "Invalid JSON payload"})
 		return
+	}
+
+	uiConfigArg := ""
+	if len(req.UIConfig) > 0 && string(req.UIConfig) != "null" {
+		uiConfigArg = string(req.UIConfig)
 	}
 
 	_, err = h.db.Pool.Exec(r.Context(), `
@@ -290,11 +311,13 @@ func (h *SchoolHandler) UpdateSchoolBranding(w http.ResponseWriter, r *http.Requ
 		    campus_radius = CASE WHEN $8 > 0 THEN $8 ELSE campus_radius END,
 		    student_access_code = COALESCE(NULLIF(UPPER(TRIM($9)), ''), student_access_code),
 		    teacher_access_code = COALESCE(NULLIF(UPPER(TRIM($10)), ''), teacher_access_code),
-		    admin_access_code = COALESCE(NULLIF(UPPER(TRIM($11)), ''), admin_access_code)
-		WHERE id = $12::uuid
+		    admin_access_code = COALESCE(NULLIF(UPPER(TRIM($11)), ''), admin_access_code),
+		    ui_config = CASE WHEN $12 <> '' THEN COALESCE(ui_config, '{}'::jsonb) || $12::jsonb ELSE ui_config END
+		WHERE id = $13::uuid
 	`, req.Name, req.Tagline, req.LogoURL, req.PrimaryColor, req.AccentColor,
 		req.CampusLat, req.CampusLng, req.CampusRadius,
 		req.StudentAccessCode, req.TeacherAccessCode, req.AdminAccessCode,
+		uiConfigArg,
 		existing.ID)
 	if err != nil {
 		sendJSON(w, http.StatusInternalServerError, models.ApiResponse{Success: false, Error: "Failed to update school branding: " + err.Error()})

@@ -88,7 +88,9 @@ class MainActivity : ComponentActivity() {
 
             SchoolAppTheme(
                 primaryColorHex = activeSchool.primaryColorHex,
-                accentColorHex = activeSchool.accentColorHex
+                accentColorHex = activeSchool.accentColorHex,
+                headerStartHex = activeSchool.uiConfig.headerStartColor.ifBlank { null },
+                headerEndHex = activeSchool.uiConfig.headerEndColor.ifBlank { null }
             ) {
                 val context = LocalContext.current
                 val coroutineScope = rememberCoroutineScope()

@@ -245,6 +245,18 @@ data class ParentAbsenceExplanation(
     val status: String = "Submitted by Parent" // "Pending Parent Note", "Submitted by Parent", "Approved by Teacher"
 )
 
+data class SchoolUiConfig(
+    val announcementBanner: String = "",
+    val hiddenTiles: List<String> = emptyList(),
+    val tileOrder: List<String> = emptyList(),
+    val tileLabelOverrides: Map<String, String> = emptyMap(),
+    val tileIconUrls: Map<String, String> = emptyMap(),
+    val splashLogoUrl: String = "",
+    val focusBgUrl: String = "",
+    val headerStartColor: String = "",
+    val headerEndColor: String = ""
+)
+
 data class SchoolBranding(
     val id: String = "00000000-0000-0000-0000-000000000001",
     val schoolCode: String = "GENESIS",
@@ -253,7 +265,8 @@ data class SchoolBranding(
     val tagline: String = "Official Student & Parent Portal",
     val logoUrl: String = "",
     val primaryColorHex: String = "#1E40AF",
-    val accentColorHex: String = "#38BDF8"
+    val accentColorHex: String = "#38BDF8",
+    val uiConfig: SchoolUiConfig = SchoolUiConfig()
 )
 
 data class SchoolClass(
@@ -1011,8 +1024,81 @@ object DiscussionRepository {
         }
     }
 
+    private fun parseSchoolUiConfig(obj: JSONObject?): SchoolUiConfig {
+        if (obj == null) return SchoolUiConfig()
+        val hidden = mutableListOf<String>()
+        val hiddenArr = obj.optJSONArray("hidden_tiles")
+        if (hiddenArr != null) {
+            for (i in 0 until hiddenArr.length()) {
+                hiddenArr.optString(i).trim().takeIf { it.isNotBlank() }?.let { hidden.add(it) }
+            }
+        }
+        val order = mutableListOf<String>()
+        val orderArr = obj.optJSONArray("tile_order")
+        if (orderArr != null) {
+            for (i in 0 until orderArr.length()) {
+                orderArr.optString(i).trim().takeIf { it.isNotBlank() }?.let { order.add(it) }
+            }
+        }
+        val labelOverrides = mutableMapOf<String, String>()
+        val labelsObj = obj.optJSONObject("tile_label_overrides")
+        if (labelsObj != null) {
+            val keys = labelsObj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = labelsObj.optString(k).trim()
+                if (v.isNotBlank()) labelOverrides[k] = v
+            }
+        }
+        val iconUrls = mutableMapOf<String, String>()
+        val iconsObj = obj.optJSONObject("tile_icon_urls")
+        if (iconsObj != null) {
+            val keys = iconsObj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = iconsObj.optString(k).trim()
+                if (v.isNotBlank()) iconUrls[k] = v
+            }
+        }
+        return SchoolUiConfig(
+            announcementBanner = obj.optString("announcement_banner", "").trim(),
+            hiddenTiles = hidden,
+            tileOrder = order,
+            tileLabelOverrides = labelOverrides,
+            tileIconUrls = iconUrls,
+            splashLogoUrl = obj.optString("splash_logo_url", "").trim(),
+            focusBgUrl = obj.optString("focus_bg_url", "").trim(),
+            headerStartColor = obj.optString("header_start_color", "").trim(),
+            headerEndColor = obj.optString("header_end_color", "").trim()
+        )
+    }
+
+    private fun serializeSchoolUiConfig(cfg: SchoolUiConfig): String {
+        return JSONObject().apply {
+            if (cfg.announcementBanner.isNotBlank()) put("announcement_banner", cfg.announcementBanner)
+            if (cfg.hiddenTiles.isNotEmpty()) put("hidden_tiles", JSONArray(cfg.hiddenTiles))
+            if (cfg.tileOrder.isNotEmpty()) put("tile_order", JSONArray(cfg.tileOrder))
+            if (cfg.tileLabelOverrides.isNotEmpty()) {
+                put("tile_label_overrides", JSONObject().apply {
+                    cfg.tileLabelOverrides.forEach { (k, v) -> put(k, v) }
+                })
+            }
+            if (cfg.tileIconUrls.isNotEmpty()) {
+                put("tile_icon_urls", JSONObject().apply {
+                    cfg.tileIconUrls.forEach { (k, v) -> put(k, v) }
+                })
+            }
+            if (cfg.splashLogoUrl.isNotBlank()) put("splash_logo_url", cfg.splashLogoUrl)
+            if (cfg.focusBgUrl.isNotBlank()) put("focus_bg_url", cfg.focusBgUrl)
+            if (cfg.headerStartColor.isNotBlank()) put("header_start_color", cfg.headerStartColor)
+            if (cfg.headerEndColor.isNotBlank()) put("header_end_color", cfg.headerEndColor)
+        }.toString()
+    }
+
     private fun parseSchoolBranding(obj: JSONObject?): SchoolBranding {
         if (obj == null) return _activeSchool.value
+        val uiConfigObj = obj.optJSONObject("ui_config")
+            ?: obj.optString("ui_config", "").takeIf { it.startsWith("{") }?.let { runCatching { JSONObject(it) }.getOrNull() }
         return SchoolBranding(
             id = obj.optString("id", _activeSchool.value.id),
             schoolCode = obj.optString("school_code", _activeSchool.value.schoolCode),
@@ -1021,7 +1107,8 @@ object DiscussionRepository {
             tagline = obj.optString("tagline", _activeSchool.value.tagline),
             logoUrl = obj.optString("logo_url", ""),
             primaryColorHex = obj.optString("primary_color", "#1E40AF"),
-            accentColorHex = obj.optString("accent_color", "#38BDF8")
+            accentColorHex = obj.optString("accent_color", "#38BDF8"),
+            uiConfig = parseSchoolUiConfig(uiConfigObj)
         )
     }
 
@@ -1041,6 +1128,7 @@ object DiscussionRepository {
             ?.putString("school_logo_url", branding.logoUrl)
             ?.putString("school_primary_color", branding.primaryColorHex)
             ?.putString("school_accent_color", branding.accentColorHex)
+            ?.putString("school_ui_config_json", serializeSchoolUiConfig(branding.uiConfig))
             ?.apply()
     }
 
@@ -2843,6 +2931,11 @@ object DiscussionRepository {
         appContext = context.applicationContext
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         if (prefs.contains("school_id")) {
+            val savedUiConfigJson = prefs.getString("school_ui_config_json", null)
+            val savedUiConfig = savedUiConfigJson
+                ?.takeIf { it.startsWith("{") }
+                ?.let { runCatching { parseSchoolUiConfig(JSONObject(it)) }.getOrNull() }
+                ?: SchoolUiConfig()
             _activeSchool.value = SchoolBranding(
                 id = prefs.getString("school_id", "00000000-0000-0000-0000-000000000001") ?: "00000000-0000-0000-0000-000000000001",
                 schoolCode = prefs.getString("school_code", "GENESIS") ?: "GENESIS",
@@ -2851,7 +2944,8 @@ object DiscussionRepository {
                 tagline = prefs.getString("school_tagline", "Official Student & Parent Portal") ?: "Official Student & Parent Portal",
                 logoUrl = prefs.getString("school_logo_url", "") ?: "",
                 primaryColorHex = prefs.getString("school_primary_color", "#1E40AF") ?: "#1E40AF",
-                accentColorHex = prefs.getString("school_accent_color", "#38BDF8") ?: "#38BDF8"
+                accentColorHex = prefs.getString("school_accent_color", "#38BDF8") ?: "#38BDF8",
+                uiConfig = savedUiConfig
             )
         }
         val savedRole = prefs.getString("user_role", null)

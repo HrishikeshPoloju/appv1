@@ -211,6 +211,7 @@ func (db *DB) InitSchema(ctx context.Context) error {
 		is_active boolean NOT NULL DEFAULT true,
 		created_at timestamptz NOT NULL DEFAULT now()
 	);
+	ALTER TABLE schools ADD COLUMN IF NOT EXISTS ui_config jsonb NOT NULL DEFAULT '{}'::jsonb;
 
 	CREATE TABLE IF NOT EXISTS classes (
 		id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

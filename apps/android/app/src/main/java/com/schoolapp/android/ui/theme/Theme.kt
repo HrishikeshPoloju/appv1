@@ -27,7 +27,12 @@ data class SchoolBrandColors(
     val skyAccent: Color = Color(0xFFBFDBFE)
 ) {
     companion object {
-        fun fromHex(primaryHex: String?, accentHex: String?): SchoolBrandColors {
+        fun fromHex(
+            primaryHex: String?,
+            accentHex: String?,
+            headerStartHex: String? = null,
+            headerEndHex: String? = null
+        ): SchoolBrandColors {
             val basePrimary = runCatching {
                 if (!primaryHex.isNullOrBlank()) Color(android.graphics.Color.parseColor(primaryHex))
                 else GenesisColors.MeteorBlack
@@ -38,9 +43,19 @@ data class SchoolBrandColors(
                 else lerp(basePrimary, Color.White, 0.22f)
             }.getOrDefault(GenesisColors.Primary)
 
+            val resolvedHeaderStart = runCatching {
+                if (!headerStartHex.isNullOrBlank()) Color(android.graphics.Color.parseColor(headerStartHex))
+                else basePrimary
+            }.getOrDefault(basePrimary)
+
+            val resolvedHeaderEnd = runCatching {
+                if (!headerEndHex.isNullOrBlank()) Color(android.graphics.Color.parseColor(headerEndHex))
+                else lerp(resolvedHeaderStart, Color.Black, 0.16f)
+            }.getOrDefault(lerp(resolvedHeaderStart, Color.Black, 0.16f))
+
             return SchoolBrandColors(
-                headerStart = basePrimary,
-                headerEnd = lerp(basePrimary, Color.Black, 0.16f),
+                headerStart = resolvedHeaderStart,
+                headerEnd = resolvedHeaderEnd,
                 primary = lerp(basePrimary, Color.White, 0.08f),
                 accent = baseAccent,
                 softTint = lerp(basePrimary, Color.White, 0.88f),
@@ -184,10 +199,12 @@ private val LightColors = lightColorScheme(
 fun SchoolAppTheme(
     primaryColorHex: String? = null,
     accentColorHex: String? = null,
+    headerStartHex: String? = null,
+    headerEndHex: String? = null,
     content: @Composable () -> Unit
 ) {
-    val brand = remember(primaryColorHex, accentColorHex) {
-        SchoolBrandColors.fromHex(primaryColorHex, accentColorHex)
+    val brand = remember(primaryColorHex, accentColorHex, headerStartHex, headerEndHex) {
+        SchoolBrandColors.fromHex(primaryColorHex, accentColorHex, headerStartHex, headerEndHex)
     }
     val dynamicColors = remember(brand) {
         LightColors.copy(

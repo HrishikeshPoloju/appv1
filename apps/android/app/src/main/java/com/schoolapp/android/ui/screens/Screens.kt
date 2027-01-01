@@ -879,6 +879,51 @@ fun HomeScreen(
                 }
             }
 
+            // Server-driven live announcement banner (controlled via schools.ui_config.announcement_banner)
+            if (activeSchool.uiConfig.announcementBanner.isNotBlank()) {
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFBEB)),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, Color(0xFFFDE68A)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                color = Color(0xFFFEF3C7),
+                                shape = CircleShape,
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Rounded.Campaign,
+                                        contentDescription = null,
+                                        tint = Color(0xFFD97706),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = activeSchool.uiConfig.announcementBanner,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF92400E),
+                                lineHeight = 17.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
+
             // 5. Role-Focused Feature Tiles (Admin tiles vs Teacher tiles vs Student/Parent tiles)
             item {
                 when (currentRole) {
@@ -1350,8 +1395,34 @@ private data class ShortcutTileData(
     val iconTint: Color,
     val bgTint: Color,
     val badgeText: String? = null,
-    val iconRes: Int? = null
+    val iconRes: Int? = null,
+    val key: String = label,
+    val iconUrl: String? = null
 )
+
+private fun applySchoolUiConfig(
+    tiles: List<ShortcutTileData>,
+    uiConfig: SchoolUiConfig
+): List<ShortcutTileData> {
+    val hiddenSet = uiConfig.hiddenTiles.map { it.trim().lowercase() }.toSet()
+    val filtered = tiles.filterNot { tile ->
+        tile.key.lowercase() in hiddenSet || tile.label.lowercase() in hiddenSet
+    }.map { tile ->
+        val customLabel = uiConfig.tileLabelOverrides[tile.key]
+            ?: uiConfig.tileLabelOverrides.entries.firstOrNull { it.key.equals(tile.key, ignoreCase = true) }?.value
+        val customIcon = uiConfig.tileIconUrls[tile.key]
+            ?: uiConfig.tileIconUrls.entries.firstOrNull { it.key.equals(tile.key, ignoreCase = true) }?.value
+        tile.copy(
+            label = customLabel?.ifBlank { tile.label } ?: tile.label,
+            iconUrl = customIcon?.ifBlank { null } ?: tile.iconUrl
+        )
+    }
+    if (uiConfig.tileOrder.isEmpty()) return filtered
+    val orderIndex = uiConfig.tileOrder.mapIndexed { idx, name -> name.trim().lowercase() to idx }.toMap()
+    return filtered.sortedBy { tile ->
+        orderIndex[tile.key.lowercase()] ?: (1000 + filtered.indexOf(tile))
+    }
+}
 
 @Composable
 private fun PrincipalMorningBriefCard(
@@ -1577,8 +1648,9 @@ private fun PrincipalMorningBriefCard(
 private fun AdminShortcutTilesGrid(
     onShortcutClick: (String) -> Unit
 ) {
+    val activeSchool by DiscussionRepository.activeSchool.collectAsState()
     // Clean Admin-focused operations tiles (Campus Intelligence, Admissions CRM, Substitution Hub & Transport removed)
-    val tiles = listOf(
+    val baseTiles = listOf(
         ShortcutTileData("Programs & Banners", Icons.Rounded.Campaign, GenesisColors.Primary, Color.Transparent, iconRes = R.drawable.ic_admin_programs_banners),
         ShortcutTileData("Class Attendance", Icons.Rounded.HowToReg, GenesisColors.Primary, Color.Transparent, iconRes = R.drawable.ic_admin_class_attendance),
         ShortcutTileData("Teacher Attendance", Icons.Rounded.Badge, GenesisColors.Teal, Color.Transparent, iconRes = R.drawable.ic_admin_teacher_attendance),
@@ -1589,6 +1661,7 @@ private fun AdminShortcutTilesGrid(
         ShortcutTileData("Calendar", Icons.Rounded.EventNote, GenesisColors.Teal, Color.Transparent, iconRes = R.drawable.ic_admin_calendar),
         ShortcutTileData("Admissions", Icons.Rounded.PersonAdd, GenesisColors.Success, Color(0xFFDCFCE7), badgeText = "Leads")
     )
+    val tiles = remember(activeSchool.uiConfig) { applySchoolUiConfig(baseTiles, activeSchool.uiConfig) }
     ShortcutTileGridContent(tiles = tiles, onShortcutClick = onShortcutClick, cleanSimpleStyle = true)
 }
 
@@ -1596,8 +1669,9 @@ private fun AdminShortcutTilesGrid(
 private fun TeacherShortcutTilesGrid(
     onShortcutClick: (String) -> Unit
 ) {
+    val activeSchool by DiscussionRepository.activeSchool.collectAsState()
     // Cleanly extracted 3D teacher icons including Class Attendance (By Date)
-    val tiles = listOf(
+    val baseTiles = listOf(
         ShortcutTileData("Roll Call", Icons.Rounded.HowToReg, GenesisColors.Primary, Color.Transparent, iconRes = R.drawable.ic_teacher_roll_call),
         ShortcutTileData("Class Attendance", Icons.Rounded.HowToReg, GenesisColors.Success, Color.Transparent, iconRes = R.drawable.ic_student_attendance),
         ShortcutTileData("Auto Marks", Icons.Rounded.Grade, GenesisColors.Primary, Color.Transparent, iconRes = R.drawable.ic_teacher_auto_marks),
@@ -1612,6 +1686,7 @@ private fun TeacherShortcutTilesGrid(
         ShortcutTileData("Add Class & Sec", Icons.Rounded.DomainAdd, GenesisColors.Teal, Color.Transparent, iconRes = R.drawable.ic_3d_add_class_sec),
         ShortcutTileData("Lesson Plan", Icons.Rounded.AutoStories, GenesisColors.Primary, Color.Transparent, iconRes = R.drawable.ic_3d_ai_lesson_plan, badgeText = "AI")
     )
+    val tiles = remember(activeSchool.uiConfig) { applySchoolUiConfig(baseTiles, activeSchool.uiConfig) }
 
     Column(
         modifier = Modifier
@@ -1636,7 +1711,7 @@ private fun TeacherShortcutTilesGrid(
                         modifier = Modifier
                             .weight(1f)
                             .height(102.dp)
-                            .clickable { onShortcutClick(item.label) }
+                            .clickable { onShortcutClick(item.key) }
                     ) {
                         Column(
                             modifier = Modifier
@@ -1645,7 +1720,14 @@ private fun TeacherShortcutTilesGrid(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
-                            if (item.iconRes != null) {
+                            if (!item.iconUrl.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = item.iconUrl,
+                                    contentDescription = item.label,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.size(54.dp)
+                                )
+                            } else if (item.iconRes != null) {
                                 Image(
                                     painter = painterResource(item.iconRes),
                                     contentDescription = item.label,
@@ -1710,7 +1792,7 @@ private fun ShortcutTileGridContent(
                         modifier = Modifier
                             .weight(1f)
                             .height(92.dp)
-                            .clickable { onShortcutClick(item.label) }
+                            .clickable { onShortcutClick(item.key) }
                     ) {
                         Box(modifier = Modifier.fillMaxSize()) {
                             if (!cleanSimpleStyle) {
@@ -1727,11 +1809,20 @@ private fun ShortcutTileGridContent(
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(if (item.iconRes != null) 48.dp else 40.dp)
+                                            .size(if (item.iconRes != null || !item.iconUrl.isNullOrBlank()) 48.dp else 40.dp)
                                             .background(item.bgTint, RoundedCornerShape(12.dp)),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        if (item.iconRes != null) {
+                                        if (!item.iconUrl.isNullOrBlank()) {
+                                            AsyncImage(
+                                                model = item.iconUrl,
+                                                contentDescription = item.label,
+                                                contentScale = ContentScale.Fit,
+                                                modifier = Modifier
+                                                    .size(44.dp)
+                                                    .clip(RoundedCornerShape(8.dp))
+                                            )
+                                        } else if (item.iconRes != null) {
                                             Image(
                                                 painter = painterResource(item.iconRes),
                                                 contentDescription = item.label,
@@ -1785,8 +1876,9 @@ private fun ShortcutTileGridContent(
 private fun ShortcutTilesGrid(
     onShortcutClick: (String) -> Unit
 ) {
+    val activeSchool by DiscussionRepository.activeSchool.collectAsState()
     // 12 cleanly extracted 3D student icons with transparent backgrounds on crisp white cards
-    val tiles = listOf(
+    val baseTiles = listOf(
         ShortcutTileData("Homework", Icons.Rounded.Assignment, GenesisColors.Primary, Color.Transparent, iconRes = R.drawable.ic_student_homework),
         ShortcutTileData("Timetable", Icons.Rounded.CalendarViewWeek, GenesisColors.Teal, Color.Transparent, iconRes = R.drawable.ic_student_timetable),
         ShortcutTileData("Attendance", Icons.Rounded.HowToReg, GenesisColors.Success, Color.Transparent, iconRes = R.drawable.ic_student_attendance),
@@ -1801,6 +1893,7 @@ private fun ShortcutTilesGrid(
         ShortcutTileData("Ask AI Tutor", Icons.Rounded.AutoAwesome, GenesisColors.Primary, Color.Transparent, iconRes = R.drawable.ic_student_ask_ai),
         ShortcutTileData("Study Arena", Icons.Rounded.Timer, Color(0xFFD97706), Color.Transparent, iconRes = R.drawable.ic_student_arena, badgeText = "Board")
     )
+    val tiles = remember(activeSchool.uiConfig) { applySchoolUiConfig(baseTiles, activeSchool.uiConfig) }
 
     Column(
         modifier = Modifier
@@ -1822,7 +1915,7 @@ private fun ShortcutTilesGrid(
                         modifier = Modifier
                             .weight(1f)
                             .height(102.dp)
-                            .clickable { onShortcutClick(item.label) }
+                            .clickable { onShortcutClick(item.key) }
                     ) {
                         Column(
                             modifier = Modifier
@@ -1831,7 +1924,14 @@ private fun ShortcutTilesGrid(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
-                            if (item.iconRes != null) {
+                            if (!item.iconUrl.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = item.iconUrl,
+                                    contentDescription = item.label,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.size(54.dp)
+                                )
+                            } else if (item.iconRes != null) {
                                 Image(
                                     painter = painterResource(item.iconRes),
                                     contentDescription = item.label,
