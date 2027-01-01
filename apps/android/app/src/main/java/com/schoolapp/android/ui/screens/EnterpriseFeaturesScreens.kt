@@ -90,7 +90,11 @@ fun AttendanceHubScreen(
         return
     }
 
+    val activeSchool by DiscussionRepository.activeSchool.collectAsState()
     var showConfirmDialog by remember { mutableStateOf(false) }
+    var showAbsenteeWhatsAppDialog by remember { mutableStateOf(false) }
+    var postSubmitAbsentees by remember { mutableStateOf<List<RosterAttendanceStudent>>(emptyList()) }
+    val notifiedViaWhatsApp = remember { mutableStateListOf<String>() }
 
     val classRoster = remember(roster, currentClass.id) {
         val filtered = roster.filter { it.classId == currentClass.id }
@@ -220,6 +224,7 @@ fun AttendanceHubScreen(
                         }
                         Button(
                             onClick = {
+                                val capturedAbsentees = absentStudents.toList()
                                 DiscussionRepository.submitClassAttendance(currentClass.id)
                                 showConfirmDialog = false
                                 Toast.makeText(
@@ -227,6 +232,11 @@ fun AttendanceHubScreen(
                                     "Attendance for ${currentClass.name} submitted successfully!",
                                     Toast.LENGTH_LONG
                                 ).show()
+                                if (capturedAbsentees.isNotEmpty()) {
+                                    postSubmitAbsentees = capturedAbsentees
+                                    notifiedViaWhatsApp.clear()
+                                    showAbsenteeWhatsAppDialog = true
+                                }
                             },
                             shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = GenesisColors.Primary),
@@ -234,6 +244,151 @@ fun AttendanceHubScreen(
                         ) {
                             Text("Confirm & Submit", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showAbsenteeWhatsAppDialog && postSubmitAbsentees.isNotEmpty()) {
+        val todayLabel = remember {
+            LocalDate.now().format(DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.US))
+        }
+        Dialog(onDismissRequest = { showAbsenteeWhatsAppDialog = false }) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                shape = RoundedCornerShape(20.dp),
+                border = BorderStroke(1.dp, GenesisColors.Border),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(18.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Surface(
+                            color = Color(0xFFDCFCE7),
+                            shape = CircleShape,
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Rounded.CheckCircle,
+                                    contentDescription = null,
+                                    tint = Color(0xFF15803D),
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Attendance Saved!",
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 16.sp,
+                                color = GenesisColors.TextPrimary
+                            )
+                            Text(
+                                text = "${postSubmitAbsentees.size} absent in ${currentClass.name} • 1-Tap WhatsApp Alert",
+                                fontSize = 11.5.sp,
+                                color = GenesisColors.TextSecondary
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = "App notifications have been triggered. Tap WhatsApp below to send an instant absentee message to parents directly:",
+                        fontSize = 12.sp,
+                        color = GenesisColors.TextSecondary,
+                        lineHeight = 17.sp
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 260.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        postSubmitAbsentees.forEach { st ->
+                            val sent = st.id in notifiedViaWhatsApp
+                            Surface(
+                                color = if (sent) Color(0xFFF0FDF4) else Color(0xFFF8FAFC),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, if (sent) Color(0xFF86EFAC) else GenesisColors.Border),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "#${st.rollNo} ${st.studentName}",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.5.sp,
+                                            color = GenesisColors.TextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = st.parentPhone.ifBlank { "No phone number" },
+                                            fontSize = 11.5.sp,
+                                            color = GenesisColors.TextSecondary
+                                        )
+                                    }
+                                    Button(
+                                        onClick = {
+                                            val digits = st.parentPhone.filter { it.isDigit() }.let { d ->
+                                                if (d.length == 10) "91$d" else d
+                                            }
+                                            val schoolTitle = activeSchool.name.ifBlank { "School Office" }
+                                            val msg = "Namaste! This is an attendance update from $schoolTitle. Your child ${st.studentName} (${currentClass.name}) was marked ABSENT today ($todayLabel). Please inform the class teacher if on planned leave. Thank you!"
+                                            val waUri = if (digits.isNotBlank()) {
+                                                Uri.parse("https://wa.me/$digits?text=${java.net.URLEncoder.encode(msg, "UTF-8")}")
+                                            } else {
+                                                Uri.parse("https://wa.me/?text=${java.net.URLEncoder.encode(msg, "UTF-8")}")
+                                            }
+                                            val intent = Intent(Intent.ACTION_VIEW, waUri)
+                                            runCatching {
+                                                context.startActivity(intent)
+                                                if (st.id !in notifiedViaWhatsApp) {
+                                                    notifiedViaWhatsApp.add(st.id)
+                                                }
+                                            }.onFailure {
+                                                Toast.makeText(context, "WhatsApp is not installed on this phone", Toast.LENGTH_SHORT).show()
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = if (sent) Color(0xFF15803D) else Color(0xFF16A34A),
+                                            contentColor = Color.White
+                                        ),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                    ) {
+                                        Icon(
+                                            if (sent) Icons.Rounded.Done else Icons.Rounded.Chat,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text(
+                                            text = if (sent) "Sent" else "WhatsApp",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Button(
+                        onClick = { showAbsenteeWhatsAppDialog = false },
+                        modifier = Modifier.fillMaxWidth().height(44.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = GenesisColors.Primary)
+                    ) {
+                        Text("Done", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                     }
                 }
             }
