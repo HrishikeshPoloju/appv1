@@ -5267,6 +5267,21 @@ fun FormsScreen(
                             )
                         }
                     }
+
+                    // 1-Tap Pin School Branded Shortcut to Phone Home Screen (All Roles)
+                    if (androidx.core.content.pm.ShortcutManagerCompat.isRequestPinShortcutSupported(context)) {
+                        item {
+                            val pinScope = rememberCoroutineScope()
+                            ServiceMenuCard(
+                                title = "Add ${activeSchool.name.ifBlank { "School" }} to Home Screen",
+                                subtitle = "Pin a 1-tap shortcut with your school's official logo & name on your phone",
+                                icon = Icons.Rounded.AddToHomeScreen,
+                                useSimpleVectorIcon = true,
+                                isSecondaryAccent = true,
+                                onClick = { pinSchoolHomeScreenShortcut(context, activeSchool, pinScope) }
+                            )
+                        }
+                    }
                 }
             }
         }

@@ -1729,7 +1729,42 @@ fun StudentLockedProfileDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // 1-Tap Pin School Shortcut to Home Screen
+                val pinContext = LocalContext.current
+                val activeSchoolForPin by DiscussionRepository.activeSchool.collectAsState()
+                val pinScope = rememberCoroutineScope()
+                if (androidx.core.content.pm.ShortcutManagerCompat.isRequestPinShortcutSupported(pinContext)) {
+                    OutlinedButton(
+                        onClick = { pinSchoolHomeScreenShortcut(pinContext, activeSchoolForPin, pinScope) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, Color(0xFFBFDBFE)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = Color(0xFFEFF6FF),
+                            contentColor = Color(0xFF1D4ED8)
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AddToHomeScreen,
+                            contentDescription = null,
+                            tint = Color(0xFF1D4ED8),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Add ${activeSchoolForPin.name.ifBlank { "School" }} to Home Screen",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.5.sp,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
 
                 // Action Row: Sign Out (outlined with icon) | Got It (royal blue)
                 Row(

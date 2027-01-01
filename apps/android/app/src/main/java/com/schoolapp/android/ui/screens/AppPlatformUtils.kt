@@ -2323,3 +2323,76 @@ fun ClassSectionDropdownButton(
     }
 }
 
+/**
+ * Pins a native Android Home Screen shortcut branded with the active school's downloaded logo
+ * and official school name (Android 8+ ShortcutManagerCompat).
+ */
+fun pinSchoolHomeScreenShortcut(
+    context: Context,
+    school: com.schoolapp.android.data.SchoolBranding,
+    scope: kotlinx.coroutines.CoroutineScope
+) {
+    if (!androidx.core.content.pm.ShortcutManagerCompat.isRequestPinShortcutSupported(context)) {
+        Toast.makeText(
+            context,
+            "Your launcher does not support pinning Home Screen shortcuts.",
+            Toast.LENGTH_LONG
+        ).show()
+        return
+    }
+    val schoolName = school.name.trim().ifBlank { "Campusly" }
+    val shortcutId = "school_shortcut_${school.schoolCode.trim().lowercase().ifBlank { "campusly" }}"
+
+    scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        val logoBitmap: Bitmap? = if (school.logoUrl.isNotBlank()) {
+            runCatching {
+                val conn = java.net.URL(school.logoUrl).openConnection() as java.net.HttpURLConnection
+                conn.connectTimeout = 5000
+                conn.readTimeout = 5000
+                conn.inputStream.use { stream ->
+                    val raw = BitmapFactory.decodeStream(stream)
+                    if (raw != null) Bitmap.createScaledBitmap(raw, 192, 192, true) else null
+                }
+            }.getOrNull()
+        } else null
+
+        val iconCompat = if (logoBitmap != null) {
+            androidx.core.graphics.drawable.IconCompat.createWithBitmap(logoBitmap)
+        } else {
+            androidx.core.graphics.drawable.IconCompat.createWithResource(context, com.schoolapp.android.R.drawable.campusly_logo)
+        }
+
+        val launchIntent = Intent(context, com.schoolapp.android.MainActivity::class.java).apply {
+            action = Intent.ACTION_MAIN
+            addCategory(Intent.CATEGORY_LAUNCHER)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("pinned_school_code", school.schoolCode)
+        }
+
+        val shortcutInfo = androidx.core.content.pm.ShortcutInfoCompat.Builder(context, shortcutId)
+            .setShortLabel(schoolName.take(25))
+            .setLongLabel(schoolName)
+            .setIcon(iconCompat)
+            .setIntent(launchIntent)
+            .build()
+
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+            val requested = androidx.core.content.pm.ShortcutManagerCompat.requestPinShortcut(context, shortcutInfo, null)
+            if (requested) {
+                Toast.makeText(
+                    context,
+                    "Tap 'Add' to pin $schoolName to your Home Screen!",
+                    Toast.LENGTH_SHORT
+                ).show()
+            } else {
+                Toast.makeText(
+                    context,
+                    "Could not create Home Screen shortcut on this device.",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
+}
+
+
