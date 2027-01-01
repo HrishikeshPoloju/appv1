@@ -214,7 +214,7 @@ fun AppSplashScreen(
                     progress = progressAnim.value
                 )
 
-                // If the school uploaded a custom logo in DB/GCS, display it cleanly centered in a glowing crest
+                // If the school uploaded a custom logo in DB/GCS (or bundled Genesis logo), display it centered in a glowing crest
                 if (activeSchool.logoUrl.isNotBlank()) {
                     Surface(
                         color = Color.White,
@@ -224,6 +224,20 @@ fun AppSplashScreen(
                     ) {
                         AsyncImage(
                             model = DiscussionRepository.resolveRenderableMediaUrl(activeSchool.logoUrl),
+                            contentDescription = activeSchool.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize().clip(CircleShape)
+                        )
+                    }
+                } else if (useSchoolBranding && activeSchool.schoolCode.equals("GENESIS", ignoreCase = true)) {
+                    Surface(
+                        color = Color.White,
+                        shape = CircleShape,
+                        border = androidx.compose.foundation.BorderStroke(3.dp, brandAccent),
+                        modifier = Modifier.size(92.dp)
+                    ) {
+                        androidx.compose.foundation.Image(
+                            painter = androidx.compose.ui.res.painterResource(com.schoolapp.android.R.drawable.genesis_school_logo),
                             contentDescription = activeSchool.name,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize().clip(CircleShape)

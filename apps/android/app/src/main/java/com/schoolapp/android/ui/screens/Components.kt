@@ -94,6 +94,15 @@ fun SchoolHeader(
                                         .size(32.dp)
                                         .clip(CircleShape)
                                 )
+                            } else if (activeSchool.schoolCode.equals("GENESIS", ignoreCase = true)) {
+                                Image(
+                                    painter = painterResource(com.schoolapp.android.R.drawable.genesis_school_logo),
+                                    contentDescription = schoolName,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(CircleShape)
+                                )
                             } else {
                                 Icon(
                                     imageVector = Icons.Rounded.School,

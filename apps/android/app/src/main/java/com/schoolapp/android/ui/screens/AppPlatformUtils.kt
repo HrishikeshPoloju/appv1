@@ -2341,6 +2341,8 @@ fun pinSchoolHomeScreenShortcut(
         return
     }
     val schoolName = school.name.trim().ifBlank { "Campusly" }
+    val isGenesis = school.schoolCode.trim().equals("GENESIS", ignoreCase = true)
+    val shortLabel = if (isGenesis) "Genesis School" else schoolName.take(25)
     val shortcutId = "school_shortcut_${school.schoolCode.trim().lowercase().ifBlank { "campusly" }}"
 
     scope.launch(kotlinx.coroutines.Dispatchers.IO) {
@@ -2356,10 +2358,17 @@ fun pinSchoolHomeScreenShortcut(
             }.getOrNull()
         } else null
 
-        val iconCompat = if (logoBitmap != null) {
-            androidx.core.graphics.drawable.IconCompat.createWithBitmap(logoBitmap)
-        } else {
-            androidx.core.graphics.drawable.IconCompat.createWithResource(context, com.schoolapp.android.R.drawable.campusly_logo)
+        val iconCompat = when {
+            logoBitmap != null -> androidx.core.graphics.drawable.IconCompat.createWithBitmap(logoBitmap)
+            isGenesis -> {
+                val localBmp = BitmapFactory.decodeResource(context.resources, com.schoolapp.android.R.drawable.genesis_school_logo)
+                if (localBmp != null) {
+                    androidx.core.graphics.drawable.IconCompat.createWithBitmap(Bitmap.createScaledBitmap(localBmp, 192, 192, true))
+                } else {
+                    androidx.core.graphics.drawable.IconCompat.createWithResource(context, com.schoolapp.android.R.drawable.genesis_school_logo)
+                }
+            }
+            else -> androidx.core.graphics.drawable.IconCompat.createWithResource(context, com.schoolapp.android.R.drawable.campusly_logo)
         }
 
         val launchIntent = Intent(context, com.schoolapp.android.MainActivity::class.java).apply {
@@ -2370,7 +2379,7 @@ fun pinSchoolHomeScreenShortcut(
         }
 
         val shortcutInfo = androidx.core.content.pm.ShortcutInfoCompat.Builder(context, shortcutId)
-            .setShortLabel(schoolName.take(25))
+            .setShortLabel(shortLabel)
             .setLongLabel(schoolName)
             .setIcon(iconCompat)
             .setIntent(launchIntent)
